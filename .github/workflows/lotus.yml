@@ -24,6 +24,10 @@ jobs:
       - name: ALSA headers
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
 
+      - name: Test
+        working-directory: lotus
+        run: cargo test --release --locked
+
       - name: Build
         working-directory: lotus
         run: cargo build --release --locked

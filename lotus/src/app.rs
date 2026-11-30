@@ -40,18 +40,18 @@ impl App {
     }
 
     pub fn play(&mut self, index: usize) {
-        let Some(track) = self.tracks.get(index) else { return };
-        let path = track.path.clone();
-        let (label, duration) = library::details(&path);
-        if self.player.play(index, &path, label, duration).is_err() {
-            // an unreadable file — step over it rather than stalling
-            if index + 1 < self.tracks.len() {
-                self.play(index + 1);
+        // step over any file that can't play, rather than stalling or recursing
+        let mut i = index;
+        while i < self.tracks.len() {
+            let path = self.tracks[i].path.clone();
+            let (label, duration) = library::details(&path);
+            if self.player.play(i, &path, label, duration).is_ok() {
+                self.selected = i;
+                self.ensure_visible();
+                return;
             }
-            return;
+            i += 1;
         }
-        self.selected = index;
-        self.ensure_visible();
     }
 
     pub fn next(&mut self) {

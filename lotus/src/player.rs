@@ -1,12 +1,12 @@
 //! Playback: one song at a time, with position and seeking, over rodio.
 
 use std::error::Error;
-use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 use std::time::Duration;
 
-use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
+use rodio::{OutputStream, OutputStreamHandle, Sink};
+
+use crate::decode;
 
 pub struct Player {
     // the stream must stay alive for sound to play; we never touch it again
@@ -35,11 +35,12 @@ impl Player {
     }
 
     pub fn play(&mut self, index: usize, path: &Path, label: String, duration: Duration) -> Result<(), Box<dyn Error>> {
-        // a fresh sink, so nothing of the last song lingers in the queue
+        // decode first — this never panics; a broken file just returns an error — then swap in a
+        // fresh sink, so a file that can't play never disturbs the one already playing
+        let song = decode::open(path).map_err(std::io::Error::other)?;
         self.sink.stop();
         self.sink = Sink::try_new(&self.handle)?;
-        let decoder = Decoder::new(BufReader::new(File::open(path)?))?;
-        self.sink.append(decoder);
+        self.sink.append(song);
         self.sink.play();
         self.current = Some(index);
         self.paused = false;

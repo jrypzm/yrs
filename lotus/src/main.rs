@@ -1,6 +1,7 @@
 //! lotus — a small, beautiful terminal music player.
 
 mod app;
+mod decode;
 mod library;
 mod player;
 mod ui;
