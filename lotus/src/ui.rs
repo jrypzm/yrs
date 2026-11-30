@@ -15,6 +15,7 @@ const TEXT: Color = Color::Rgb(0xDA, 0xDA, 0xDE);
 const SOFT: Color = Color::Rgb(0xA6, 0xA6, 0xAD);
 const DIM: Color = Color::Rgb(0x6C, 0x6C, 0x74);
 const FAINT: Color = Color::Rgb(0x39, 0x39, 0x40);
+const WARN: Color = Color::Rgb(0xE8, 0x9A, 0x55); // amber, for a song that won't play
 const HOVER_BG: Color = Color::Rgb(0x2B, 0x20, 0x26);
 const PLAY_BG: Color = Color::Rgb(0x24, 0x19, 0x1F);
 const SEL_BG: Color = Color::Rgb(0x1B, 0x17, 0x19);
@@ -142,11 +143,16 @@ fn render_bar(f: &mut Frame, app: &mut App, area: Rect) {
         Some(_) => (app.player.label.clone(), TEXT),
         None => ("Nothing playing".to_string(), DIM),
     };
-    let label_line = Line::from(vec![
-        Span::styled(format!("{icon}  "), Style::new().fg(icon_fg).add_modifier(Modifier::BOLD)),
-        Span::styled(label, Style::new().fg(label_fg).add_modifier(Modifier::BOLD)),
-    ]);
-    f.render_widget(Paragraph::new(label_line), Rect { x: pad_x, y: area.y + 1, width, height: 1 });
+    let label_line = if let Some(msg) = &app.message {
+        // tell the user, in place of the song, why a song they picked wouldn't play
+        Line::from(Span::styled(msg.clone(), Style::new().fg(WARN).add_modifier(Modifier::BOLD)))
+    } else {
+        Line::from(vec![
+            Span::styled(format!("{icon}  "), Style::new().fg(icon_fg).add_modifier(Modifier::BOLD)),
+            Span::styled(label, Style::new().fg(label_fg).add_modifier(Modifier::BOLD)),
+        ])
+    };
+    f.render_widget(Paragraph::new(label_line).alignment(Alignment::Left), Rect { x: pad_x, y: area.y + 1, width, height: 1 });
 
     // the timeline: elapsed  ━━━●────  total
     let tl_y = area.y + 2;

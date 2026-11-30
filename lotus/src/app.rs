@@ -21,6 +21,8 @@ pub struct App {
     pub offset: usize,
     pub running: bool,
     pub dragging: bool,
+    /// A line shown in the player bar — e.g. why a song the user picked wouldn't play.
+    pub message: Option<String>,
 
     // captured by the renderer each frame so the mouse can hit-test against it
     pub list: Rect,
@@ -41,6 +43,7 @@ impl App {
             offset: 0,
             running: true,
             dragging: false,
+            message: None,
             list: Rect::default(),
             rows: 0,
             timeline: Rect::default(),
@@ -58,6 +61,7 @@ impl App {
         self.selected = 0;
         self.offset = 0;
         self.hovered = None;
+        self.message = None;
     }
 
     // MARK: playing
@@ -79,11 +83,18 @@ impl App {
         }
     }
 
-    /// Play the row at view position `vi`.
+    /// Play the row at view position `vi` — exactly that song, saying why if it won't play
+    /// rather than silently skipping to another one.
     fn play_view(&mut self, vi: usize) {
         if let Some(&ti) = self.view.get(vi) {
             self.selected = vi;
-            self.play_track(ti);
+            self.ensure_visible();
+            let path = self.tracks[ti].path.clone();
+            let (label, duration) = library::details(&path);
+            match self.player.play(ti, &path, label, duration) {
+                Ok(()) => self.message = None,
+                Err(e) => self.message = Some(format!("✕  {e}")),
+            }
         }
     }
 

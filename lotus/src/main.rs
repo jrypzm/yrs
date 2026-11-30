@@ -25,9 +25,23 @@ use app::App;
 use player::Player;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // `lotus --check <file>...` fully decodes each file and reports what's wrong, then exits (no UI).
+    // For diagnosing a song that won't play.
+    if args.first().map(|a| a == "--check").unwrap_or(false) {
+        if args.len() < 2 {
+            eprintln!("usage: lotus --check <file> [<file>...]");
+        }
+        for path in &args[1..] {
+            println!("{}\n  {}", path, decode::report(std::path::Path::new(path)));
+        }
+        return Ok(());
+    }
+
     // the folder to play: an argument, else the system Music folder, else ~/Music
-    let root = std::env::args()
-        .nth(1)
+    let root = args
+        .first()
         .map(PathBuf::from)
         .or_else(dirs::audio_dir)
         .or_else(|| dirs::home_dir().map(|h| h.join("Music")))

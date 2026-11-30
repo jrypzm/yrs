@@ -278,6 +278,33 @@ impl Source for Song {
     }
 }
 
+/// A one-line decode report for `lotus --check`: whether a file opens, at what rate and channels,
+/// and whether the whole thing decodes or stops short. For diagnosing files that won't play.
+pub fn report(path: &Path) -> String {
+    match open(path) {
+        Err(e) => format!("OPEN FAILED — {e}"),
+        Ok(mut song) => {
+            let (rate, channels, total) = (song.rate, song.channels, song.total);
+            let mut samples: u64 = 0;
+            for _ in song.by_ref() {
+                samples += 1;
+            }
+            let secs = if channels > 0 && rate > 0 {
+                samples as f64 / channels as f64 / rate as f64
+            } else {
+                0.0
+            };
+            let claimed = total.map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            let verdict = if claimed > 1.0 && secs < claimed * 0.9 {
+                "⚠ STOPPED EARLY — decoded less than the file's length"
+            } else {
+                "✓ decoded fully"
+            };
+            format!("OK — {rate} Hz, {channels} ch — decoded {secs:.1}s of ~{claimed:.1}s  {verdict}")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
