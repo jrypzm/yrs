@@ -49,6 +49,8 @@ Backend::Backend(QObject *parent)
     m_dailyGoal = qBound(5, m_store->setting(QStringLiteral("dailyGoal"), 25).toInt(), 180);
     m_punctuation = m_store->setting(QStringLiteral("punctuation"), false).toBool();
     m_numbers = m_store->setting(QStringLiteral("numbers"), false).toBool();
+    m_paceCaret = m_store->setting(QStringLiteral("paceCaret"), false).toBool();
+    m_blindMode = m_store->setting(QStringLiteral("blindMode"), false).toBool();
 
     m_trainer->load(m_store->keyTotals());
     m_curriculum->load(m_store);
@@ -297,6 +299,36 @@ void Backend::setNumbers(bool enabled)
     if (m_screen == QStringLiteral("test") && !running())
         prepareIdle();
     emit settingsChanged();
+}
+
+void Backend::setPaceCaret(bool enabled)
+{
+    if (m_paceCaret == enabled)
+        return;
+    m_paceCaret = enabled;
+    saveSettings();
+    emit settingsChanged();
+    emit coachChanged();
+}
+
+void Backend::setBlindMode(bool enabled)
+{
+    if (m_blindMode == enabled)
+        return;
+    m_blindMode = enabled;
+    saveSettings();
+    emit settingsChanged();
+}
+
+int Backend::paceWpm() const
+{
+    if (!m_paceCaret)
+        return 0;
+    // Chase a target a touch above the recent average, bounded to a sane band.
+    const double avg = m_summary.value(QStringLiteral("avgWpm")).toDouble();
+    const double best = m_summary.value(QStringLiteral("bestWpm")).toDouble();
+    const double base = qMax(avg * 1.05, best * 0.95);
+    return qBound(30, int(qRound(base > 0 ? base : 50.0)), 170);
 }
 
 void Backend::newTest()
@@ -652,6 +684,8 @@ bool Backend::exportData()
     settings.insert(QStringLiteral("dailyGoal"), m_dailyGoal);
     settings.insert(QStringLiteral("punctuation"), m_punctuation);
     settings.insert(QStringLiteral("numbers"), m_numbers);
+    settings.insert(QStringLiteral("paceCaret"), m_paceCaret);
+    settings.insert(QStringLiteral("blindMode"), m_blindMode);
     root.insert(QStringLiteral("settings"), settings);
 
     const QString directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
@@ -813,8 +847,12 @@ void Backend::handleFinished()
     m_store->saveTest(result, pb);
     m_store->saveKeyTotals(m_trainer->keyTotals());
 
+    // Every test teaches the diagnoser, not just the formal diagnostic: mistake
+    // pairs and slow transitions accumulate from all real typing, so the coach
+    // keeps learning the user's hands continuously instead of only at placement.
+    m_diagnoser->ingest(result);
+
     if (m_testKind == QStringLiteral("diagnostic")) {
-        m_diagnoser->ingest(result);
         const int step = qMax(0, m_currentDiagnosticStep);
         m_diagnoser->completeDiagnosticStep();
         const QVariantMap state = m_diagnoser->diagnostic();
@@ -991,6 +1029,8 @@ void Backend::saveSettings()
     m_store->setSetting(QStringLiteral("dailyGoal"), m_dailyGoal);
     m_store->setSetting(QStringLiteral("punctuation"), m_punctuation);
     m_store->setSetting(QStringLiteral("numbers"), m_numbers);
+    m_store->setSetting(QStringLiteral("paceCaret"), m_paceCaret);
+    m_store->setSetting(QStringLiteral("blindMode"), m_blindMode);
 }
 
 void Backend::setScreen(const QString &screen)

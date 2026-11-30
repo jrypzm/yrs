@@ -1,118 +1,203 @@
 import QtQuick
 import QtQuick.Layouts
 
+// MonkeyType-style command menu on Esc: type to filter, ↑/↓ to move, Enter to
+// run. There is no big settings page; everything lives here.
 Item {
     id: palette
-    property bool shown: false
-    property var commands: []
-    property int index: 0
-    signal chosen(string action)
-    signal dismissed()
-
     anchors.fill: parent
-    visible: shown
-    z: 40
+    visible: active
+    property bool active: false
+    signal requestHelp()
+    signal closed()
 
-    Rectangle {
-        anchors.fill: parent
-        color: "#000000"
-        opacity: 0.58
-        MouseArea { anchors.fill: parent; onClicked: palette.dismissed() }
+    function open() {
+        query.text = "";
+        selected = 0;
+        active = true;
+        query.forceActiveFocus();
+    }
+    function close() {
+        if (!active) return;
+        active = false;
+        closed();
     }
 
+    property int selected: 0
+    property var items: [
+        { id: "time15",  title: "Time · 15 seconds", group: "Mode", hint: "" },
+        { id: "time30",  title: "Time · 30 seconds", group: "Mode", hint: "" },
+        { id: "time60",  title: "Time · 60 seconds", group: "Mode", hint: "" },
+        { id: "time120", title: "Time · 120 seconds", group: "Mode", hint: "" },
+        { id: "words10", title: "Words · 10", group: "Mode", hint: "" },
+        { id: "words25", title: "Words · 25", group: "Mode", hint: "" },
+        { id: "words50", title: "Words · 50", group: "Mode", hint: "" },
+        { id: "punct",   title: "Toggle punctuation", group: "Options", hint: backend.punctuation ? "on" : "off" },
+        { id: "nums",    title: "Toggle numbers", group: "Options", hint: backend.numbers ? "on" : "off" },
+        { id: "pace",    title: "Toggle pace caret", group: "Options", hint: backend.paceCaret ? "on" : "off" },
+        { id: "blind",   title: "Toggle blind mode", group: "Options", hint: backend.blindMode ? "on" : "off" },
+        { id: "coach",   title: "Open the Coach", group: "Go", hint: "" },
+        { id: "diagnosis", title: "Open the Diagnosis", group: "Go", hint: "D" },
+        { id: "progress", title: "Open Progress", group: "Go", hint: "" },
+        { id: "test",    title: "Back to the test", group: "Go", hint: "" },
+        { id: "diag",    title: "Run the diagnostic", group: "Go", hint: "2 min" },
+        { id: "help",    title: "Help & metric definitions", group: "Go", hint: "F1" },
+        { id: "restart", title: "Restart this test", group: "Session", hint: "Tab" },
+        { id: "new",     title: "New test", group: "Session", hint: "" },
+        { id: "export",  title: "Export history to JSON", group: "Session", hint: "Ctrl+E" },
+        { id: "reset",   title: "Reset all history", group: "Session", hint: "" },
+        { id: "quit",    title: "Quit legato", group: "Session", hint: "Ctrl+Q" }
+    ]
+    property var shown: filter(query.text)
+    function filter(q) {
+        q = (q || "").toLowerCase().trim();
+        if (q.length === 0) return items;
+        var out = [];
+        for (var i = 0; i < items.length; ++i)
+            if (items[i].title.toLowerCase().indexOf(q) >= 0
+                || items[i].group.toLowerCase().indexOf(q) >= 0)
+                out.push(items[i]);
+        return out;
+    }
+    function run(id) {
+        close();
+        switch (id) {
+        case "time15":  backend.mode = "time"; backend.duration = 15; backend.newTest(); break;
+        case "time30":  backend.mode = "time"; backend.duration = 30; backend.newTest(); break;
+        case "time60":  backend.mode = "time"; backend.duration = 60; backend.newTest(); break;
+        case "time120": backend.mode = "time"; backend.duration = 120; backend.newTest(); break;
+        case "words10": backend.mode = "words"; backend.wordCount = 10; backend.newTest(); break;
+        case "words25": backend.mode = "words"; backend.wordCount = 25; backend.newTest(); break;
+        case "words50": backend.mode = "words"; backend.wordCount = 50; backend.newTest(); break;
+        case "punct":   backend.punctuation = !backend.punctuation; break;
+        case "nums":    backend.numbers = !backend.numbers; break;
+        case "pace":    backend.paceCaret = !backend.paceCaret; break;
+        case "blind":   backend.blindMode = !backend.blindMode; break;
+        case "coach":   backend.showCoach(); break;
+        case "diagnosis": backend.showDiagnosis(); break;
+        case "progress": backend.showProgress(); break;
+        case "test":    backend.showTest(); break;
+        case "diag":    backend.startDiagnostic(); break;
+        case "help":    requestHelp(); break;
+        case "restart": backend.restart(); break;
+        case "new":     backend.newTest(); break;
+        case "export":  backend.exportData(); break;
+        case "reset":   backend.resetProgress(); break;
+        case "quit":    Qt.quit(); break;
+        }
+    }
+    function move(delta) {
+        var n = shown.length;
+        if (n === 0) return;
+        selected = ((selected + delta) % n + n) % n;
+    }
+    function accept() {
+        if (shown.length > 0) run(shown[Math.max(0, Math.min(selected, shown.length - 1))].id);
+    }
+
+    // Scrim.
     Rectangle {
-        width: 520
-        height: header.height + list.height + footer.height + 24
-        anchors.centerIn: parent
-        radius: theme.radius > 0 ? theme.radius : 12
-        color: "#15151a"
-        border.width: 1
-        border.color: theme.border
+        anchors.fill: parent
+        color: Qt.rgba(0, 0, 0, 0.5)
+        MouseArea { anchors.fill: parent; onClicked: palette.close() }
+    }
 
-        Column {
+    Panel {
+        elevated: true
+        width: Math.min(parent.width - 80, 560)
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(64, parent.height * 0.12)
+        height: Math.min(parent.height - y - 48, 54 + list.contentHeight + 2)
+
+        ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 12
-            spacing: 8
+            anchors.margins: 0
+            spacing: 0
 
+            // Filter field.
             Item {
-                id: header
-                width: parent.width
-                height: 36
+                Layout.fillWidth: true
+                Layout.preferredHeight: 52
                 Text {
-                    anchors.left: parent.left
+                    anchors.left: parent.left; anchors.leftMargin: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Command"
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 10
-                    font.letterSpacing: 1.4
+                    text: "›"; color: theme.accent
+                    font.family: theme.mono; font.pixelSize: 18
                 }
-                Text {
-                    anchors.right: parent.right
+                TextInput {
+                    id: query
+                    anchors.left: parent.left; anchors.leftMargin: 40
+                    anchors.right: parent.right; anchors.rightMargin: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "esc to close"
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 10
-                }
-            }
-
-            Column {
-                id: list
-                width: parent.width
-                spacing: 2
-
-                Repeater {
-                    model: palette.commands
-
-                    Rectangle {
-                        id: row
-                        width: list.width
-                        height: 46
-                        radius: 8
-                        color: palette.index === index ? "#23232b"
-                             : rowMouse.containsMouse ? "#1d1d24" : "transparent"
-
-                        Text {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.label
-                            color: palette.index === index ? theme.text : theme.muted
-                            font.family: theme.sans
-                            font.pixelSize: 13
-                        }
-                        Text {
-                            anchors.right: parent.right
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.detail
-                            color: theme.dim
-                            font.family: theme.mono
-                            font.pixelSize: 10
-                        }
-                        MouseArea {
-                            id: rowMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: palette.index = index
-                            onClicked: palette.chosen(modelData.action)
-                        }
+                    color: theme.text
+                    font.family: theme.sans; font.pixelSize: 15
+                    selectionColor: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.3)
+                    clip: true
+                    onTextChanged: palette.selected = 0
+                    Keys.onDownPressed: palette.move(1)
+                    Keys.onUpPressed: palette.move(-1)
+                    Keys.onReturnPressed: palette.accept()
+                    Keys.onEnterPressed: palette.accept()
+                    Keys.onEscapePressed: palette.close()
+                    Text {
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        visible: query.text.length === 0
+                        text: "Type a command…"
+                        color: theme.dim
+                        font: query.font
                     }
                 }
             }
+            Rectangle { Layout.fillWidth: true; height: 1; color: theme.borderSoft }
 
-            Item {
-                id: footer
-                width: parent.width
-                height: 24
-                Text {
-                    anchors.centerIn: parent
-                    text: "↑ ↓ move    enter run    esc close"
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 10
+            ListView {
+                id: list
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: palette.shown
+                currentIndex: palette.selected
+                boundsBehavior: Flickable.StopAtBounds
+                delegate: Rectangle {
+                    width: ListView.view.width
+                    height: 38
+                    color: index === palette.selected ? theme.panelHi : "transparent"
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 18
+                        anchors.rightMargin: 16
+                        spacing: 10
+                        Rectangle {
+                            width: 3; height: 16; radius: 2
+                            color: index === palette.selected ? theme.accent : "transparent"
+                        }
+                        Text {
+                            text: modelData.title
+                            color: index === palette.selected ? theme.text : theme.muted
+                            font.family: theme.sans; font.pixelSize: 13
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: modelData.group
+                            color: theme.dim
+                            font.family: theme.mono; font.pixelSize: 9
+                            font.capitalization: Font.AllUppercase
+                        }
+                        Text {
+                            visible: modelData.hint.length > 0
+                            text: modelData.hint
+                            color: theme.dim
+                            font.family: theme.mono; font.pixelSize: 10
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onEntered: palette.selected = index
+                        onClicked: palette.run(modelData.id)
+                    }
                 }
             }
         }

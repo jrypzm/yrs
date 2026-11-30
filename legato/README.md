@@ -12,7 +12,10 @@ time 15 30 60 120   words 10 25 50   punct nums
 ## What it does
 
 - **Clean timed tests.** 15/30/60/120 second runs or 10/25/50 word runs, with
-  optional punctuation and numbers. The clock starts on the first key.
+  optional punctuation and numbers. The clock starts on the first key. A ghost
+  pace caret can glide at your target WPM to pull you forward, and blind mode
+  hides the live numbers when you want to type by feel. Everything is a command
+  away on `Esc`.
 - **Honest results.** Big WPM, raw WPM, accuracy, consistency, a per-second
   speed chart, and at most three things worth fixing.
 - **A real course.** 28 lessons in six stages: posture and home row, every

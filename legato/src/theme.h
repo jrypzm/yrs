@@ -16,13 +16,19 @@ class Theme : public QObject {
     Q_PROPERTY(QString mono READ mono CONSTANT)
     Q_PROPERTY(QString sans READ sans CONSTANT)
     Q_PROPERTY(QString background READ background CONSTANT)
+    Q_PROPERTY(QString backgroundAlt READ backgroundAlt CONSTANT)
     Q_PROPERTY(QString panel READ panel CONSTANT)
+    Q_PROPERTY(QString panelHi READ panelHi CONSTANT)
     Q_PROPERTY(QString border READ border CONSTANT)
+    Q_PROPERTY(QString borderSoft READ borderSoft CONSTANT)
     Q_PROPERTY(QString text READ text CONSTANT)
     Q_PROPERTY(QString muted READ muted CONSTANT)
     Q_PROPERTY(QString dim READ dim CONSTANT)
+    Q_PROPERTY(QString faint READ faint CONSTANT)
+    Q_PROPERTY(QString track READ track CONSTANT)
     Q_PROPERTY(QString error READ error CONSTANT)
     Q_PROPERTY(QString success READ success CONSTANT)
+    Q_PROPERTY(QString warning READ warning CONSTANT)
 
 public:
     explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {});
@@ -34,14 +40,20 @@ public:
 
     QString mono() const { return QStringLiteral("JetBrains Mono"); }
     QString sans() const { return QStringLiteral("Adwaita Sans"); }
-    QString background() const { return QStringLiteral("#0e0e10"); }
-    QString panel() const { return QStringLiteral("#141418"); }
-    QString border() const { return QStringLiteral("#26262c"); }
-    QString text() const { return QStringLiteral("#e8e6e3"); }
-    QString muted() const { return QStringLiteral("#8b8b94"); }
-    QString dim() const { return QStringLiteral("#5b5b63"); }
-    QString error() const { return QStringLiteral("#ff5c5c"); }
-    QString success() const { return QStringLiteral("#7bd88f"); }
+    QString background() const { return QStringLiteral("#0d0d0f"); }
+    QString backgroundAlt() const { return QStringLiteral("#101014"); }
+    QString panel() const { return QStringLiteral("#151519"); }
+    QString panelHi() const { return QStringLiteral("#1c1c22"); }
+    QString border() const { return QStringLiteral("#282830"); }
+    QString borderSoft() const { return QStringLiteral("#1e1e25"); }
+    QString text() const { return QStringLiteral("#eceae7"); }
+    QString muted() const { return QStringLiteral("#8c8c96"); }
+    QString dim() const { return QStringLiteral("#5a5a63"); }
+    QString faint() const { return QStringLiteral("#3a3a43"); }
+    QString track() const { return QStringLiteral("#1f1f26"); }
+    QString error() const { return QStringLiteral("#ff5f56"); }
+    QString success() const { return QStringLiteral("#6fd08a"); }
+    QString warning() const { return QStringLiteral("#f0b35f"); }
 
     static QString readAccent(const QString &path);
 

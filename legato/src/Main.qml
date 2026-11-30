@@ -6,384 +6,196 @@ import "screens"
 
 ApplicationWindow {
     id: win
-    width: 1120
-    height: 760
-    minimumWidth: 840
-    minimumHeight: 680
     visible: true
-    title: "legato"
+    width: 1180
+    height: 760
+    minimumWidth: 960
+    minimumHeight: 680
     color: theme.background
+    title: "legato"
 
-    Material.theme: Material.Dark
-    Material.accent: theme.accent
-
-    property bool paletteOpen: false
-    property bool helpOpen: false
-    property int paletteIndex: 0
-    property color accentColor: theme.accent
-    property var commands: [
-        { label: "New test", detail: "n", action: "new" },
-        { label: "Restart this test", detail: "tab", action: "restart" },
-        { label: "Recommended drill", detail: "d", action: "drill" },
-        { label: "Chunk drill", detail: "c", action: "chunks" },
-        { label: "Coach", detail: "g", action: "coach" },
-        { label: "My diagnosis", detail: "y", action: "diagnosis" },
-        { label: "Run diagnostic", detail: "i", action: "diagnostic" },
-        { label: "Progress", detail: "p", action: "progress" },
-        { label: "Toggle punctuation", detail: "punct", action: "punct" },
-        { label: "Toggle numbers", detail: "nums", action: "nums" },
-        { label: "Export history", detail: "e", action: "export" },
-        { label: "Quit", detail: "ctrl q", action: "quit" }
-    ]
-
-    function openPalette() {
-        if (helpOpen)
-            return;
-        paletteOpen = true;
-        paletteIndex = 0;
-        backend.pauseForMenu();
-        root.forceActiveFocus();
-    }
-
-    function closePalette() {
-        paletteOpen = false;
-        backend.resumeFromMenu();
-        root.forceActiveFocus();
-    }
-
-    function openHelp() {
-        if (helpOpen)
-            return;
-        helpOpen = true;
-        backend.pauseForMenu();
-        root.forceActiveFocus();
-    }
-
-    function closeHelp() {
-        helpOpen = false;
-        backend.resumeFromMenu();
-        root.forceActiveFocus();
-    }
-
-    function runCommand(action) {
-        paletteOpen = false;
-        backend.resumeFromMenu();
-        root.forceActiveFocus();
-        switch (action) {
-        case "new": backend.newTest(); break;
-        case "restart": backend.restart(); break;
-        case "drill": backend.startAction("drill"); break;
-        case "chunks": backend.startAction("chunks"); break;
-        case "coach": backend.showCoach(); break;
-        case "diagnosis": backend.showDiagnosis(); break;
-        case "diagnostic": backend.startDiagnostic(); break;
-        case "progress": backend.showProgress(); break;
-        case "punct": backend.punctuation = !backend.punctuation; break;
-        case "nums": backend.numbers = !backend.numbers; break;
-        case "export": backend.exportData(); break;
-        case "quit": Qt.quit(); break;
-        }
-    }
-
+    // ---- Global input -------------------------------------------------------
     function handleKey(event) {
-        if (paletteOpen) {
-            if (event.key === Qt.Key_Escape) {
-                closePalette();
-            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
-                paletteIndex = (paletteIndex + 1) % commands.length;
-            } else if (event.key === Qt.Key_Up) {
-                paletteIndex = (paletteIndex + commands.length - 1) % commands.length;
-            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                runCommand(commands[paletteIndex].action);
-            } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
-                var index = event.key - Qt.Key_1;
-                if (index < commands.length)
-                    runCommand(commands[index].action);
-            }
-            event.accepted = true;
-            return;
-        }
+        if (palette.active) return;            // the palette owns the keyboard
+        var k = event.key, mod = event.modifiers;
 
-        if (helpOpen) {
-            if (event.key === Qt.Key_Escape || event.key === Qt.Key_Return
-                    || event.key === Qt.Key_Enter || event.key === Qt.Key_F1)
-                closeHelp();
-            event.accepted = true;
-            return;
+        if (mod & Qt.ControlModifier) {
+            if (k === Qt.Key_Q) { Qt.quit(); event.accepted = true; return; }
+            if (k === Qt.Key_E) { backend.exportData(); event.accepted = true; return; }
         }
-
-        if (event.key === Qt.Key_F1) {
-            openHelp();
-            event.accepted = true;
-            return;
+        if (k === Qt.Key_F1) { help.toggle(); event.accepted = true; return; }
+        if (k === Qt.Key_Escape) {
+            if (help.active) help.close();
+            else { backend.pauseForMenu(); palette.open(); }
+            event.accepted = true; return;
         }
+        if (help.active) { event.accepted = true; return; }
 
-        if (backend.screen === "coach" && !(event.modifiers & Qt.ControlModifier)
-                && event.key !== Qt.Key_Escape) {
-            switch (event.key) {
-            case Qt.Key_Up:
-                backend.curriculum.stepLesson(-1);
-                break;
-            case Qt.Key_Down:
-                backend.curriculum.stepLesson(1);
-                break;
-            case Qt.Key_Left:
-                backend.curriculum.stepLevel(-1);
-                break;
-            case Qt.Key_Right:
-                backend.curriculum.stepLevel(1);
-                break;
-            case Qt.Key_Return:
-            case Qt.Key_Enter:
-            case Qt.Key_Space:
-                if (backend.curriculum.selectedIndex >= 0)
-                    backend.startLesson(backend.curriculum.selectedIndex);
-                break;
-            case Qt.Key_D:
-                backend.startDiagnostic();
-                break;
-            default:
-                break;
-            }
-            event.accepted = true;
-            return;
-        }
-
-        if (event.modifiers & Qt.ControlModifier) {
-            if (event.key === Qt.Key_Q) {
-                event.accepted = true;
-                Qt.quit();
-                return;
-            }
-            if (event.key === Qt.Key_E) {
-                event.accepted = true;
-                backend.exportData();
-                return;
-            }
-            return;
-        }
-
-        switch (event.key) {
-        case Qt.Key_Escape:
-            openPalette();
-            event.accepted = true;
-            break;
-        case Qt.Key_Tab:
-            backend.restart();
-            event.accepted = true;
-            break;
-        case Qt.Key_Backspace:
-            if (backend.screen === "test")
-                backend.backspace();
-            event.accepted = true;
-            break;
-        case Qt.Key_Space:
-            if (backend.screen === "test")
-                backend.space();
-            else if (backend.screen === "results")
-                backend.newTest();
-            else if (backend.screen === "progress")
-                backend.showTest();
-            event.accepted = true;
-            break;
-        case Qt.Key_Return:
-        case Qt.Key_Enter:
-            if (backend.screen === "results")
-                backend.continueFromResults();
-            else if (backend.screen === "progress")
-                backend.showTest();
-            event.accepted = true;
-            break;
-        default:
-            if (backend.screen === "test") {
-                var text = event.text;
-                if (text && text.length === 1 && text.charCodeAt(0) >= 32 && text.charCodeAt(0) !== 127) {
-                    backend.typeChar(text);
-                    event.accepted = true;
+        var s = backend.screen;
+        if (s === "coach") {
+            if (backend.coachTab === 0) {
+                if (k === Qt.Key_Up) { backend.curriculum.stepLesson(-1); event.accepted = true; return; }
+                if (k === Qt.Key_Down) { backend.curriculum.stepLesson(1); event.accepted = true; return; }
+                if (k === Qt.Key_Left) { backend.curriculum.stepLevel(-1); event.accepted = true; return; }
+                if (k === Qt.Key_Right) { backend.curriculum.stepLevel(1); event.accepted = true; return; }
+                if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+                    backend.startLesson(backend.curriculum.selectedIndex); event.accepted = true; return;
                 }
+            } else {
+                if (k === Qt.Key_Left) { backend.coachTab = 0; event.accepted = true; return; }
             }
-            break;
+            if (k === Qt.Key_Right && backend.coachTab === 0) { backend.coachTab = 1; event.accepted = true; return; }
+            if (k === Qt.Key_D) { backend.startDiagnostic(); event.accepted = true; return; }
+            if (k === Qt.Key_Tab) { backend.coachTab = backend.coachTab === 0 ? 1 : 0; event.accepted = true; return; }
+            return;
+        }
+        if (s === "results") {
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) { backend.continueFromResults(); event.accepted = true; return; }
+            if (k === Qt.Key_Tab) { backend.restart(); event.accepted = true; return; }
+            return;
+        }
+        if (s === "progress") {
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) { backend.showTest(); event.accepted = true; return; }
+            return;
+        }
+
+        // Test screen: this is where typing happens.
+        if (k === Qt.Key_Tab) { backend.restart(); event.accepted = true; return; }
+        if (k === Qt.Key_Backspace) { backend.backspace(); event.accepted = true; return; }
+        if (k === Qt.Key_Space) { backend.space(); event.accepted = true; return; }
+        if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32
+            && !(mod & Qt.ControlModifier) && !(mod & Qt.AltModifier)) {
+            backend.typeChar(event.text); event.accepted = true; return;
         }
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: theme.background
-    }
-
-    Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: 340
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.055) }
-            GradientStop { position: 1.0; color: Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.0) }
-        }
+    function refocus() {
+        if (!palette.active && !help.active)
+            root.forceActiveFocus();
     }
 
     Item {
         id: root
         anchors.fill: parent
         focus: true
-        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
-        LayoutMirroring.childrenInherit: true
-
         Keys.onPressed: (event) => win.handleKey(event)
+        Component.onCompleted: root.forceActiveFocus()
 
-        Rectangle {
-            id: header
+        Connections {
+            target: backend
+            function onScreenChanged() { win.refocus() }
+        }
+
+        // ---- Top bar -------------------------------------------------------
+        Item {
+            id: topbar
+            anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: parent.top
-            height: 58
-            color: "transparent"
-            z: 5
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: theme.border
-                opacity: 0.55
-            }
+            height: 46
+            opacity: backend.running ? 0.0 : 1.0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 180 } }
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 34
-                anchors.rightMargin: 30
-                spacing: 12
+                anchors.leftMargin: 22
+                anchors.rightMargin: 18
+                spacing: 16
 
-                Item {
-                    width: wordRow.width
-                    height: 40
-                    Row {
-                        id: wordRow
-                        height: 40
-                        spacing: 10
-                        Rectangle {
-                            width: 8
-                            height: 8
-                            radius: 4
-                            y: 16
-                            color: theme.accent
-                        }
-                        Text {
-                            height: 40
-                            text: "legato"
-                            color: theme.text
-                            font.family: theme.mono
-                            font.pixelSize: 17
-                            font.weight: 600
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        Text {
-                            height: 40
-                            text: "type faster, deliberately"
-                            color: theme.dim
-                            font.family: theme.sans
-                            font.pixelSize: 11
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.newTest()
-                    }
+                RowLayout {
+                    spacing: 7
+                    Rectangle { width: 8; height: 8; radius: 4; color: theme.accent; Layout.alignment: Qt.AlignVCenter }
+                    Text { text: "legato"; color: theme.text; font.family: theme.mono; font.pixelSize: 15; font.weight: Font.DemiBold }
+                    Text { text: "— a quiet path to 150"; color: theme.dim; font.family: theme.sans; font.pixelSize: 11
+                           Layout.alignment: Qt.AlignVCenter; visible: win.width > 820 }
                 }
 
                 Item { Layout.fillWidth: true }
 
-                Rectangle {
-                    visible: (backend.coach.streak || 0) > 0
-                    width: streakText.implicitWidth + 18
-                    height: 26
-                    radius: 6
-                    color: "transparent"
-                    border.width: 1
-                    border.color: theme.border
-                    Text {
-                        id: streakText
-                        anchors.centerIn: parent
-                        text: "▲ " + (backend.coach.streak || 0) + "d streak"
-                        color: theme.muted
-                        font.family: theme.mono
-                        font.pixelSize: 10
+                Repeater {
+                    model: [{ t: "Test", s: "test", a: function(){ backend.showTest() } },
+                            { t: "Coach", s: "coach", a: function(){ backend.showCoach() } },
+                            { t: "Progress", s: "progress", a: function(){ backend.showProgress() } }]
+                    Item {
+                        Layout.preferredWidth: navText.implicitWidth + 4
+                        Layout.preferredHeight: 28
+                        property bool on: backend.screen === modelData.s
+                                          || (modelData.s === "test" && backend.screen === "results")
+                        Text {
+                            id: navText
+                            anchors.centerIn: parent
+                            text: modelData.t
+                            color: parent.on ? theme.text : theme.dim
+                            font.family: theme.sans; font.pixelSize: 13
+                            font.weight: parent.on ? Font.DemiBold : Font.Normal
+                        }
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            width: parent.on ? navText.implicitWidth : 0
+                            height: 2; radius: 1; color: theme.accent
+                            Behavior on width { NumberAnimation { duration: 160 } }
+                        }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: modelData.a() }
                     }
                 }
-
+                Item { Layout.preferredWidth: 6 }
                 Text {
-                    text: (backend.coach.todayMinutes || 0) + "/" + (backend.coach.dailyGoal || 25) + "m today"
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 10
-                }
-
-                ActionButton {
-                    label: "Coach"
-                    kind: backend.screen === "coach" ? "primary" : "quiet"
-                    onClicked: backend.showCoach()
-                }
-                ActionButton {
-                    label: "Progress"
-                    kind: backend.screen === "progress" ? "primary" : "quiet"
-                    onClicked: backend.showProgress()
-                }
-                ActionButton {
-                    label: "?"
-                    kind: "quiet"
-                    onClicked: win.openHelp()
+                    text: "esc"
+                    color: theme.dim; font.family: theme.mono; font.pixelSize: 10
+                    Rectangle {
+                        anchors.fill: parent; anchors.margins: -5; radius: 5; z: -1
+                        color: theme.panel; border.width: 1; border.color: theme.borderSoft
+                    }
+                    MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor
+                                onClicked: { backend.pauseForMenu(); palette.open() } }
                 }
             }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.borderSoft }
         }
 
+        // ---- Screens -------------------------------------------------------
         Item {
-            id: stage
+            id: host
+            anchors.top: topbar.visible ? topbar.bottom : parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: header.bottom
             anchors.bottom: parent.bottom
 
             TestScreen {
                 anchors.fill: parent
-                visible: backend.screen === "test"
-                onRequestFocus: root.forceActiveFocus()
+                opacity: (backend.screen === "test") ? 1 : 0
+                visible: opacity > 0.01
+                Behavior on opacity { NumberAnimation { duration: 150 } }
             }
             ResultsScreen {
                 anchors.fill: parent
-                visible: backend.screen === "results"
-            }
-            ProgressScreen {
-                anchors.fill: parent
-                visible: backend.screen === "progress"
+                opacity: (backend.screen === "results") ? 1 : 0
+                visible: opacity > 0.01
+                Behavior on opacity { NumberAnimation { duration: 150 } }
             }
             CoachScreen {
                 anchors.fill: parent
-                visible: backend.screen === "coach"
+                opacity: (backend.screen === "coach") ? 1 : 0
+                visible: opacity > 0.01
+                Behavior on opacity { NumberAnimation { duration: 150 } }
+            }
+            ProgressScreen {
+                anchors.fill: parent
+                opacity: (backend.screen === "progress") ? 1 : 0
+                visible: opacity > 0.01
+                Behavior on opacity { NumberAnimation { duration: 150 } }
             }
         }
-
-        Toast {
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 22
-            z: 20
-        }
-
-        CommandPalette {
-            shown: win.paletteOpen
-            commands: win.commands
-            index: win.paletteIndex
-            onChosen: (action) => win.runCommand(action)
-            onDismissed: win.closePalette()
-        }
-
-        HelpOverlay {
-            shown: win.helpOpen
-            onDismissed: win.closeHelp()
-        }
-
-        Component.onCompleted: root.forceActiveFocus()
     }
+
+    // ---- Overlays ----------------------------------------------------------
+    CommandPalette {
+        id: palette
+        onClosed: { backend.resumeFromMenu(); win.refocus() }
+        onRequestHelp: { help.active = true }
+    }
+    HelpOverlay { id: help; onActiveChanged: win.refocus() }
+    Toast { id: toast }
 }

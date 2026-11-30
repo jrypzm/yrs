@@ -1,91 +1,82 @@
 import QtQuick
 
-Item {
+// Daily WPM over the last stretch of practice: a faint accuracy band, the WPM
+// line, and a hollow marker on every day that set a personal best.
+Canvas {
     id: chart
-    property var points: []
-    property color lineColor: theme.accent
-    property color gridColor: theme.border
-    property int minimumMax: 40
+    property var points: []   // [{date, wpm, accuracy, best}]
+    property color line: theme.accent
+    property real pad: 14
 
-    function css(color, alpha) {
-        return "rgba(" + Math.round(color.r * 255) + "," + Math.round(color.g * 255) + ","
-                + Math.round(color.b * 255) + "," + alpha + ")";
-    }
+    onPointsChanged: requestPaint()
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
+    Component.onCompleted: requestPaint()
 
-    Canvas {
-        id: canvas
-        anchors.fill: parent
-        renderStrategy: Canvas.Cooperative
+    onPaint: {
+        var ctx = getContext("2d");
+        ctx.reset();
+        var w = width, h = height;
+        ctx.clearRect(0, 0, w, h);
+        var n = points ? points.length : 0;
 
-        onPaint: {
-            var ctx = getContext("2d");
-            ctx.clearRect(0, 0, width, height);
-            var data = [];
-            for (var i = 0; i < chart.points.length; ++i) {
-                var value = Number(chart.points[i].wpm);
-                if (isFinite(value))
-                    data.push(value);
-            }
-            if (data.length < 2)
-                return;
+        ctx.strokeStyle = theme.borderSoft;
+        ctx.lineWidth = 1;
+        for (var g = 0; g <= 3; ++g) {
+            var gy = pad + (h - 2 * pad) * g / 3 + 0.5;
+            ctx.beginPath(); ctx.moveTo(pad, gy); ctx.lineTo(w - pad, gy); ctx.stroke();
+        }
 
-            var padX = 8, padY = 12;
-            var usableW = width - padX * 2;
-            var usableH = height - padY * 2;
-            var maxValue = chart.minimumMax;
-            for (var j = 0; j < data.length; ++j)
-                maxValue = Math.max(maxValue, data[j]);
-            maxValue *= 1.18;
+        if (n < 1) {
+            ctx.fillStyle = theme.dim;
+            ctx.font = "12px '" + theme.sans + "'";
+            ctx.textAlign = "center";
+            ctx.fillText("No runs yet — your trend appears here.", w / 2, h / 2);
+            return;
+        }
 
-            ctx.strokeStyle = chart.css(chart.gridColor, 0.9);
-            ctx.lineWidth = 1;
-            for (var g = 0; g <= 4; ++g) {
-                var gy = padY + usableH * g / 4;
+        var maxV = 20;
+        for (var i = 0; i < n; ++i) maxV = Math.max(maxV, points[i].wpm, points[i].best);
+        maxV = Math.ceil(maxV / 20 + 0.3) * 20;
+
+        var xAt = function (i) { return pad + (w - 2 * pad) * (n <= 1 ? 0.5 : i / (n - 1)); };
+        var yAt = function (v) { return h - pad - (h - 2 * pad) * Math.min(v, maxV) / maxV; };
+
+        // Area under WPM.
+        var grad = ctx.createLinearGradient(0, pad, 0, h - pad);
+        grad.addColorStop(0, Qt.rgba(line.r, line.g, line.b, 0.18));
+        grad.addColorStop(1, Qt.rgba(line.r, line.g, line.b, 0.0));
+        ctx.beginPath();
+        ctx.moveTo(xAt(0), h - pad);
+        for (i = 0; i < n; ++i) ctx.lineTo(xAt(i), yAt(points[i].wpm));
+        ctx.lineTo(xAt(n - 1), h - pad);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // WPM line.
+        ctx.beginPath();
+        for (i = 0; i < n; ++i) {
+            var x = xAt(i), y = yAt(points[i].wpm);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+
+        // PB markers.
+        for (i = 0; i < n; ++i) {
+            if (points[i].best >= points[i].wpm && points[i].best > 0) {
+                var bx = xAt(i), by = yAt(points[i].best);
                 ctx.beginPath();
-                ctx.moveTo(padX, gy);
-                ctx.lineTo(width - padX, gy);
-                ctx.stroke();
-            }
-
-            var points = [];
-            for (var k = 0; k < data.length; ++k) {
-                var px = padX + usableW * (data.length === 1 ? 0.5 : k / (data.length - 1));
-                var py = padY + usableH - (data[k] / maxValue) * usableH;
-                points.push([px, py]);
-            }
-
-            var gradient = ctx.createLinearGradient(0, padY, 0, height - padY);
-            gradient.addColorStop(0, chart.css(chart.lineColor, 0.20));
-            gradient.addColorStop(1, chart.css(chart.lineColor, 0.0));
-            ctx.fillStyle = gradient;
-            ctx.beginPath();
-            ctx.moveTo(points[0][0], height - padY);
-            for (var p = 0; p < points.length; ++p)
-                ctx.lineTo(points[p][0], points[p][1]);
-            ctx.lineTo(points[points.length - 1][0], height - padY);
-            ctx.closePath();
-            ctx.fill();
-
-            ctx.strokeStyle = chart.css(chart.lineColor, 0.95);
-            ctx.lineWidth = 2;
-            ctx.lineJoin = "round";
-            ctx.beginPath();
-            ctx.moveTo(points[0][0], points[0][1]);
-            for (var q = 1; q < points.length; ++q)
-                ctx.lineTo(points[q][0], points[q][1]);
-            ctx.stroke();
-
-            ctx.fillStyle = chart.css(chart.lineColor, 1.0);
-            for (var r = 0; r < points.length; ++r) {
-                ctx.beginPath();
-                ctx.arc(points[r][0], points[r][1], 2.2, 0, Math.PI * 2);
+                ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+                ctx.fillStyle = theme.background;
                 ctx.fill();
+                ctx.lineWidth = 1.6;
+                ctx.strokeStyle = line;
+                ctx.stroke();
             }
         }
     }
-
-    onPointsChanged: canvas.requestPaint()
-    onWidthChanged: canvas.requestPaint()
-    onHeightChanged: canvas.requestPaint()
-    Component.onCompleted: canvas.requestPaint()
 }

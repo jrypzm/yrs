@@ -1,19 +1,18 @@
 import QtQuick
 
-// A stylised, colour-coded hand. It is deliberately a diagram, not clip art:
-// each finger owns a colour, the active finger dips, and the thumb is drawn on
-// the inside edge so left and right are never ambiguous.
+// A stylised top-down hand, colour-coded by finger. Not clip art: each finger
+// owns a colour, the active finger dips and lights up, the others rest dim, and
+// the thumb is drawn on the inner edge so left and right are never ambiguous.
 Item {
     id: hand
-    property string side: "left"
-    property string activeFinger: ""
-    property real press: 0
-    property real scaleFactor: 1
-    property color skinColor: "#1a1a20"
-    property color outlineColor: theme.border
+    property string side: "left"          // left | right
+    property string activeFinger: ""       // lp lr lm li ri rm rr rp thumb
+    property real press: 0                  // 0..1
+    property real unit: 1.0                 // scale factor
 
-    implicitWidth: Math.round(190 * scaleFactor)
-    implicitHeight: Math.round(154 * scaleFactor)
+    // Base canvas is 150 x 200 design units.
+    implicitWidth: 150 * unit
+    implicitHeight: 200 * unit
 
     function colorFor(id) {
         switch (id) {
@@ -25,124 +24,97 @@ Item {
         case "rm": return "#b18ce0";
         case "rr": return "#e08ccb";
         case "rp": return "#e88a8a";
-        default: return "#6fc3df";
+        case "thumb": return "#6fc3df";
+        default: return theme.dim;
         }
     }
+    function isActive(id) { return hand.activeFinger === id; }
 
-    function isActive(id) {
-        if (hand.activeFinger === "thumb")
-            return id === "lt" || id === "rt";
-        return hand.activeFinger === id;
-    }
-
-    readonly property var fingerSpecs: hand.side === "left"
-        ? [
-            { id: "lp", x: 44, y: 50, w: 16, h: 42 },
-            { id: "lr", x: 68, y: 33, w: 17, h: 56 },
-            { id: "lm", x: 92, y: 24, w: 18, h: 65 },
-            { id: "li", x: 118, y: 30, w: 18, h: 59 }
-        ]
-        : [
-            { id: "ri", x: 54, y: 30, w: 18, h: 59 },
-            { id: "rm", x: 80, y: 24, w: 18, h: 65 },
-            { id: "rr", x: 105, y: 33, w: 17, h: 56 },
-            { id: "rp", x: 130, y: 50, w: 16, h: 42 }
-        ]
-
-    readonly property var thumbSpec: hand.side === "left"
-        ? { id: "lt", x: 128, y: 86, w: 18, h: 45, rot: 52 }
-        : { id: "rt", x: 44, y: 86, w: 18, h: 45, rot: -52 }
+    // Finger geometry for the left hand (pinky → index); mirrored for the right.
+    readonly property var leftFingers: [
+        { id: "lp", x: 16, w: 22, len: 58 },
+        { id: "lr", x: 42, w: 24, len: 86 },
+        { id: "lm", x: 72, w: 25, len: 100 },
+        { id: "li", x: 103, w: 24, len: 82 }
+    ]
+    readonly property var rightFingers: [
+        { id: "ri", x: 23, w: 24, len: 82 },
+        { id: "rm", x: 53, w: 25, len: 100 },
+        { id: "rr", x: 84, w: 24, len: 86 },
+        { id: "rp", x: 112, w: 22, len: 58 }
+    ]
+    readonly property var fingers: side === "left" ? leftFingers : rightFingers
+    readonly property real palmTop: 132
 
     Item {
-        id: art
-        width: 190
-        height: 154
-        scale: hand.scaleFactor
-        transformOrigin: Item.TopLeft
+        anchors.fill: parent
+        transform: Scale { xScale: hand.unit; yScale: hand.unit }
 
-        // Wrist and palm sit behind the fingers so the joins disappear.
+        // Palm.
         Rectangle {
-            x: hand.side === "left" ? 74 : 68
-            y: 126
-            width: 50
-            height: 24
-            radius: 9
-            color: hand.skinColor
+            x: 10; y: hand.palmTop; width: 130; height: 58
+            radius: 26
+            color: Qt.rgba(1, 1, 1, 0.05)
             border.width: 1
-            border.color: hand.outlineColor
-            antialiasing: true
+            border.color: theme.border
+        }
+        // Wrist.
+        Rectangle {
+            x: 34; y: 182; width: 82; height: 22
+            radius: 11
+            color: Qt.rgba(1, 1, 1, 0.04)
+            border.width: 1
+            border.color: theme.borderSoft
         }
 
+        // Thumb, on the inner edge.
         Rectangle {
-            x: hand.side === "left" ? 40 : 50
-            y: 80
-            width: 100
-            height: 58
-            radius: 25
-            color: hand.skinColor
-            border.width: 1
-            border.color: hand.outlineColor
-            antialiasing: true
+            property bool on: hand.isActive("thumb")
+            width: 26
+            height: 46
+            radius: 13
+            x: hand.side === "left" ? 118 : 6
+            y: 150 + (on ? hand.press * 6 : 0)
+            rotation: hand.side === "left" ? 34 : -34
+            color: hand.colorFor("thumb")
+            opacity: on ? 1.0 : 0.42
+            border.width: on ? 2 : 0
+            border.color: Qt.lighter(hand.colorFor("thumb"), 1.3)
+            Behavior on opacity { NumberAnimation { duration: 120 } }
         }
 
+        // Fingers.
         Repeater {
-            model: hand.fingerSpecs
-
-            Item {
-                x: modelData.x
-                y: 0
+            model: hand.fingers
+            Rectangle {
+                property bool on: hand.isActive(modelData.id)
                 width: modelData.w
-                height: 140
+                height: modelData.len + (on ? 10 : 0)
+                radius: modelData.w / 2
+                x: modelData.x
+                y: (hand.palmTop + 6) - height + (on ? hand.press * 7 : 0)
+                color: hand.colorFor(modelData.id)
+                opacity: on ? 1.0 : 0.4
+                border.width: on ? 2 : 0
+                border.color: Qt.lighter(hand.colorFor(modelData.id), 1.3)
+                Behavior on opacity { NumberAnimation { duration: 120 } }
+                Behavior on height { NumberAnimation { duration: 90 } }
 
+                // Glow ring on the active fingertip.
                 Rectangle {
-                    id: finger
-                    x: 0
-                    y: modelData.y + (hand.isActive(modelData.id) ? hand.press * 8 : 0)
-                    width: modelData.w
-                    height: modelData.h
+                    visible: parent.on
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: -7
+                    width: parent.width + 12
+                    height: width
                     radius: width / 2
-                    color: hand.colorFor(modelData.id)
-                    opacity: hand.isActive(modelData.id) ? 1 : 0.48
-                    antialiasing: true
-
-                    Behavior on y { NumberAnimation { duration: 80; easing.type: Easing.OutCubic } }
-                    Behavior on opacity { NumberAnimation { duration: 140 } }
-                }
-
-                Rectangle {
-                    x: finger.x - 4
-                    y: finger.y - 4
-                    width: finger.width + 8
-                    height: finger.width + 8
-                    radius: width / 2
-                    visible: hand.isActive(modelData.id)
                     color: "transparent"
                     border.width: 2
-                    border.color: hand.colorFor(modelData.id)
-                    opacity: 0.75
+                    border.color: Qt.rgba(hand.colorFor(modelData.id).r,
+                                          hand.colorFor(modelData.id).g,
+                                          hand.colorFor(modelData.id).b,
+                                          0.35 + 0.45 * hand.press)
                 }
-            }
-        }
-
-        Item {
-            x: hand.thumbSpec.x
-            y: hand.thumbSpec.y
-            width: hand.thumbSpec.w
-            height: hand.thumbSpec.h
-            rotation: hand.thumbSpec.rot
-            transformOrigin: Item.TopLeft
-
-            Rectangle {
-                id: thumb
-                width: hand.thumbSpec.w
-                height: hand.thumbSpec.h + (hand.isActive("thumb") ? hand.press * 7 : 0)
-                radius: width / 2
-                color: hand.colorFor("lt")
-                opacity: hand.isActive("thumb") ? 1 : 0.48
-                antialiasing: true
-
-                Behavior on height { NumberAnimation { duration: 80; easing.type: Easing.OutCubic } }
-                Behavior on opacity { NumberAnimation { duration: 140 } }
             }
         }
     }

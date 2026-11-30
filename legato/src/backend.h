@@ -31,6 +31,9 @@ class Backend : public QObject {
     Q_PROPERTY(int dailyGoal READ dailyGoal WRITE setDailyGoal NOTIFY settingsChanged)
     Q_PROPERTY(bool punctuation READ punctuation WRITE setPunctuation NOTIFY settingsChanged)
     Q_PROPERTY(bool numbers READ numbers WRITE setNumbers NOTIFY settingsChanged)
+    Q_PROPERTY(bool paceCaret READ paceCaret WRITE setPaceCaret NOTIFY settingsChanged)
+    Q_PROPERTY(bool blindMode READ blindMode WRITE setBlindMode NOTIFY settingsChanged)
+    Q_PROPERTY(int paceWpm READ paceWpm NOTIFY coachChanged)
     Q_PROPERTY(QString modeLabel READ modeLabel NOTIFY modeLabelChanged)
     Q_PROPERTY(QString testKind READ testKind NOTIFY modeLabelChanged)
     Q_PROPERTY(QString status READ status NOTIFY liveChanged)
@@ -82,6 +85,9 @@ public:
     int dailyGoal() const { return m_dailyGoal; }
     bool punctuation() const { return m_punctuation; }
     bool numbers() const { return m_numbers; }
+    bool paceCaret() const { return m_paceCaret; }
+    bool blindMode() const { return m_blindMode; }
+    int paceWpm() const;
     QString modeLabel() const { return m_modeLabel; }
     QString testKind() const { return m_testKind; }
     QString status() const;
@@ -123,6 +129,8 @@ public:
     void setDailyGoal(int minutes);
     void setPunctuation(bool enabled);
     void setNumbers(bool enabled);
+    void setPaceCaret(bool enabled);
+    void setBlindMode(bool enabled);
 
     Q_INVOKABLE void newTest();
     Q_INVOKABLE void restart();
@@ -197,6 +205,8 @@ private:
     int m_dailyGoal = 25;
     bool m_punctuation = false;
     bool m_numbers = false;
+    bool m_paceCaret = false;
+    bool m_blindMode = false;
     QString m_testKind = QStringLiteral("test");
     QString m_modeLabel = QStringLiteral("time · 60s");
     QString m_modeKey = QStringLiteral("time:60");

@@ -3,385 +3,241 @@ import QtQuick.Layouts
 import "../components"
 import Legato 1.0
 
+// The product. One typing surface, centred, with just enough chrome around it:
+// the mode bar when idle, a thin live readout when running, and a single quiet
+// recommendation underneath. During a lesson or the diagnostic a banner on top
+// shows which finger the next key wants.
 Item {
     id: screen
-    signal requestFocus()
+    property bool lesson: backend.testKind === "lesson"
+    property bool diagnostic: backend.testKind === "diagnostic"
+    property bool plainTest: backend.testKind === "test"
+    property var rec: backend.recommendation
 
-    function clock(seconds) {
-        var safe = Math.max(0, Math.round(seconds));
-        var minutes = Math.floor(safe / 60);
-        var rest = safe % 60;
-        return minutes + ":" + (rest < 10 ? "0" : "") + rest;
+    function fmtTime(s) {
+        var m = Math.floor(s / 60), r = s % 60;
+        return m + ":" + (r < 10 ? "0" + r : r);
     }
 
-    function actionLabel(action) {
-        switch (action) {
-        case "baseline": return "Take baseline";
-        case "drill": return "Start drill";
-        case "chunks": return "Chunk drill";
-        case "accuracy": return "Accuracy set";
-        case "burst": return "Speed bursts";
-        case "endurance": return "Endurance";
-        case "test60": return "60s test";
-        case "review": return "Review";
-        default: return "Start";
-        }
-    }
-
-    ColumnLayout {
-        width: Math.min(parent.width - 80, 1000)
-        anchors.horizontalCenter: parent.horizontalCenter
+    // ---- Top: mode bar / live readout / lesson banner ---------------------
+    Item {
+        id: header
         anchors.top: parent.top
-        anchors.topMargin: 10
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 18
-        spacing: 0
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.topMargin: 26
+        height: 92
 
-        // Mode selector when idle, live numbers when the clock is moving.
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 44
-
-            Row {
-                anchors.centerIn: parent
-                spacing: 7
-                visible: backend.testKind === "test" && !backend.running && backend.status !== "paused"
-
-                Text {
-                    height: 30
-                    text: "time"
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 11
-                    verticalAlignment: Text.AlignVCenter
-                }
-                Repeater {
-                    model: [15, 30, 60, 120]
-                    ChoicePill {
-                        label: modelData + "s"
-                        selected: backend.mode === "time" && backend.duration === modelData
-                        onClicked: {
-                            backend.mode = "time";
-                            backend.duration = modelData;
-                        }
-                    }
-                }
-                Item { width: 12; height: 1 }
-                Text {
-                    height: 30
-                    text: "words"
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 11
-                    verticalAlignment: Text.AlignVCenter
-                }
-                Repeater {
-                    model: [10, 25, 50]
-                    ChoicePill {
-                        label: String(modelData)
-                        selected: backend.mode === "words" && backend.wordCount === modelData
-                        onClicked: {
-                            backend.mode = "words";
-                            backend.wordCount = modelData;
-                        }
-                    }
-                }
-                Item { width: 12; height: 1 }
-                ChoicePill {
-                    label: "punct"
-                    selected: backend.punctuation
-                    onClicked: backend.punctuation = !backend.punctuation
-                }
-                ChoicePill {
-                    label: "nums"
-                    selected: backend.numbers
-                    onClicked: backend.numbers = !backend.numbers
-                }
-            }
-
-            Row {
-                anchors.centerIn: parent
-                spacing: 22
-                visible: backend.running || backend.status === "paused"
-
-                Text {
-                    height: 34
-                    text: backend.status === "paused" ? "paused" : screen.clock(backend.elapsedSeconds)
-                    color: backend.status === "paused" ? theme.muted : theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 12
-                    verticalAlignment: Text.AlignVCenter
-                }
-                Text {
-                    height: 34
-                    text: Math.round(backend.liveWpm)
-                    color: theme.text
-                    font.family: theme.mono
-                    font.pixelSize: 24
-                    font.weight: 600
-                    verticalAlignment: Text.AlignVCenter
-                }
-                Text {
-                    height: 34
-                    text: "wpm"
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 10
-                    verticalAlignment: Text.AlignVCenter
-                }
-                Text {
-                    height: 34
-                    text: Math.round(backend.liveAccuracy) + "%"
-                    color: theme.muted
-                    font.family: theme.mono
-                    font.pixelSize: 12
-                    verticalAlignment: Text.AlignVCenter
-                }
-                Text {
-                    height: 34
-                    text: backend.modeLabel
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 11
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-
-            Row {
-                anchors.centerIn: parent
-                spacing: 10
-                visible: backend.testKind !== "test" && backend.testKind !== "lesson"
-                         && backend.testKind !== "diagnostic" && !backend.running
-
-                Text {
-                    text: backend.modeLabel.toUpperCase()
-                    color: theme.accent
-                    font.family: theme.mono
-                    font.pixelSize: 10
-                    font.letterSpacing: 1.4
-                }
-                ActionButton {
-                    label: "standard test"
-                    kind: "quiet"
-                    onClicked: backend.newTest()
-                }
-            }
-        }
-
-        Item { Layout.preferredHeight: 18 }
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 40
-            visible: backend.testKind === "lesson" || backend.testKind === "diagnostic"
-            radius: 8
-            color: "#17171d"
-            border.width: 1
-            border.color: theme.border
-
+        // Lesson / diagnostic banner.
+        Panel {
+            id: lessonBanner
+            visible: (screen.lesson || screen.diagnostic)
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            width: Math.min(parent.width - 80, 640)
+            height: 76
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 12
-                spacing: 12
-
-                Text {
-                    text: backend.testKind === "lesson" ? "LESSON" : "DIAGNOSTIC"
-                    color: theme.accent
-                    font.family: theme.mono
-                    font.pixelSize: 9
-                    font.letterSpacing: 1.2
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: backend.testKind === "lesson"
-                          ? (backend.lessonLive.title || backend.modeLabel)
-                          : backend.modeLabel
-                    color: theme.text
-                    font.family: theme.sans
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                }
-                Text {
-                    visible: backend.testKind === "lesson"
-                    text: backend.lessonLive.passText || ""
-                    color: theme.dim
-                    font.family: theme.mono
-                    font.pixelSize: 9
-                }
-                Rectangle {
-                    visible: backend.testKind === "lesson" && backend.running
-                    width: 28
-                    height: 28
-                    radius: 6
-                    color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.16)
-                    border.width: 1
-                    border.color: theme.accent
-                    Text {
-                        anchors.centerIn: parent
-                        text: backend.lessonLive.display === "space"
-                              ? "␣" : (backend.lessonLive.display || "")
-                        color: theme.text
-                        font.family: theme.mono
-                        font.pixelSize: 13
-                        font.weight: 600
-                    }
-                }
-                Text {
-                    visible: backend.testKind === "lesson" && backend.running
-                    text: backend.lessonLive.fingerName || ""
-                    color: theme.muted
-                    font.family: theme.mono
-                    font.pixelSize: 9
-                }
-            }
-        }
-
-        TypingView {
-            id: typingView
-            Layout.fillWidth: true
-            Layout.preferredHeight: 220
-            source: backend.engine
-            accent: theme.accent
-            textColor: theme.text
-            dimColor: theme.dim
-            errorColor: theme.error
-            fontFamily: theme.mono
-            fontSize: 28
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: screen.requestFocus()
-            }
-        }
-
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 34
-
-            Rectangle {
-                width: 220
-                height: 3
-                radius: 2
-                anchors.centerIn: parent
-                color: theme.border
-                Rectangle {
-                    width: parent.width * backend.progress
-                    height: parent.height
-                    radius: 2
-                    color: theme.accent
-                    Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                }
-            }
-
-            Text {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                text: backend.mode === "time"
-                      ? screen.clock(backend.remainingSeconds) + " left"
-                      : "word " + (backend.wordIndex + 1)
-                color: theme.dim
-                font.family: theme.mono
-                font.pixelSize: 10
-                visible: backend.testKind === "test"
-            }
-        }
-
-        Item { Layout.fillHeight: true }
-
-        // One recommendation, never a menu of advice.
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 94
-            radius: theme.radius > 0 ? theme.radius : 12
-            color: theme.panel
-            border.width: 1
-            border.color: theme.border
-            visible: !backend.running && backend.testKind === "test"
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 20
-                anchors.rightMargin: 16
-                spacing: 18
-
-                Rectangle {
-                    width: 4
-                    Layout.fillHeight: true
-                    Layout.topMargin: 18
-                    Layout.bottomMargin: 18
-                    radius: 2
-                    color: theme.accent
-                }
-
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
+                spacing: 16
                 ColumnLayout {
+                    spacing: 3
                     Layout.fillWidth: true
-                    spacing: 5
-                    Text {
-                        text: "NEXT  ·  " + (backend.recommendation.title || "Take a baseline").toUpperCase()
-                        color: theme.accent
-                        font.family: theme.mono
-                        font.pixelSize: 10
-                        font.letterSpacing: 1.2
+                    SectionLabel {
+                        tone: theme.accent
+                        text: screen.lesson
+                              ? ("Lesson · " + (backend.lessonLive.title || ""))
+                              : ("Diagnostic · " + (backend.diagnostic.title || ""))
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: backend.recommendation.detail || "A 60-second test gives us the starting point."
+                        text: screen.lesson
+                              ? (backend.lessonLive.subtitle || "")
+                              : "Type naturally — I'm listening to your hands."
                         color: theme.muted
-                        font.family: theme.sans
-                        font.pixelSize: 12
+                        font.family: theme.sans; font.pixelSize: 12
                         elide: Text.ElideRight
                     }
-                }
-
-                ColumnLayout {
-                    spacing: 3
                     Text {
-                        Layout.alignment: Qt.AlignRight
-                        text: backend.recommendation.minutes ? backend.recommendation.minutes + " min" : ""
+                        visible: screen.lesson
+                        text: "Gate · " + (backend.lessonLive.passText || "")
                         color: theme.dim
-                        font.family: theme.mono
-                        font.pixelSize: 10
+                        font.family: theme.mono; font.pixelSize: 10
                     }
-                    ActionButton {
-                        label: screen.actionLabel(backend.recommendation.action)
-                        kind: "primary"
-                        onClicked: backend.applyRecommendation()
-                    }
+                }
+                FingerCoach {
+                    Layout.preferredWidth: 220
+                    Layout.fillHeight: true
+                    compact: true
+                    liveKey: screen.lesson ? (backend.lessonLive.expected || "") : ""
+                    visible: screen.lesson
                 }
             }
         }
 
-        Item { Layout.preferredHeight: 12 }
+        // Mode bar (idle plain test).
+        Row {
+            id: modeBar
+            visible: screen.plainTest && !backend.running
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 8
+            spacing: 6
+
+            Pill { text: "time"; selected: backend.mode === "time"; subtle: backend.mode !== "time"
+                   onActivated: { backend.mode = "time"; backend.newTest() } }
+            Pill { text: "words"; selected: backend.mode === "words"; subtle: backend.mode !== "words"
+                   onActivated: { backend.mode = "words"; backend.newTest() } }
+            Rectangle { width: 1; height: 20; color: theme.borderSoft; anchors.verticalCenter: parent.verticalCenter }
+
+            Repeater {
+                model: backend.mode === "time" ? [15, 30, 60, 120] : [10, 25, 50]
+                Pill {
+                    text: String(modelData)
+                    selected: backend.mode === "time" ? backend.duration === modelData
+                                                      : backend.wordCount === modelData
+                    onActivated: {
+                        if (backend.mode === "time") backend.duration = modelData;
+                        else backend.wordCount = modelData;
+                        backend.newTest();
+                    }
+                }
+            }
+            Rectangle { width: 1; height: 20; color: theme.borderSoft; anchors.verticalCenter: parent.verticalCenter }
+            Pill { text: "punctuation"; selected: backend.punctuation; subtle: !backend.punctuation
+                   onActivated: backend.punctuation = !backend.punctuation }
+            Pill { text: "numbers"; selected: backend.numbers; subtle: !backend.numbers
+                   onActivated: backend.numbers = !backend.numbers }
+            Pill { text: "pace"; selected: backend.paceCaret; subtle: !backend.paceCaret
+                   onActivated: backend.paceCaret = !backend.paceCaret }
+        }
+
+        // Live readout (running).
+        RowLayout {
+            visible: backend.running || (!screen.plainTest && backend.status !== "finished")
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: screen.lesson || screen.diagnostic ? 82 : 14
+            spacing: 26
+
+            ColumnLayout {
+                spacing: 0
+                visible: backend.mode === "time" || !screen.plainTest
+                Text {
+                    text: screen.fmtTime(backend.remainingSeconds)
+                    color: theme.accent
+                    font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
+                }
+                SectionLabel { text: "left" }
+            }
+            ColumnLayout {
+                spacing: 0
+                visible: backend.mode === "words" && screen.plainTest
+                Text {
+                    text: backend.wordIndex + " / " + backend.wordCount
+                    color: theme.accent
+                    font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
+                }
+                SectionLabel { text: "words" }
+            }
+            ColumnLayout {
+                spacing: 0
+                visible: !backend.blindMode
+                Text {
+                    text: Math.round(backend.liveWpm)
+                    color: theme.text
+                    font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
+                }
+                SectionLabel { text: "wpm" }
+            }
+            ColumnLayout {
+                spacing: 0
+                visible: !backend.blindMode
+                Text {
+                    text: Math.round(backend.liveAccuracy) + "%"
+                    color: backend.liveAccuracy >= 97 ? theme.success
+                           : (backend.liveAccuracy >= 92 ? theme.text : theme.warning)
+                    font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
+                }
+                SectionLabel { text: "acc" }
+            }
+        }
+    }
+
+    // ---- The surface ------------------------------------------------------
+    TypingView {
+        id: view
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: header.bottom
+        anchors.bottom: footer.top
+        anchors.leftMargin: 40
+        anchors.rightMargin: 40
+        source: backend.engine
+        accent: theme.accent
+        textColor: theme.text
+        dimColor: theme.dim
+        faintColor: theme.faint
+        errorColor: theme.error
+        fontFamily: theme.mono
+        fontSize: 30
+        paceWpm: backend.paceWpm
+    }
+
+    // Thin progress line.
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: footer.top
+        height: 2
+        color: "transparent"
+        Rectangle {
+            height: parent.height
+            width: parent.width * backend.progress
+            color: theme.accent
+            opacity: backend.running ? 0.9 : 0
+            Behavior on width { NumberAnimation { duration: 120 } }
+        }
+    }
+
+    // ---- Footer: recommendation + hints -----------------------------------
+    Item {
+        id: footer
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottomMargin: 22
+        height: 48
 
         RowLayout {
-            Layout.fillWidth: true
-            spacing: 14
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 10
+            opacity: backend.running ? 0 : 1
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+
+            Rectangle { width: 6; height: 6; radius: 3; color: theme.accent; Layout.alignment: Qt.AlignVCenter }
             Text {
-                text: "tab restart"
-                color: theme.dim
-                font.family: theme.mono
-                font.pixelSize: 10
+                text: "Next · " + (screen.rec.title || "Take a 60-second test")
+                color: theme.muted
+                font.family: theme.sans; font.pixelSize: 12
             }
-            Text {
-                text: "esc menu"
-                color: theme.dim
-                font.family: theme.mono
-                font.pixelSize: 10
+            ActionButton {
+                kind: "quiet"
+                label: "go →"
+                onClicked: backend.applyRecommendation()
             }
-            Text {
-                text: "f1 help"
-                color: theme.dim
-                font.family: theme.mono
-                font.pixelSize: 10
-            }
-            Item { Layout.fillWidth: true }
-            Text {
-                text: "accuracy gate 97%"
-                color: theme.dim
-                font.family: theme.mono
-                font.pixelSize: 10
-            }
+        }
+
+        RowLayout {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 16
+            opacity: backend.running ? 0.6 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            Text { text: "Tab  restart"; color: theme.dim; font.family: theme.mono; font.pixelSize: 10 }
+            Text { text: "Esc  menu"; color: theme.dim; font.family: theme.mono; font.pixelSize: 10 }
         }
     }
 }
