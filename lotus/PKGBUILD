@@ -1,0 +1,24 @@
+# Maintainer: jrypzm
+pkgname=lotus
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="A beautiful, minimal terminal music player"
+arch=('x86_64')
+url="https://github.com/jrypzm/yrs"
+license=('MIT')
+depends=('alsa-lib' 'gcc-libs')
+makedepends=('rust' 'cargo')
+# Builds the crate sitting in this folder (run `makepkg -si` from inside yrs/lotus).
+source=()
+sha256sums=()
+
+build() {
+    cd "$startdir"
+    cargo build --release --locked
+}
+
+package() {
+    install -Dm755 "$startdir/target/release/lotus" "$pkgdir/usr/bin/lotus"
+    install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

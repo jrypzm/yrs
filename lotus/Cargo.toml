@@ -1,0 +1,24 @@
+[package]
+name = "lotus"
+version = "0.1.0"
+edition = "2021"
+description = "A beautiful, minimal terminal music player."
+license = "MIT"
+readme = "README.md"
+
+[[bin]]
+name = "lotus"
+path = "src/main.rs"
+
+[dependencies]
+ratatui = "0.29"
+rodio = { version = "0.20", features = ["symphonia-all"] }
+lofty = "0.22"
+walkdir = "2"
+dirs = "5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
