@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+# A system package is the default only when an administrator asks for it.
+# Otherwise a user-local install works immediately, needs no password and
+# still shows up in the Omarchy launcher.
+if [ "${LEGATO_SYSTEM_INSTALL:-0}" = "1" ]; then
+    "$ROOT/bin/build"
+    cd "$ROOT/pkgbuild"
+    exec makepkg -fsi "$@"
+fi
+
+exec "$ROOT/bin/install-user" "$@"

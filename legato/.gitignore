@@ -1,0 +1,7 @@
+/build/
+/pkgbuild/pkg/
+/pkgbuild/src/
+*.pkg.tar.*
+*.db
+*.db-shm
+*.db-wal

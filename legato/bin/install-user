@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+PREFIX="${PREFIX:-$HOME/.local}"
+
+"$ROOT/bin/build"
+
+install -d "$PREFIX/bin" "$PREFIX/share/applications" "$PREFIX/share/icons/hicolor/scalable/apps"
+install -m755 "$ROOT/build/legato" "$PREFIX/bin/legato"
+install -m644 "$ROOT/pkgbuild/legato.svg" "$PREFIX/share/icons/hicolor/scalable/apps/legato.svg"
+sed "s|^Exec=.*|Exec=$PREFIX/bin/legato|" \
+    "$ROOT/pkgbuild/legato.desktop" > "$PREFIX/share/applications/legato.desktop"
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$PREFIX/share/applications" >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$PREFIX/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
+echo "Installed legato to $PREFIX/bin/legato"
+echo "It is now in the desktop launcher: $PREFIX/share/applications/legato.desktop"

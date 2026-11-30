@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=legato
+Comment=Deliberate typing practice with an adaptive coach
+Exec=legato
+Icon=legato
+Terminal=false
+Categories=Education;
+Keywords=typing;keyboard;wpm;practice;coach;
+StartupWMClass=legato
