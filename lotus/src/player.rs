@@ -62,6 +62,11 @@ impl Player {
         }
     }
 
+    /// A song is actually sounding (not stopped, not paused) — so the timeline is moving.
+    pub fn playing(&self) -> bool {
+        self.current.is_some() && !self.paused
+    }
+
     pub fn position(&self) -> Duration {
         let p = self.sink.get_pos();
         if self.duration > Duration::ZERO && p > self.duration {

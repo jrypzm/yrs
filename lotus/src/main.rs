@@ -44,17 +44,43 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> Result<(), Box<dyn Error>> {
+    terminal.draw(|f| ui::render(f, app))?;
     while app.running {
-        terminal.draw(|f| ui::render(f, app))?;
-        // the poll timeout is the heartbeat that keeps the timeline moving
-        if event::poll(Duration::from_millis(200))? {
-            match event::read()? {
-                Event::Key(k) if k.kind == KeyEventKind::Press => app.key(k),
-                Event::Mouse(m) => app.mouse(m),
-                _ => {}
+        // While a song is playing, wake twice a second to move the timeline. Otherwise sleep until
+        // the next key or mouse event — an idle player then uses no CPU at all.
+        let timeout = if app.player.playing() {
+            Duration::from_millis(500)
+        } else {
+            Duration::from_secs(3600)
+        };
+        let mut dirty = false;
+        if event::poll(timeout)? {
+            // drain every queued event, then draw once — a stream of mouse-move events
+            // shouldn't cause a redraw each
+            loop {
+                match event::read()? {
+                    Event::Key(k) if k.kind == KeyEventKind::Press => {
+                        app.key(k);
+                        dirty = true;
+                    }
+                    Event::Mouse(m) => {
+                        app.mouse(m);
+                        dirty = true;
+                    }
+                    Event::Resize(_, _) => dirty = true,
+                    _ => {}
+                }
+                if !event::poll(Duration::ZERO)? {
+                    break;
+                }
             }
         }
+        let was_playing = app.player.playing();
         app.tick();
+        // redraw on a change, and while playing so the timeline advances
+        if dirty || was_playing || app.player.playing() {
+            terminal.draw(|f| ui::render(f, app))?;
+        }
     }
     Ok(())
 }
