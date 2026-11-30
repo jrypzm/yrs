@@ -11,6 +11,11 @@ use crate::player::Player;
 pub struct App {
     pub tracks: Vec<Track>,
     pub player: Player,
+    /// Type anything to search; empty means the whole library is shown.
+    pub query: String,
+    /// Indices into `tracks` currently shown — the whole library, or the search matches.
+    pub view: Vec<usize>,
+    /// Selected row, hovered row, and scroll — all positions within `view`.
     pub selected: usize,
     pub hovered: Option<usize>,
     pub offset: usize,
@@ -25,9 +30,12 @@ pub struct App {
 
 impl App {
     pub fn new(tracks: Vec<Track>, player: Player) -> Self {
+        let view: Vec<usize> = (0..tracks.len()).collect();
         Self {
             tracks,
             player,
+            query: String::new(),
+            view,
             selected: 0,
             hovered: None,
             offset: 0,
@@ -39,33 +47,43 @@ impl App {
         }
     }
 
-    pub fn play(&mut self, index: usize) {
-        // step over any file that can't play, rather than stalling or recursing
-        let mut i = index;
-        while i < self.tracks.len() {
-            let path = self.tracks[i].path.clone();
+    // MARK: search
+
+    fn rebuild_view(&mut self) {
+        self.view = matching(&self.tracks, &self.query);
+    }
+
+    fn on_query_change(&mut self) {
+        self.rebuild_view();
+        self.selected = 0;
+        self.offset = 0;
+        self.hovered = None;
+    }
+
+    // MARK: playing
+
+    /// Start `tracks[ti]`, stepping over any file that can't play.
+    fn play_track(&mut self, start: usize) {
+        let mut ti = start;
+        while ti < self.tracks.len() {
+            let path = self.tracks[ti].path.clone();
             let (label, duration) = library::details(&path);
-            if self.player.play(i, &path, label, duration).is_ok() {
-                self.selected = i;
-                self.ensure_visible();
+            if self.player.play(ti, &path, label, duration).is_ok() {
+                if let Some(vi) = self.view.iter().position(|&x| x == ti) {
+                    self.selected = vi;
+                    self.ensure_visible();
+                }
                 return;
             }
-            i += 1;
+            ti += 1;
         }
     }
 
-    pub fn next(&mut self) {
-        match self.player.current {
-            Some(c) if c + 1 < self.tracks.len() => self.play(c + 1),
-            Some(_) => {}
-            None if !self.tracks.is_empty() => self.play(self.selected),
-            None => {}
-        }
-    }
-
-    pub fn prev(&mut self) {
-        if let Some(c) = self.player.current {
-            self.play(c.saturating_sub(1));
+    /// Play the row at view position `vi`.
+    fn play_view(&mut self, vi: usize) {
+        if let Some(&ti) = self.view.get(vi) {
+            self.selected = vi;
+            self.play_track(ti);
         }
     }
 
@@ -73,17 +91,19 @@ impl App {
     pub fn tick(&mut self) {
         if self.player.finished() {
             match self.player.current {
-                Some(c) if c + 1 < self.tracks.len() => self.play(c + 1),
+                Some(c) if c + 1 < self.tracks.len() => self.play_track(c + 1),
                 _ => self.player.current = None,
             }
         }
     }
 
+    // MARK: moving around (positions within `view`)
+
     fn move_sel(&mut self, delta: isize) {
-        if self.tracks.is_empty() {
+        if self.view.is_empty() {
             return;
         }
-        let last = self.tracks.len() as isize - 1;
+        let last = self.view.len() as isize - 1;
         self.selected = (self.selected as isize + delta).clamp(0, last) as usize;
         self.ensure_visible();
     }
@@ -100,10 +120,11 @@ impl App {
     }
 
     fn scroll(&mut self, delta: isize) {
-        let max = self.tracks.len().saturating_sub(self.rows) as isize;
+        let max = self.view.len().saturating_sub(self.rows) as isize;
         self.offset = (self.offset as isize + delta).clamp(0, max.max(0)) as usize;
     }
 
+    /// The view position under the cursor, if any.
     fn row_at(&self, x: u16, y: u16) -> Option<usize> {
         let a = self.list;
         if a.width == 0 || a.height == 0 {
@@ -113,7 +134,7 @@ impl App {
             return None;
         }
         let idx = self.offset + (y - a.y) as usize;
-        (idx < self.tracks.len()).then_some(idx)
+        (idx < self.view.len()).then_some(idx)
     }
 
     fn in_timeline(&self, x: u16, y: u16) -> bool {
@@ -130,31 +151,49 @@ impl App {
         self.player.seek(self.player.duration.mul_f64(frac));
     }
 
+    // MARK: input
+
     pub fn key(&mut self, k: KeyEvent) {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
         match k.code {
-            KeyCode::Char('q') | KeyCode::Esc => self.running = false,
-            KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => self.running = false,
+            KeyCode::Char('c') if ctrl => self.running = false,
             KeyCode::Char(' ') => self.player.toggle(),
+            // just start typing — it searches
+            KeyCode::Char(c) if !ctrl && !alt => {
+                self.query.push(c);
+                self.on_query_change();
+            }
+            KeyCode::Backspace => {
+                self.query.pop();
+                self.on_query_change();
+            }
+            KeyCode::Esc => {
+                if self.query.is_empty() {
+                    self.running = false;
+                } else {
+                    self.query.clear();
+                    self.on_query_change();
+                }
+            }
             KeyCode::Enter => {
                 let s = self.selected;
-                self.play(s);
+                self.play_view(s);
             }
-            KeyCode::Down | KeyCode::Char('j') => self.move_sel(1),
-            KeyCode::Up | KeyCode::Char('k') => self.move_sel(-1),
+            KeyCode::Down => self.move_sel(1),
+            KeyCode::Up => self.move_sel(-1),
             KeyCode::PageDown => self.move_sel(self.rows.max(1) as isize),
             KeyCode::PageUp => self.move_sel(-(self.rows.max(1) as isize)),
-            KeyCode::Home | KeyCode::Char('g') => {
+            KeyCode::Home => {
                 self.selected = 0;
                 self.ensure_visible();
             }
-            KeyCode::End | KeyCode::Char('G') => {
-                self.selected = self.tracks.len().saturating_sub(1);
+            KeyCode::End => {
+                self.selected = self.view.len().saturating_sub(1);
                 self.ensure_visible();
             }
             KeyCode::Right => self.player.seek(self.player.position() + Duration::from_secs(5)),
             KeyCode::Left => self.player.seek(self.player.position().saturating_sub(Duration::from_secs(5))),
-            KeyCode::Char('n') => self.next(),
-            KeyCode::Char('p') => self.prev(),
             _ => {}
         }
     }
@@ -168,9 +207,8 @@ impl App {
                 if self.in_timeline(m.column, m.row) {
                     self.dragging = true;
                     self.seek_to_x(m.column);
-                } else if let Some(idx) = self.row_at(m.column, m.row) {
-                    self.selected = idx;
-                    self.play(idx);
+                } else if let Some(vi) = self.row_at(m.column, m.row) {
+                    self.play_view(vi);
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) => {
@@ -181,5 +219,39 @@ impl App {
             MouseEventKind::Up(MouseButton::Left) => self.dragging = false,
             _ => {}
         }
+    }
+}
+
+/// The track indices whose name contains `query` (case-insensitive); the whole library when empty.
+fn matching(tracks: &[Track], query: &str) -> Vec<usize> {
+    if query.is_empty() {
+        return (0..tracks.len()).collect();
+    }
+    let q = query.to_lowercase();
+    tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.name.to_lowercase().contains(&q))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn track(name: &str) -> Track {
+        Track { path: PathBuf::from(name), name: name.to_string() }
+    }
+
+    #[test]
+    fn search_filters_case_insensitively() {
+        let tracks = vec![track("Blinding Lights"), track("blind faith"), track("Sunset"), track("SUNNY day")];
+        assert_eq!(matching(&tracks, ""), vec![0, 1, 2, 3]);
+        assert_eq!(matching(&tracks, "blind"), vec![0, 1]);
+        assert_eq!(matching(&tracks, "SUN"), vec![2, 3]);
+        assert_eq!(matching(&tracks, "light"), vec![0]);
+        assert!(matching(&tracks, "zzz").is_empty());
     }
 }

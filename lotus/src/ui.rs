@@ -27,22 +27,41 @@ pub fn render(f: &mut Frame, app: &mut App) {
 }
 
 fn render_list(f: &mut Frame, app: &mut App, area: Rect) {
-    let inner = Rect {
+    let searching = !app.query.is_empty();
+    let mut inner = Rect {
         x: area.x + 2,
         y: area.y + 1,
         width: area.width.saturating_sub(4),
         height: area.height.saturating_sub(1),
     };
+
+    // a search line at the top while you're typing
+    if searching {
+        let count = app.view.len();
+        let hits = if count == 1 { "1 match".to_string() } else { format!("{count} matches") };
+        f.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled("⌕  ", Style::new().fg(ACCENT)),
+                Span::styled(app.query.clone(), Style::new().fg(TEXT).add_modifier(Modifier::BOLD)),
+                Span::styled("▏", Style::new().fg(ACCENT)),
+                Span::styled(format!("    {hits}"), Style::new().fg(DIM)),
+            ])),
+            Rect { x: inner.x, y: inner.y, width: inner.width, height: 1 },
+        );
+        inner.y = inner.y.saturating_add(2);
+        inner.height = inner.height.saturating_sub(2);
+    }
+
     app.list = inner;
     app.rows = inner.height as usize;
 
-    // keep the selection in view and the offset sane after any resize
+    // keep the selection in view and the offset sane after any resize or filter
     if app.selected < app.offset {
         app.offset = app.selected;
     } else if app.rows > 0 && app.selected >= app.offset + app.rows {
         app.offset = app.selected + 1 - app.rows;
     }
-    let max_off = app.tracks.len().saturating_sub(app.rows);
+    let max_off = app.view.len().saturating_sub(app.rows);
     if app.offset > max_off {
         app.offset = max_off;
     }
@@ -55,14 +74,23 @@ fn render_list(f: &mut Frame, app: &mut App, area: Rect) {
         f.render_widget(msg, inner);
         return;
     }
+    if app.view.is_empty() {
+        let msg = Paragraph::new(Span::styled(
+            format!("Nothing matches “{}”", app.query),
+            Style::new().fg(DIM),
+        ));
+        f.render_widget(msg, inner);
+        return;
+    }
 
-    let end = (app.offset + app.rows).min(app.tracks.len());
-    for (row, idx) in (app.offset..end).enumerate() {
+    let end = (app.offset + app.rows).min(app.view.len());
+    for (row, vi) in (app.offset..end).enumerate() {
+        let ti = app.view[vi];
         let y = inner.y + row as u16;
         let line = Rect { x: inner.x, y, width: inner.width, height: 1 };
-        let playing = app.player.current == Some(idx);
-        let hovered = app.hovered == Some(idx);
-        let selected = app.hovered.is_none() && app.selected == idx;
+        let playing = app.player.current == Some(ti);
+        let hovered = app.hovered == Some(vi);
+        let selected = app.hovered.is_none() && app.selected == vi;
 
         let bg = if hovered {
             HOVER_BG
@@ -85,7 +113,7 @@ fn render_list(f: &mut Frame, app: &mut App, area: Rect) {
             ("   ", SOFT, Modifier::empty())
         };
 
-        let text = format!("{marker}{}", app.tracks[idx].name);
+        let text = format!("{marker}{}", app.tracks[ti].name);
         let p = Paragraph::new(Line::from(Span::styled(text, Style::new().fg(fg).add_modifier(modifier))));
         f.render_widget(
             p,

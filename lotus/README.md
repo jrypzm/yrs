@@ -2,7 +2,7 @@
 
 A small, beautiful terminal music player.
 
-It plays the audio in a folder — **every file, from every subfolder, newest first** — and nothing else. A quiet list, a player along the bottom, and a timeline you can drag. Mouse or keyboard.
+It plays the audio in a folder — **every file, from every subfolder, newest first** — and nothing else. A quiet list, a player along the bottom, a timeline you can drag, and type-to-search. Mouse or keyboard.
 
 ## Install
 
@@ -37,8 +37,9 @@ lotus            # plays your Music folder
 lotus ~/songs    # …or any folder you point it at
 ```
 
+- **Search** — just start typing and the list filters live; `esc` clears it. `↑ ↓` move through matches, `enter` plays.
 - **Mouse** — hover a song to highlight it, click to play, scroll to move through the list. Click or drag the timeline to seek.
-- **Keys** — `space` play/pause · `↑ ↓` / `j k` move · `enter` play · `← →` seek · `n` / `p` next / previous · `g` / `G` top / bottom · `q` quit.
+- **Keys** — `space` play/pause · `↑ ↓` move · `enter` play · `← →` seek · `esc` clear search (or quit) · `ctrl-c` quit.
 
 Plays MP3, FLAC, WAV, Ogg Vorbis, M4A/AAC, Opus, AIFF and more.
 
