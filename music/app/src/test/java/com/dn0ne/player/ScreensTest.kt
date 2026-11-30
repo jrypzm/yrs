@@ -172,7 +172,6 @@ class ScreensTest : Screens() {
         val all = tracks()
         val (vm, _) = model(all)
         val pins = Pins(rule.activity.applicationContext)
-        pins.toggle(Pins.album("Bloom")); pins.toggle(Pins.list("Late drives")); pins.toggle(Pins.album("Slow Weather"))
         rule.setContent { MusicApp(vm, pins, outside) { setOf("/storage/emulated/0/Music", "/storage/emulated/0/Download") } }
         settle(2500)
         shot("01-songs")
@@ -182,10 +181,6 @@ class ScreensTest : Screens() {
         rule.runOnUiThread { vm.onEvent(PlayerScreenEvent.OnTrackClick(all.first(), Playlist(null, all))) }
         settle(1500)
         shot("02-songs-playing")
-
-        rule.onNodeWithContentDescription("Albums").performClick(); settle(1500); shot("03-albums")
-        rule.onNodeWithContentDescription("Playlists").performClick(); settle(1500); shot("04-playlists")
-        rule.onNodeWithContentDescription("Songs").performClick(); settle(1200)
 
         rule.onNodeWithContentDescription("Now playing", substring = true).performClick()
         settle(100); shot("05a-opening", 0)
@@ -202,27 +197,22 @@ class ScreensTest : Screens() {
         shot("08-closed")
 
         rule.onNodeWithContentDescription("More").performClick(); settle(900); shot("09-menu")
+        rule.onNodeWithText("Loved").performClick(); settle(1500); shot("12-loved")
+        rule.onNodeWithContentDescription("Back").performClick(); settle(900)
+
+        rule.onNodeWithContentDescription("More").performClick(); settle(600)
         rule.onNodeWithText("Settings").performClick(); settle(1200); shot("10-settings")
         rule.onNodeWithText("Folders").performClick(); settle(1500); shot("11-folders")
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
 
-        rule.onAllNodesWithText("Slow Weather").onFirst().performClick(); settle(1500); shot("12-album")
-        rule.onNodeWithContentDescription("Back").performClick(); settle(900)
-        rule.onNodeWithText("Late drives").performClick(); settle(1500); shot("13-playlist")
-        rule.onNodeWithText("Edit").performClick(); settle(900); shot("14-playlist-edit")
-        rule.onNodeWithText("Done").performClick(); settle(600)
-        rule.onNodeWithContentDescription("Back").performClick(); settle(900)
-
-        rule.onNodeWithContentDescription("More").performClick(); settle(900)
+        rule.onNodeWithContentDescription("More").performClick(); settle(600)
         rule.onNodeWithText("Search").performClick(); settle(900)
         rule.onNodeWithContentDescription("Search").performTextInput("mara"); settle(1200); shot("15-search")
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
 
         rule.onAllNodesWithText("Afterglow").onFirst().performTouchInput { longClick() }; settle(1200); shot("16-song-sheet")
-        rule.onNodeWithText("Add to playlist").performClick(); settle(900); shot("17-add-to")
-        rule.onNodeWithText("New playlist").performClick(); settle(900); shot("18-name")
-        assertTrue(File("build/screens/18-name.png").exists())
+        assertTrue(File("build/screens/16-song-sheet.png").exists())
     }
 }
 
@@ -238,8 +228,7 @@ class EmptyTest : Screens() {
         val pins = Pins(rule.activity.applicationContext)
         rule.setContent { MusicApp(vm, pins, outside) { emptySet() } }
         settle(2600); shot("20-empty")
-        rule.onNodeWithContentDescription("Albums").performClick(); settle(1200); shot("21-empty-albums")
-        rule.onNodeWithContentDescription("Playlists").performClick(); settle(1200); shot("22-empty-playlists")
+        assertTrue(File("build/screens/20-empty.png").exists())
     }
 }
 

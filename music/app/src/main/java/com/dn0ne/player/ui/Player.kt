@@ -325,7 +325,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     Txt(
                         track.record.uppercase(), Type.meta.copy(textAlign = TextAlign.Center),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).press { go(0f); ui.go(Page.Album(track.album)) }.padding(vertical = 12.dp),
+                        modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                     )
                     IconTap(Glyph.More, 24.dp, "More") { ui.panel = Panel.PlayerMenu }
                 }

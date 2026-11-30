@@ -249,20 +249,17 @@ fun ListPage(ui: Ui, name: String, bottom: Dp) {
 @Composable
 fun SearchPage(ui: Ui, bottom: Dp) {
     val tracks by ui.vm.trackList.collectAsState()
-    val albums by ui.vm.albumPlaylists.collectAsState()
     val state by ui.calm.collectAsState()
     var q by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val keys = LocalSoftwareKeyboardController.current
     val accent = LocalAccent.current
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
-    var found by remember { mutableStateOf<Pair<List<Track>, List<Playlist>>>(emptyList<Track>() to emptyList()) }
-    LaunchedEffect(q, tracks, albums) {
+    var found by remember { mutableStateOf<List<Track>>(emptyList()) }
+    LaunchedEffect(q, tracks) {
         delay(90)
         val t = q.trim()
-        found = if (t.isEmpty()) emptyList<Track>() to emptyList() else withContext(Dispatchers.Default) {
-            tracks.filterTracks(t) to albums.filter { albumTitle(it.name).contains(t, true) || albumArtist(it).contains(t, true) }.take(8)
-        }
+        found = if (t.isEmpty()) emptyList() else withContext(Dispatchers.Default) { tracks.filterTracks(t) }
     }
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -283,29 +280,12 @@ fun SearchPage(ui: Ui, bottom: Dp) {
             )
             if (q.isNotEmpty()) IconTap(Glyph.Close, 20.dp, "Clear", color = Ink.Mute) { q = "" }
         }
-        val (songsFound, albumsFound) = found
+        val songsFound = found
         LazyColumn(Modifier.weight(1f).imePadding(), contentPadding = PaddingValues(bottom = bottom)) {
             if (q.isBlank()) {
-                item { Txt("Find a song, an artist or an album.", Type.body, modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp)) }
-            } else if (songsFound.isEmpty() && albumsFound.isEmpty()) {
-                item { Quiet("Nothing found", "No song, artist or album matches “${q.trim()}”.") }
-            }
-            if (albumsFound.isNotEmpty()) {
-                item { Meta("Albums", Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp)) }
-                items(albumsFound, key = { "a:" + it.name }) { a ->
-                    Row(
-                        Modifier.fillMaxWidth().height(72.dp).press { keys?.hide(); ui.go(Page.Album(a.name)) }.padding(horizontal = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Cover(a.trackList.firstOrNull(), 50.dp, 7.dp)
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Txt(albumTitle(a.name), Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(4.dp))
-                            Txt(albumArtist(a), Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
+                item { Txt("Find a song or an artist.", Type.body, modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp)) }
+            } else if (songsFound.isEmpty()) {
+                item { Quiet("Nothing found", "No song or artist matches “${q.trim()}”.") }
             }
             if (songsFound.isNotEmpty()) {
                 item { Meta(songs(songsFound.size), Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp)) }
@@ -368,7 +348,6 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
             SetRow("Folders", folders, "Edit", false) { ui.go(Page.Folders) }
             SetRow("Skip short files", "Under 30 seconds", if (short) "On" else "Off", short) { short = !short; s.ignoreShortTracks = short; ui.vm.rereadLibrary() }
             SetRow("Look for new music on open", null, if (onOpen) "On" else "Off", onOpen) { s.updateScanOnAppLaunch(!onOpen) }
-            SetRow("Import a playlist", "From an M3U file", "Choose", false) { ui.outside.pickPlaylist() }
             Cap("Looks")
             SetRow("Colour from the cover", "One tone from the artwork for the timeline", if (cover) "On" else "Off", cover) { s.updateUseAlbumArtColor(!cover) }
             Cap("Lyrics")

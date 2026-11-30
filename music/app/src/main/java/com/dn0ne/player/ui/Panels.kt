@@ -120,6 +120,7 @@ private fun Menu(ui: Ui) {
             .background(Ink.Black, shape).border(1.dp, Ink.Edge, shape).padding(vertical = 6.dp)
     ) {
         MenuRow("Search") { ui.go(Page.Search) }
+        MenuRow("Loved") { ui.go(Page.List(LOVED)) }
         MenuRow("Sort by", sortName(sort)) { ui.panel = Panel.Sort }
         MenuRow("Sleep timer", if (running) "$minutes min" else null, valueAccent = running) { ui.panel = Panel.Sleep }
         MenuRow("Settings") { ui.go(Page.Settings) }
@@ -238,8 +239,6 @@ private fun SheetBody(ui: Ui, p: Panel) {
             SongHead(t)
             SheetRow("Play next") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnPlayNextClick(t)); ui.say("Plays next") }
             SheetRow("Add to queue") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnAddToQueueClick(listOf(t))); ui.say("Added to the queue") }
-            SheetRow("Add to playlist") { ui.panel = Panel.AddTo(listOf(t)) }
-            SheetRow("Go to album") { openAlbum(ui, t.album) }
             SheetRow(if (loved) "Remove from Loved" else "Love") { close(ui); ui.vm.toggleLoved(t, lists) }
             val from = p.from?.name?.let { n -> lists.firstOrNull { it.name == n } }
             if (from != null) {
@@ -255,8 +254,6 @@ private fun SheetBody(ui: Ui, p: Panel) {
             val minutes by SleepTimer.minutesLeft.collectAsState()
             val t = state.currentTrack
             if (t != null) SongHead(t)
-            if (t != null) SheetRow("Go to album") { openAlbumFromPlayer(ui, t.album) }
-            if (t != null) SheetRow("Add to playlist") { ui.panel = Panel.AddTo(listOf(t)) }
             SheetRow("Sleep timer", if (running) "$minutes min" else null, valueColor = accent) { ui.panel = Panel.Sleep }
             SheetRow("Choose a lyrics file") { close(ui); ui.outside.pickLyrics() }
             if (state.lyrics != null && ui.layer == Layer.Lyrics) {
