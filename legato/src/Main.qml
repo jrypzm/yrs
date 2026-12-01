@@ -16,7 +16,7 @@ ApplicationWindow {
 
     // ---- Global input -------------------------------------------------------
     function handleKey(event) {
-        if (palette.active) return;            // the palette owns the keyboard
+        if (palette.active || customText.active) return;   // an overlay owns the keyboard
         var k = event.key, mod = event.modifiers;
 
         if (mod & Qt.ControlModifier) {
@@ -70,7 +70,7 @@ ApplicationWindow {
     }
 
     function refocus() {
-        if (!palette.active && !help.active)
+        if (!palette.active && !help.active && !customText.active)
             root.forceActiveFocus();
     }
 
@@ -195,7 +195,9 @@ ApplicationWindow {
         id: palette
         onClosed: { backend.resumeFromMenu(); win.refocus() }
         onRequestHelp: { help.active = true }
+        onRequestCustomText: { customText.open() }
     }
     HelpOverlay { id: help; onActiveChanged: win.refocus() }
+    CustomTextOverlay { id: customText; onActiveChanged: win.refocus() }
     Toast { id: toast }
 }

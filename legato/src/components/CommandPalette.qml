@@ -9,6 +9,7 @@ Item {
     visible: active
     property bool active: false
     signal requestHelp()
+    signal requestCustomText()
     signal closed()
 
     function open() {
@@ -32,11 +33,19 @@ Item {
         { id: "words10", title: "Words · 10", group: "Mode", hint: "" },
         { id: "words25", title: "Words · 25", group: "Mode", hint: "" },
         { id: "words50", title: "Words · 50", group: "Mode", hint: "" },
+        { id: "custom",  title: "Type custom text…", group: "Practice", hint: "" },
+        { id: "quote",   title: "Type a quote", group: "Practice", hint: "" },
+        { id: "zen",     title: "Zen mode — no timer, no fail", group: "Practice", hint: "" },
+        { id: "code",    title: "Code & symbols drill", group: "Practice", hint: "" },
         { id: "punct",   title: "Toggle punctuation", group: "Options", hint: backend.punctuation ? "on" : "off" },
         { id: "nums",    title: "Toggle numbers", group: "Options", hint: backend.numbers ? "on" : "off" },
         { id: "pace",    title: "Toggle pace caret", group: "Options", hint: backend.paceCaret ? "on" : "off" },
         { id: "blind",   title: "Toggle blind mode", group: "Options", hint: backend.blindMode ? "on" : "off" },
         { id: "motion",  title: "Toggle reduced motion", group: "Options", hint: backend.reduceMotion ? "on" : "off" },
+        { id: "livekb",  title: "Toggle live keyboard", group: "Options", hint: backend.liveKeyboard ? "on" : "off" },
+        { id: "stoperr", title: "Toggle stop on error", group: "Options", hint: backend.stopOnError ? "on" : "off" },
+        { id: "nobs",    title: "Toggle confidence (no backspace)", group: "Options", hint: backend.confidenceMode ? "on" : "off" },
+        { id: "breaks",  title: "Toggle break reminders", group: "Options", hint: backend.breakReminders ? "on" : "off" },
         { id: "coach",   title: "Open the Coach", group: "Go", hint: "" },
         { id: "diagnosis", title: "Open the Diagnosis", group: "Go", hint: "D" },
         { id: "progress", title: "Open Progress", group: "Go", hint: "" },
@@ -70,11 +79,19 @@ Item {
         case "words10": backend.mode = "words"; backend.wordCount = 10; backend.newTest(); break;
         case "words25": backend.mode = "words"; backend.wordCount = 25; backend.newTest(); break;
         case "words50": backend.mode = "words"; backend.wordCount = 50; backend.newTest(); break;
+        case "custom":  requestCustomText(); break;
+        case "quote":   backend.startQuote(); break;
+        case "zen":     backend.startZen(); break;
+        case "code":    backend.startCodeDrill(); break;
         case "punct":   backend.punctuation = !backend.punctuation; break;
         case "nums":    backend.numbers = !backend.numbers; break;
         case "pace":    backend.paceCaret = !backend.paceCaret; break;
         case "blind":   backend.blindMode = !backend.blindMode; break;
         case "motion":  backend.reduceMotion = !backend.reduceMotion; break;
+        case "livekb":  backend.liveKeyboard = !backend.liveKeyboard; break;
+        case "stoperr": backend.stopOnError = !backend.stopOnError; break;
+        case "nobs":    backend.confidenceMode = !backend.confidenceMode; break;
+        case "breaks":  backend.breakReminders = !backend.breakReminders; break;
         case "coach":   backend.showCoach(); break;
         case "diagnosis": backend.showDiagnosis(); break;
         case "progress": backend.showProgress(); break;

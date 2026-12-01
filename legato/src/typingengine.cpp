@@ -241,6 +241,17 @@ void TypingEngine::typeChar(const QString &text)
     if (!correct)
         recordMistake(expected, typed);
 
+    // Stop-on-error: a wrong key is counted and logged, but the cursor will not
+    // advance until the right key is pressed.
+    if (!correct && m_stopOnError) {
+        ++m_totalKeystrokes;
+        ++m_totalThisSecond;
+        ++m_errorsThisSecond;
+        recordKey(expected.isNull() ? typed : expected, now, false);
+        emit changed();
+        return;
+    }
+
     m_typed[m_wordIndex].append(typed);
     ++m_charIndex;
     ++m_totalKeystrokes;
@@ -301,6 +312,8 @@ void TypingEngine::space()
 
 void TypingEngine::backspace()
 {
+    if (m_noBackspace)
+        return;
     if (m_state != State::Running || m_wordIndex >= m_words.size())
         return;
 

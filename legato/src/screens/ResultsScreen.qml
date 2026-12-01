@@ -228,6 +228,11 @@ Item {
                 onClicked: backend.continueFromResults()
             }
             ActionButton { kind: "ghost"; label: "Try again"; keyhint: "Tab"; onClicked: backend.restart() }
+            ActionButton {
+                kind: "ghost"; label: "Retry misses"
+                visible: (res.errors || 0) > 0 && res.testKind !== "diagnostic"
+                onClicked: backend.retryMistakes()
+            }
             ActionButton { kind: "ghost"; label: "New test"; onClicked: backend.newTest() }
             Item { Layout.fillWidth: true }
             ActionButton { kind: "ghost"; label: "Progress"; onClicked: backend.showProgress() }

@@ -45,6 +45,13 @@ time 15 30 60 120   words 10 25 50   punct nums
   you to 80 / 100 / 150 WPM at the pressure, endurance and record lessons. The
   progress screen shows the trend, practice calendar, keyboard heatmap, weak
   keys, PB book and recent runs.
+- **Extra ways to practice (all opt-in, all on `Esc`).** Type your own pasted
+  text, a random quote, a Zen run with no timer or fail state, or a code &
+  symbols drill; after any run, "Retry misses" builds a drill from exactly the
+  keys you fumbled. Optional constraints — stop-on-error (the cursor waits until
+  you hit the right key), confidence mode (no Backspace), a live on-screen
+  keyboard that lights the next key, and gentle break reminders — none of which
+  change the normal test unless you turn them on.
 - **Local by design.** SQLite only, no accounts, no network. Export everything
   to JSON whenever you want.
 - **Native and quiet.** Qt 6 / QML, one binary, 100% keyboard-first, follows

@@ -15,6 +15,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QtMath>
@@ -52,10 +53,15 @@ Backend::Backend(QObject *parent)
     m_paceCaret = m_store->setting(QStringLiteral("paceCaret"), false).toBool();
     m_blindMode = m_store->setting(QStringLiteral("blindMode"), false).toBool();
     m_reduceMotion = m_store->setting(QStringLiteral("reduceMotion"), false).toBool();
+    m_stopOnError = m_store->setting(QStringLiteral("stopOnError"), false).toBool();
+    m_confidenceMode = m_store->setting(QStringLiteral("confidenceMode"), false).toBool();
+    m_liveKeyboard = m_store->setting(QStringLiteral("liveKeyboard"), false).toBool();
+    m_breakReminders = m_store->setting(QStringLiteral("breakReminders"), false).toBool();
 
     m_trainer->load(m_store->keyTotals());
     m_curriculum->load(m_store);
     m_diagnoser->load(m_store);
+    applyEngineConstraints();
 
     connect(m_engine, &TypingEngine::changed, this, &Backend::refreshLive);
     connect(m_engine, &TypingEngine::finished, this, &Backend::handleFinished);
@@ -64,8 +70,17 @@ Backend::Backend(QObject *parent)
     m_tick->setInterval(100);
     connect(m_tick, &QTimer::timeout, this, [this] {
         m_engine->tick();
-        if (m_engine->state() == TypingEngine::State::Running)
+        if (m_engine->state() == TypingEngine::State::Running) {
             refreshLive();
+            // Opt-in break nudge after ~22 minutes of continuous typing.
+            if (m_breakReminders) {
+                m_activeTypingMs += 100;
+                if (m_activeTypingMs >= 22 * 60 * 1000) {
+                    m_activeTypingMs = 0;
+                    notify(tr("You've been typing a while — rest your hands for a moment."));
+                }
+            }
+        }
     });
     m_tick->start();
 
@@ -330,6 +345,68 @@ void Backend::setReduceMotion(bool enabled)
     emit settingsChanged();
 }
 
+void Backend::setStopOnError(bool enabled)
+{
+    if (m_stopOnError == enabled)
+        return;
+    m_stopOnError = enabled;
+    applyEngineConstraints();
+    saveSettings();
+    emit settingsChanged();
+}
+
+void Backend::setConfidenceMode(bool enabled)
+{
+    if (m_confidenceMode == enabled)
+        return;
+    m_confidenceMode = enabled;
+    applyEngineConstraints();
+    saveSettings();
+    emit settingsChanged();
+}
+
+void Backend::setLiveKeyboard(bool enabled)
+{
+    if (m_liveKeyboard == enabled)
+        return;
+    m_liveKeyboard = enabled;
+    saveSettings();
+    emit settingsChanged();
+}
+
+void Backend::setBreakReminders(bool enabled)
+{
+    if (m_breakReminders == enabled)
+        return;
+    m_breakReminders = enabled;
+    m_activeTypingMs = 0;
+    saveSettings();
+    emit settingsChanged();
+}
+
+void Backend::applyEngineConstraints()
+{
+    if (!m_engine)
+        return;
+    m_engine->setStopOnError(m_stopOnError);
+    m_engine->setNoBackspace(m_confidenceMode);
+}
+
+QString Backend::expectedKey() const
+{
+    if (!running())
+        return QString();
+    const QStringList w = m_engine->words();
+    const int wi = m_engine->currentWord();
+    if (wi < 0 || wi >= w.size())
+        return QString();
+    const QString target = w.at(wi);
+    const int ci = m_engine->currentChar();
+    if (ci < target.size())
+        return QString(target.at(ci));
+    return QStringLiteral(" "); // the next key is the word's separating space
+}
+
 int Backend::paceWpm() const
 {
     if (!m_paceCaret)
@@ -339,6 +416,112 @@ int Backend::paceWpm() const
     const double best = m_summary.value(QStringLiteral("bestWpm")).toDouble();
     const double base = qMax(avg * 1.05, best * 0.95);
     return qBound(30, int(qRound(base > 0 ? base : 50.0)), 170);
+}
+
+// ---- Extra practice modes (opt-in; they never change the normal flow) ------
+
+void Backend::beginCustom(const QString &kind, const QString &label, const QStringList &words,
+                          const QString &mode, int durationSeconds)
+{
+    if (words.isEmpty())
+        return;
+    m_customWords = words;
+    m_currentMode = mode;
+    m_currentDuration = durationSeconds;
+    m_currentWordCount = mode == QStringLiteral("words") ? words.size() : 0;
+    m_currentLessonIndex = -1;
+    m_currentDiagnosticStep = -1;
+    m_drillKeys.clear();
+    m_testKind = kind;
+    m_modeKey = kind + QLatin1Char(':') + QString::number(durationSeconds);
+    m_modeLabel = label;
+    m_wasRunningBeforeMenu = false;
+    applyEngineConstraints();
+    m_engine->setWords(words, mode, mode == QStringLiteral("time") ? durationSeconds : 0);
+    emit modeLabelChanged();
+    refreshLive();
+    setScreen(QStringLiteral("test"));
+}
+
+void Backend::startCustomText(const QString &text)
+{
+    QStringList tokens = text.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (tokens.isEmpty())
+        return;
+    if (tokens.size() > 400)
+        tokens = tokens.mid(0, 400);
+    beginCustom(QStringLiteral("custom"), QStringLiteral("custom · %1 words").arg(tokens.size()),
+                tokens, QStringLiteral("words"), 0);
+}
+
+void Backend::startQuote()
+{
+    static const QStringList quotes = {
+        QStringLiteral("The only way to do great work is to love what you do."),
+        QStringLiteral("Simplicity is the ultimate sophistication."),
+        QStringLiteral("What we think, we become; the mind is everything."),
+        QStringLiteral("It always seems impossible until it is done."),
+        QStringLiteral("The best way to predict the future is to invent it."),
+        QStringLiteral("Quality is not an act, it is a habit; we are what we repeatedly do."),
+        QStringLiteral("Speed is a by-product of flow, not of force; let the hands move quietly."),
+        QStringLiteral("First learn the rules so you know how to break them properly."),
+        QStringLiteral("The journey of a thousand miles begins with a single step."),
+        QStringLiteral("Make it work, make it right, then make it fast, in that order."),
+    };
+    const QString quote = quotes.at(int(QRandomGenerator::global()->bounded(quotes.size())));
+    const QStringList tokens = quote.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    beginCustom(QStringLiteral("quote"), QStringLiteral("quote"), tokens, QStringLiteral("words"), 0);
+}
+
+void Backend::startZen()
+{
+    // No clock, no fail: a long buffer of real words typed at your own pace.
+    const QStringList words = m_words->generate(400, {}, {}, QRandomGenerator::global()->generate());
+    beginCustom(QStringLiteral("zen"), QStringLiteral("zen · no timer"), words, QStringLiteral("time"), 0);
+}
+
+void Backend::startCodeDrill()
+{
+    static const QStringList tokens = {
+        QStringLiteral("const"), QStringLiteral("let"), QStringLiteral("func(x)"), QStringLiteral("=>"),
+        QStringLiteral("{}"), QStringLiteral("[];"), QStringLiteral("return"), QStringLiteral("if(a)"),
+        QStringLiteral("else"), QStringLiteral("for(i=0;"), QStringLiteral("i<n;"), QStringLiteral("i++)"),
+        QStringLiteral("obj.key"), QStringLiteral("==="), QStringLiteral("!="), QStringLiteral("&&"),
+        QStringLiteral("||"), QStringLiteral("a[b]"), QStringLiteral("\"str\""), QStringLiteral("x*2+1"),
+        QStringLiteral("map()"), QStringLiteral("void"), QStringLiteral("int"), QStringLiteral("bool"),
+        QStringLiteral("self."), QStringLiteral("#include"), QStringLiteral("<T>"), QStringLiteral("->next"),
+    };
+    QStringList out;
+    QRandomGenerator rng(QRandomGenerator::global()->generate());
+    for (int i = 0; i < 80; ++i)
+        out.append(tokens.at(int(rng.bounded(tokens.size()))));
+    beginCustom(QStringLiteral("code"), QStringLiteral("code · symbols"), out, QStringLiteral("time"), 60);
+}
+
+void Backend::retryMistakes()
+{
+    // Build a focused drill out of the keys you just missed.
+    QStringList missed;
+    const QVariantList keyStats = m_result.value(QStringLiteral("keyStats")).toList();
+    QVector<QPair<int, QString>> ranked;
+    for (const QVariant &value : keyStats) {
+        const QVariantMap map = value.toMap();
+        const int misses = map.value(QStringLiteral("misses")).toInt();
+        const QString key = map.value(QStringLiteral("key")).toString();
+        if (misses > 0 && key.size() == 1 && key.at(0).isLetter())
+            ranked.append({misses, key});
+    }
+    std::sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    for (int i = 0; i < ranked.size() && i < 4; ++i)
+        missed.append(ranked.at(i).second);
+    if (missed.isEmpty())
+        missed = m_trainer->weakKeys(3);
+    if (missed.isEmpty())
+        missed = QStringList{QStringLiteral("f"), QStringLiteral("j")};
+    const QStringList words = m_trainer->generateDrill(60, missed, QRandomGenerator::global()->generate());
+    m_drillKeys = missed;
+    beginCustom(QStringLiteral("drill"), QStringLiteral("retry · your misses"),
+                decorate(words), QStringLiteral("time"), 30);
 }
 
 void Backend::newTest()
@@ -356,6 +539,18 @@ void Backend::restart()
     }
     if (m_testKind == QStringLiteral("diagnostic") && m_currentDiagnosticStep >= 0) {
         startDiagnosticStep(m_currentDiagnosticStep);
+        return;
+    }
+    // Custom / quote / zen / code runs replay their exact text, not fresh words.
+    if (!m_customWords.isEmpty()
+        && (m_testKind == QStringLiteral("custom") || m_testKind == QStringLiteral("quote")
+            || m_testKind == QStringLiteral("zen") || m_testKind == QStringLiteral("code")
+            || m_modeKey.startsWith(QStringLiteral("drill:")))) {
+        applyEngineConstraints();
+        m_engine->setWords(m_customWords, m_currentMode,
+                           m_currentMode == QStringLiteral("time") ? m_currentDuration : 0);
+        refreshLive();
+        setScreen(QStringLiteral("test"));
         return;
     }
     beginTest(m_testKind, m_currentMode, m_currentDuration, m_currentWordCount, m_drillKeys,
@@ -697,6 +892,10 @@ bool Backend::exportData()
     settings.insert(QStringLiteral("paceCaret"), m_paceCaret);
     settings.insert(QStringLiteral("blindMode"), m_blindMode);
     settings.insert(QStringLiteral("reduceMotion"), m_reduceMotion);
+    settings.insert(QStringLiteral("stopOnError"), m_stopOnError);
+    settings.insert(QStringLiteral("confidenceMode"), m_confidenceMode);
+    settings.insert(QStringLiteral("liveKeyboard"), m_liveKeyboard);
+    settings.insert(QStringLiteral("breakReminders"), m_breakReminders);
     root.insert(QStringLiteral("settings"), settings);
 
     const QString directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
@@ -750,6 +949,7 @@ void Backend::beginTest(const QString &kind, const QString &mode, int durationSe
     m_drillKeys = focusKeys;
     m_currentLessonIndex = -1;
     m_currentDiagnosticStep = -1;
+    m_customWords.clear(); // a generated run is not a replayable custom one
 
     const int count = mode == QStringLiteral("words") ? m_currentWordCount
                                                       : qMax(60, durationSeconds * 4 + 40);
@@ -760,6 +960,7 @@ void Backend::beginTest(const QString &kind, const QString &mode, int durationSe
     m_modeLabel = labelFor(kind, mode, durationSeconds, m_currentWordCount);
     m_wasRunningBeforeMenu = false;
 
+    applyEngineConstraints();
     m_engine->setWords(generated, mode, mode == QStringLiteral("time") ? durationSeconds : 0);
     emit modeLabelChanged();
     refreshLive();
@@ -1064,6 +1265,10 @@ void Backend::saveSettings()
     m_store->setSetting(QStringLiteral("paceCaret"), m_paceCaret);
     m_store->setSetting(QStringLiteral("blindMode"), m_blindMode);
     m_store->setSetting(QStringLiteral("reduceMotion"), m_reduceMotion);
+    m_store->setSetting(QStringLiteral("stopOnError"), m_stopOnError);
+    m_store->setSetting(QStringLiteral("confidenceMode"), m_confidenceMode);
+    m_store->setSetting(QStringLiteral("liveKeyboard"), m_liveKeyboard);
+    m_store->setSetting(QStringLiteral("breakReminders"), m_breakReminders);
 }
 
 void Backend::setScreen(const QString &screen)

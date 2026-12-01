@@ -383,7 +383,7 @@ Flickable {
         // ---- Settings ------------------------------------------------------
         Panel {
             Layout.fillWidth: true
-            Layout.preferredHeight: 108
+            Layout.preferredHeight: 176
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 18
@@ -402,12 +402,24 @@ Flickable {
                         }
                     }
                     Item { Layout.fillWidth: true }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 7
                     Pill { text: "punctuation"; selected: backend.punctuation; subtle: !backend.punctuation
                            onActivated: backend.punctuation = !backend.punctuation }
                     Pill { text: "numbers"; selected: backend.numbers; subtle: !backend.numbers
                            onActivated: backend.numbers = !backend.numbers }
                     Pill { text: "pace caret"; selected: backend.paceCaret; subtle: !backend.paceCaret
                            onActivated: backend.paceCaret = !backend.paceCaret }
+                    Pill { text: "live keyboard"; selected: backend.liveKeyboard; subtle: !backend.liveKeyboard
+                           onActivated: backend.liveKeyboard = !backend.liveKeyboard }
+                    Pill { text: "stop on error"; selected: backend.stopOnError; subtle: !backend.stopOnError
+                           onActivated: backend.stopOnError = !backend.stopOnError }
+                    Pill { text: "confidence · no ⌫"; selected: backend.confidenceMode; subtle: !backend.confidenceMode
+                           onActivated: backend.confidenceMode = !backend.confidenceMode }
+                    Pill { text: "break reminders"; selected: backend.breakReminders; subtle: !backend.breakReminders
+                           onActivated: backend.breakReminders = !backend.breakReminders }
                     Pill { text: "reduce motion"; selected: backend.reduceMotion; subtle: !backend.reduceMotion
                            onActivated: backend.reduceMotion = !backend.reduceMotion }
                 }

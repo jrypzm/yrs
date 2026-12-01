@@ -490,6 +490,46 @@ Item {
                     }
                 }
 
+                // Where the mistakes actually go — intended vs. what you pressed.
+                Panel {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 60
+                    visible: (screen.profile.mistakePairs || []).length > 0
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14; anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        SectionLabel { text: "Your top mix-ups · intended → typed" }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 7
+                            Repeater {
+                                model: {
+                                    var m = (screen.profile.mistakePairs || []).slice();
+                                    m.sort(function (a, b) { return (b.count || 0) - (a.count || 0); });
+                                    return m.slice(0, 8);
+                                }
+                                Rectangle {
+                                    width: chip.implicitWidth + 16; height: 22; radius: 11
+                                    color: theme.track; border.width: 1; border.color: theme.borderSoft
+                                    Text {
+                                        id: chip
+                                        anchors.centerIn: parent
+                                        text: {
+                                            var p = String(modelData.key).split(">");
+                                            if (p.length !== 2) return "";
+                                            var lab = function (k) { return k === " " ? "␣" : String(k).toUpperCase(); };
+                                            return lab(p[0]) + " → " + lab(p[1]) + "  ×" + (modelData.count || 0);
+                                        }
+                                        color: theme.muted; font.family: theme.mono; font.pixelSize: 11
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 SectionLabel { text: "Why you're slow — ranked" }
                 Flickable {
                     Layout.fillWidth: true

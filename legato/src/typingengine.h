@@ -29,6 +29,13 @@ public:
     explicit TypingEngine(QObject *parent = nullptr);
 
     void setWords(const QStringList &words, const QString &mode, int durationSeconds);
+    // Optional, opt-in practice constraints. Persist across setWords so they
+    // stay in force for a whole session once chosen; default off, so normal
+    // tests behave exactly as before.
+    void setStopOnError(bool on) { m_stopOnError = on; }
+    void setNoBackspace(bool on) { m_noBackspace = on; }
+    bool stopOnError() const { return m_stopOnError; }
+    bool noBackspace() const { return m_noBackspace; }
     void start();
     void pause();
     void resume();
@@ -103,4 +110,6 @@ private:
     QHash<QString, int> m_mistakes;
     QString m_lastKey;
     int m_backspaces = 0;
+    bool m_stopOnError = false;
+    bool m_noBackspace = false;
 };

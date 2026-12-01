@@ -171,7 +171,8 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: header.bottom
-        anchors.bottom: footer.top
+        anchors.bottom: liveKb.visible ? liveKb.top : footer.top
+        anchors.bottomMargin: liveKb.visible ? 8 : 0
         anchors.leftMargin: 40
         anchors.rightMargin: 40
         source: backend.engine
@@ -185,11 +186,24 @@ Item {
         paceWpm: backend.paceWpm
     }
 
+    // Optional live keyboard: lights the next key you need to press.
+    KeyboardMap {
+        id: liveKb
+        visible: backend.liveKeyboard && backend.testKind !== "diagnostic"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: footer.top
+        anchors.bottomMargin: 10
+        keySize: 26
+        highlightKey: backend.expectedKey
+        glowColor: theme.accent
+    }
+
     // Thin progress line.
     Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: footer.top
+        anchors.bottom: liveKb.visible ? liveKb.top : footer.top
+        anchors.bottomMargin: liveKb.visible ? 6 : 0
         height: 2
         color: "transparent"
         Rectangle {

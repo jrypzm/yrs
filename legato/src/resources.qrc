@@ -15,6 +15,7 @@
         <file alias="components/FingerCoach.qml">components/FingerCoach.qml</file>
         <file alias="components/CommandPalette.qml">components/CommandPalette.qml</file>
         <file alias="components/HelpOverlay.qml">components/HelpOverlay.qml</file>
+        <file alias="components/CustomTextOverlay.qml">components/CustomTextOverlay.qml</file>
         <file alias="components/Toast.qml">components/Toast.qml</file>
         <file alias="screens/TestScreen.qml">screens/TestScreen.qml</file>
         <file alias="screens/ResultsScreen.qml">screens/ResultsScreen.qml</file>

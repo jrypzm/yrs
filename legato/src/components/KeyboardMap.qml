@@ -100,7 +100,6 @@ Item {
                         property bool lit: kb.highlightKey.toLowerCase() === String(modelData)
                         property bool home: kb.homeKey.toLowerCase() === String(modelData)
                         width: kb.keySize; height: kb.keySize; radius: 6
-                        y: lit ? kb.press * 2 : 0
                         scale: lit ? 1 - kb.press * 0.05 : 1
                         color: lit ? Qt.rgba(kb.glowColor.r, kb.glowColor.g, kb.glowColor.b, 0.14 + 0.5 * kb.press)
                                : (home ? Qt.rgba(kb.glowColor.r, kb.glowColor.g, kb.glowColor.b, 0.10)
@@ -128,7 +127,7 @@ Item {
             property bool lit: kb.highlightKey === "space" || kb.highlightKey === " "
             width: kb.keySize * 5; height: kb.keySize; radius: 6
             anchors.horizontalCenter: parent.horizontalCenter
-            y: lit ? kb.press * 2 : 0
+            scale: lit ? 1 - kb.press * 0.04 : 1
             color: lit ? Qt.rgba(kb.glowColor.r, kb.glowColor.g, kb.glowColor.b, 0.14 + 0.5 * kb.press) : theme.panelHi
             border.width: lit ? 2 : 1
             border.color: lit ? kb.glowColor : theme.borderSoft
@@ -153,7 +152,7 @@ Item {
                         property bool lit: kb.highlightKey.toLowerCase() === modelData.k
                         property bool home: kb.homeKey.toLowerCase() === modelData.k || (kb.homeSet[modelData.k] === 1)
                         width: modelData.w * kb.keySize; height: kb.keySize; radius: 6
-                        y: lit ? kb.press * 2 : 0
+                        scale: lit ? 1 - kb.press * 0.04 : 1
                         color: lit ? Qt.rgba(kb.glowColor.r, kb.glowColor.g, kb.glowColor.b, 0.14 + 0.5 * kb.press)
                                : (home ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.07) : theme.panelHi)
                         border.width: lit ? 2 : 1

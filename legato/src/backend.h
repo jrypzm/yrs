@@ -34,6 +34,11 @@ class Backend : public QObject {
     Q_PROPERTY(bool paceCaret READ paceCaret WRITE setPaceCaret NOTIFY settingsChanged)
     Q_PROPERTY(bool blindMode READ blindMode WRITE setBlindMode NOTIFY settingsChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY settingsChanged)
+    Q_PROPERTY(bool stopOnError READ stopOnError WRITE setStopOnError NOTIFY settingsChanged)
+    Q_PROPERTY(bool confidenceMode READ confidenceMode WRITE setConfidenceMode NOTIFY settingsChanged)
+    Q_PROPERTY(bool liveKeyboard READ liveKeyboard WRITE setLiveKeyboard NOTIFY settingsChanged)
+    Q_PROPERTY(bool breakReminders READ breakReminders WRITE setBreakReminders NOTIFY settingsChanged)
+    Q_PROPERTY(QString expectedKey READ expectedKey NOTIFY liveChanged)
     Q_PROPERTY(int paceWpm READ paceWpm NOTIFY coachChanged)
     Q_PROPERTY(QString modeLabel READ modeLabel NOTIFY modeLabelChanged)
     Q_PROPERTY(QString testKind READ testKind NOTIFY modeLabelChanged)
@@ -89,6 +94,11 @@ public:
     bool paceCaret() const { return m_paceCaret; }
     bool blindMode() const { return m_blindMode; }
     bool reduceMotion() const { return m_reduceMotion; }
+    bool stopOnError() const { return m_stopOnError; }
+    bool confidenceMode() const { return m_confidenceMode; }
+    bool liveKeyboard() const { return m_liveKeyboard; }
+    bool breakReminders() const { return m_breakReminders; }
+    QString expectedKey() const;
     int paceWpm() const;
     QString modeLabel() const { return m_modeLabel; }
     QString testKind() const { return m_testKind; }
@@ -134,6 +144,10 @@ public:
     void setPaceCaret(bool enabled);
     void setBlindMode(bool enabled);
     void setReduceMotion(bool enabled);
+    void setStopOnError(bool enabled);
+    void setConfidenceMode(bool enabled);
+    void setLiveKeyboard(bool enabled);
+    void setBreakReminders(bool enabled);
 
     Q_INVOKABLE void newTest();
     Q_INVOKABLE void restart();
@@ -155,6 +169,11 @@ public:
     Q_INVOKABLE void startPrescription();
     Q_INVOKABLE void startDiagnosis(int index);
     Q_INVOKABLE void startDrill(const QStringList &keys, int seconds = 30, bool chunks = false);
+    Q_INVOKABLE void startCustomText(const QString &text);
+    Q_INVOKABLE void startQuote();
+    Q_INVOKABLE void startZen();
+    Q_INVOKABLE void startCodeDrill();
+    Q_INVOKABLE void retryMistakes();
     Q_INVOKABLE void startPlanBlock(int index);
     Q_INVOKABLE void pauseForMenu();
     Q_INVOKABLE void resumeFromMenu();
@@ -178,6 +197,9 @@ private:
     void prepareIdle();
     void beginTest(const QString &kind, const QString &mode, int durationSeconds, int words,
                    const QStringList &focusKeys = {}, bool chunks = false);
+    void beginCustom(const QString &kind, const QString &label, const QStringList &words,
+                     const QString &mode, int durationSeconds);
+    void applyEngineConstraints();
     QStringList buildWords(const QString &kind, const QString &mode, int durationSeconds, int count,
                            const QStringList &focusKeys, bool chunks, quint32 seed) const;
     QStringList decorate(const QStringList &words) const;
@@ -211,6 +233,12 @@ private:
     bool m_paceCaret = false;
     bool m_blindMode = false;
     bool m_reduceMotion = false;
+    bool m_stopOnError = false;
+    bool m_confidenceMode = false;
+    bool m_liveKeyboard = false;
+    bool m_breakReminders = false;
+    QStringList m_customWords;      // for restarting custom / quote / zen / code runs
+    qint64 m_activeTypingMs = 0;    // continuous-typing accumulator for break nudges
     QString m_testKind = QStringLiteral("test");
     QString m_modeLabel = QStringLiteral("time · 60s");
     QString m_modeKey = QStringLiteral("time:60");
