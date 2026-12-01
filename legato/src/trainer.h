@@ -26,6 +26,10 @@ public:
     QStringList unlockedLetters() const;
     int unlockedCount() const { return m_unlocked.size(); }
     QStringList weakKeys(int count = 3) const;
+    // Letters that were once fast but have slipped (ema well above their own
+    // best) — the spaced-review queue. And how many letters are genuinely owned.
+    QStringList rustyKeys(int count = 3) const;
+    int masteredCount() const;
     QStringList generateDrill(int count, const QStringList &focus = {}, quint32 seed = 0) const;
     QStringList generateChunks(int count, const QStringList &focus = {}, quint32 seed = 0) const;
 
@@ -45,6 +49,7 @@ private:
 
     static QString normalize(const QString &key);
     static int unlockTargetMs();
+    static int masteryFor(double emaMs, double missRate, int samples);
     void updateUnlocks();
     double medianEma() const;
 

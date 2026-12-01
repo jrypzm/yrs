@@ -1,19 +1,22 @@
 import QtQuick
 import QtQuick.Layouts
 
-// The moving part of the coach. It expands a lesson's demo keys into a sequence,
-// asks the C++ key map which finger owns each one, and animates the press on a
-// pair of hands with the target keycap and a mini keyboard. The same component
-// runs large in the Coach and small on the test screen, where `liveKey` pins it
-// to the next expected key instead of auto-playing.
+// The animated teacher. It expands a lesson's demo keys into a sequence, asks
+// the C++ key map which finger owns each one, and plays a phased reach on a
+// keyboard-over-hands stage: the finger lifts, a dashed guide grows from its
+// home key to the target, the key depresses and glows in the finger's colour,
+// then everything returns home. Timing follows the "teach" cadence from the
+// research (~1s/key, soft landing, a dwell at the key). On the test screen it
+// runs compact and live, pinned to the next expected key.
 Item {
     id: coach
     property var keys: []
     property bool compact: false
-    property string liveKey: ""        // when set, show exactly this key (no autoplay)
+    property string liveKey: ""
     property bool playing: true
     property real press: 0
     property int cursor: 0
+    property bool reduceMotion: backend.reduceMotion
 
     readonly property var sequence: buildSequence()
     readonly property string current: liveKey.length > 0
@@ -25,7 +28,7 @@ Item {
                                 ? backend.curriculum.fingerHint(keyFor(current))
                                 : ({})
 
-    implicitHeight: compact ? 56 : 232
+    implicitHeight: compact ? 56 : 300
 
     function buildSequence() {
         var out = [];
@@ -37,13 +40,21 @@ Item {
         return out;
     }
     function keyFor(v) { return v === " " ? "space" : v; }
-    function colorFor(id) {
+    function roleColor(id) {
         switch (id) {
-        case "lp": return "#e879a6"; case "lr": return "#e8a56f";
-        case "lm": return "#ddd06f"; case "li": return "#7fcf8b";
-        case "ri": return "#7fa4e8"; case "rm": return "#b18ce0";
-        case "rr": return "#e08ccb"; case "rp": return "#e88a8a";
-        case "thumb": return "#6fc3df"; default: return theme.dim;
+        case "lp": case "rp": return "#3390d8";
+        case "lr": case "rr": return "#1bb089";
+        case "lm": case "rm": return "#e8a33c";
+        case "li": case "ri": return "#e8663c";
+        case "thumb": return "#9aa0a6";
+        default: return theme.dim;
+        }
+    }
+    function homeFor(id) {
+        switch (id) {
+        case "lp": return "a"; case "lr": return "s"; case "lm": return "d"; case "li": return "f";
+        case "ri": return "j"; case "rm": return "k"; case "rr": return "l"; case "rp": return ";";
+        case "thumb": return "space"; default: return "";
         }
     }
     function activeFor(side) {
@@ -52,44 +63,51 @@ Item {
         if (f === "thumb") return "thumb";
         var want = side === "left" ? "l" : "r";
         if (f.charAt(0) === want) return f;
-        if (hint.shift && hint.shiftFinger && hint.shiftFinger.charAt(0) === want)
-            return hint.shiftFinger;
+        if (hint.shift && hint.shiftFinger && hint.shiftFinger.charAt(0) === want) return hint.shiftFinger;
         return "";
     }
-    function replay() { cursor = 0; pressAnim.restart(); }
+    readonly property color activeColor: roleColor(hint.finger || "")
+    function replay() { cursor = 0; pressCycle.restart(); }
 
     onKeysChanged: cursor = 0
-    onCurrentChanged: pressAnim.restart()
-    Component.onCompleted: pressAnim.restart()
+    onCurrentChanged: if (!compact) pressCycle.restart(); else livePulse.restart();
 
+    // Teach cadence: lift+land (OutCubic) → dwell at the key → return (InOutCubic)
+    // → rest, then advance.
     SequentialAnimation {
-        id: pressAnim
-        NumberAnimation { target: coach; property: "press"; to: 1; duration: 90; easing.type: Easing.OutCubic }
-        NumberAnimation { target: coach; property: "press"; to: 0; duration: 170; easing.type: Easing.InCubic }
+        id: pressCycle
+        running: !coach.compact && coach.playing && coach.liveKey.length === 0
+                 && coach.visible && coach.sequence.length > 0
+        loops: Animation.Infinite
+        NumberAnimation { target: coach; property: "press"; to: 1
+                          duration: coach.reduceMotion ? 1 : 380; easing.type: Easing.OutCubic }
+        PauseAnimation { duration: coach.reduceMotion ? 500 : 160 }
+        NumberAnimation { target: coach; property: "press"; to: 0
+                          duration: coach.reduceMotion ? 1 : 300; easing.type: Easing.InOutCubic }
+        PauseAnimation { duration: 240 }
+        ScriptAction { script: coach.cursor = (coach.cursor + 1) % Math.max(1, coach.sequence.length) }
     }
-
-    Timer {
-        interval: 760
-        running: coach.playing && coach.liveKey.length === 0 && coach.visible && coach.sequence.length > 1
-        repeat: true
-        onTriggered: coach.cursor = (coach.cursor + 1) % coach.sequence.length
+    SequentialAnimation {
+        id: livePulse
+        NumberAnimation { target: coach; property: "press"; to: 1; duration: 80; easing.type: Easing.OutCubic }
+        NumberAnimation { target: coach; property: "press"; to: 0; duration: 220; easing.type: Easing.InCubic }
     }
+    Component.onCompleted: if (!compact) pressCycle.restart()
 
     // ---- Compact strip (test screen live hint) ----------------------------
     RowLayout {
         visible: coach.compact
         anchors.fill: parent
         spacing: 12
-
         Rectangle {
             Layout.preferredWidth: 38; Layout.preferredHeight: 38
             radius: 8
-            color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14)
-            border.width: 1.5; border.color: theme.accent
+            color: Qt.rgba(coach.activeColor.r, coach.activeColor.g, coach.activeColor.b, 0.16)
+            border.width: 1.5; border.color: coach.activeColor
             Text {
                 anchors.centerIn: parent
                 text: coach.current === " " ? "␣" : coach.current.toUpperCase()
-                color: theme.accent
+                color: coach.activeColor
                 font.family: theme.mono; font.pixelSize: 17; font.weight: Font.DemiBold
             }
         }
@@ -97,7 +115,7 @@ Item {
             spacing: 1
             RowLayout {
                 spacing: 7
-                Rectangle { width: 9; height: 9; radius: 4.5; color: coach.colorFor(coach.hint.finger || "") }
+                Rectangle { width: 9; height: 9; radius: 4.5; color: coach.activeColor }
                 Text {
                     text: coach.hint.fingerName || "Rest on home row"
                     color: theme.text; font.family: theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold
@@ -112,45 +130,54 @@ Item {
         Item { Layout.fillWidth: true }
     }
 
-    // ---- Full demo (coach lesson) -----------------------------------------
+    // ---- Full stage: keyboard above, hands reaching up below --------------
     ColumnLayout {
         visible: !coach.compact
         anchors.fill: parent
-        spacing: 10
+        spacing: 2
+
+        KeyboardMap {
+            id: demoKeys
+            Layout.alignment: Qt.AlignHCenter
+            keySize: 21
+            highlightKey: coach.hint.base || ""
+            homeKey: coach.homeFor(coach.hint.finger || "")
+            glowColor: coach.activeColor
+            press: coach.press
+            reduceMotion: coach.reduceMotion
+        }
+
+        Item { Layout.fillHeight: true; Layout.preferredHeight: 4 }
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 6
-
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 2
             HandDiagram {
-                side: "left"
-                unit: 0.68
+                side: "left"; unit: 0.62
                 activeFinger: coach.activeFor("left")
-                press: coach.press
-                Layout.alignment: Qt.AlignHCenter
+                press: coach.press; reduceMotion: coach.reduceMotion
+                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
             }
-
             ColumnLayout {
                 Layout.alignment: Qt.AlignVCenter
-                spacing: 8
+                spacing: 5
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
-                    width: 60; height: 60; radius: 12
-                    color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14)
-                    border.width: 2; border.color: theme.accent
+                    width: 48; height: 48; radius: 11
+                    color: Qt.rgba(coach.activeColor.r, coach.activeColor.g, coach.activeColor.b, 0.14)
+                    border.width: 2; border.color: coach.activeColor
                     Text {
                         anchors.centerIn: parent
                         text: coach.current === " " ? "␣" : coach.current.toUpperCase()
-                        color: theme.accent
-                        font.family: theme.mono; font.pixelSize: 26; font.weight: Font.DemiBold
+                        color: coach.activeColor
+                        font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
                     }
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
                     text: coach.hint.fingerName || "Home row"
-                    color: theme.text
-                    font.family: theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold
+                    color: theme.text; font.family: theme.sans; font.pixelSize: 12; font.weight: Font.DemiBold
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
@@ -159,24 +186,15 @@ Item {
                     wrapMode: Text.WordWrap
                     visible: coach.hint.shift === true
                     text: "+ " + (coach.hint.shiftFingerName || "opposite pinky") + " on Shift"
-                    color: theme.muted
-                    font.family: theme.sans; font.pixelSize: 11
+                    color: theme.muted; font.family: theme.sans; font.pixelSize: 10
                 }
             }
-
             HandDiagram {
-                side: "right"
-                unit: 0.68
+                side: "right"; unit: 0.62
                 activeFinger: coach.activeFor("right")
-                press: coach.press
-                Layout.alignment: Qt.AlignHCenter
+                press: coach.press; reduceMotion: coach.reduceMotion
+                Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
             }
-        }
-
-        KeyboardMap {
-            Layout.alignment: Qt.AlignHCenter
-            keySize: 19
-            highlightKey: coach.hint.base || ""
         }
     }
 }

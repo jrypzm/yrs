@@ -33,6 +33,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool numbers READ numbers WRITE setNumbers NOTIFY settingsChanged)
     Q_PROPERTY(bool paceCaret READ paceCaret WRITE setPaceCaret NOTIFY settingsChanged)
     Q_PROPERTY(bool blindMode READ blindMode WRITE setBlindMode NOTIFY settingsChanged)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY settingsChanged)
     Q_PROPERTY(int paceWpm READ paceWpm NOTIFY coachChanged)
     Q_PROPERTY(QString modeLabel READ modeLabel NOTIFY modeLabelChanged)
     Q_PROPERTY(QString testKind READ testKind NOTIFY modeLabelChanged)
@@ -87,6 +88,7 @@ public:
     bool numbers() const { return m_numbers; }
     bool paceCaret() const { return m_paceCaret; }
     bool blindMode() const { return m_blindMode; }
+    bool reduceMotion() const { return m_reduceMotion; }
     int paceWpm() const;
     QString modeLabel() const { return m_modeLabel; }
     QString testKind() const { return m_testKind; }
@@ -131,6 +133,7 @@ public:
     void setNumbers(bool enabled);
     void setPaceCaret(bool enabled);
     void setBlindMode(bool enabled);
+    void setReduceMotion(bool enabled);
 
     Q_INVOKABLE void newTest();
     Q_INVOKABLE void restart();
@@ -207,6 +210,7 @@ private:
     bool m_numbers = false;
     bool m_paceCaret = false;
     bool m_blindMode = false;
+    bool m_reduceMotion = false;
     QString m_testKind = QStringLiteral("test");
     QString m_modeLabel = QStringLiteral("time · 60s");
     QString m_modeKey = QStringLiteral("time:60");

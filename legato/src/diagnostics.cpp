@@ -207,7 +207,202 @@ void Diagnoser::refresh(const QVariantList &keyTotals, const QVariantMap &summar
 
     buildFingerStats();
     buildDiagnoses();
+    buildTechnique();
     emit changed();
+}
+
+// Reads how you actually type — not just how fast — from the data every test
+// leaves behind: per-finger balance, the same-finger pairs that stall you, the
+// keys you still hunt for, and the shape of your mistakes. Turns it into one
+// honest technique score and a short, human sentence.
+void Diagnoser::buildTechnique()
+{
+    QVariantMap tech;
+    const double median = m_medianFingerMs > 0 ? m_medianFingerMs : 220.0;
+
+    QVector<double> keyMs;
+    QHash<QString, double> emaByKey;
+    int totalHits = 0, totalMiss = 0;
+    double leftMs = 0; int leftN = 0;
+    double rightMs = 0; int rightN = 0;
+    for (const QVariant &v : m_keyTotals) {
+        const QVariantMap m = v.toMap();
+        const QString key = m.value(QStringLiteral("key")).toString();
+        const int hits = m.value(QStringLiteral("hits")).toInt();
+        const int miss = m.value(QStringLiteral("misses")).toInt();
+        const int samples = m.value(QStringLiteral("samples")).toInt();
+        const double ema = m.value(QStringLiteral("emaMs")).toDouble();
+        totalHits += hits;
+        totalMiss += miss;
+        if (ema > 0 && samples >= 2 && key.size() == 1 && key.at(0).isLetter()) {
+            keyMs.append(ema);
+            emaByKey.insert(key, ema);
+            const QString hand = KeyMap::handForFinger(fingerIdFor(key));
+            if (hand == QStringLiteral("left")) { leftMs += ema; ++leftN; }
+            else if (hand == QStringLiteral("right")) { rightMs += ema; ++rightN; }
+        }
+    }
+    std::sort(keyMs.begin(), keyMs.end());
+    const double keyMedian = keyMs.isEmpty() ? median : keyMs.at(keyMs.size() / 2);
+
+    // Keys you still hunt for: much slower than your own middle-of-the-pack key.
+    QVector<QPair<double, QString>> hes;
+    for (auto it = emaByKey.constBegin(); it != emaByKey.constEnd(); ++it)
+        if (it.value() > keyMedian * 1.4)
+            hes.append({it.value(), it.key()});
+    std::sort(hes.begin(), hes.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    QStringList hesKeys;
+    for (int i = 0; i < hes.size() && i < 4; ++i)
+        hesKeys.append(hes.at(i).second);
+
+    // Same-finger bigrams vs. alternating-hand bigrams: the clearest tell of
+    // real touch-typing rhythm.
+    double sfbSum = 0; int sfbN = 0;
+    double altSum = 0; int altN = 0;
+    for (auto it = m_bigrams.constBegin(); it != m_bigrams.constEnd(); ++it) {
+        if (it.value().second < 2)
+            continue;
+        const QStringList parts = it.key().split(QLatin1Char('>'));
+        if (parts.size() != 2)
+            continue;
+        const double mean = double(it.value().first) / it.value().second;
+        const QString f1 = fingerIdFor(parts.at(0));
+        const QString f2 = fingerIdFor(parts.at(1));
+        if (f1.isEmpty() || f2.isEmpty())
+            continue;
+        if (f1 == f2 && parts.at(0) != parts.at(1)) { sfbSum += mean; ++sfbN; }
+        else if (KeyMap::handForFinger(f1) != KeyMap::handForFinger(f2)) { altSum += mean; ++altN; }
+    }
+    const double sfbMean = sfbN > 0 ? sfbSum / sfbN : 0;
+    const double altMean = altN > 0 ? altSum / altN : 0;
+    const double sfbRatio = (sfbMean > 0 && altMean > 0) ? sfbMean / altMean : 1.0;
+
+    // Mistake shape: same finger, same hand (neighbour), or a hand mix-up.
+    int sameFinger = 0, neighbour = 0, handMix = 0, totalMistakes = 0;
+    for (auto it = m_mistakes.constBegin(); it != m_mistakes.constEnd(); ++it) {
+        const QStringList parts = it.key().split(QLatin1Char('>'));
+        if (parts.size() != 2)
+            continue;
+        const int c = it.value();
+        totalMistakes += c;
+        const QString ef = fingerIdFor(parts.at(0));
+        const QString tf = fingerIdFor(parts.at(1));
+        if (ef.isEmpty() || tf.isEmpty())
+            continue;
+        if (ef == tf) sameFinger += c;
+        else if (KeyMap::handForFinger(ef) == KeyMap::handForFinger(tf)) neighbour += c;
+        else handMix += c;
+    }
+    QString errorStyle;
+    if (totalMistakes >= 3) {
+        if (sameFinger >= neighbour && sameFinger >= handMix)
+            errorStyle = QStringLiteral("same-finger slips — the right finger, the wrong key");
+        else if (neighbour >= handMix)
+            errorStyle = QStringLiteral("neighbour slips — a next-door finger jumps in");
+        else
+            errorStyle = QStringLiteral("hand mix-ups — the wrong hand moves first");
+    }
+
+    const int keystrokes = totalHits + totalMiss;
+    const double accuracy = keystrokes > 0 ? 100.0 * totalHits / keystrokes : 0.0;
+    const double consistency = m_summary.value(QStringLiteral("avgConsistency")).toDouble();
+    const double leftMean = leftN > 0 ? leftMs / leftN : 0;
+    const double rightMean = rightN > 0 ? rightMs / rightN : 0;
+    QString weakHand;
+    if (leftN >= 3 && rightN >= 3) {
+        if (leftMean > rightMean * 1.12) weakHand = QStringLiteral("left");
+        else if (rightMean > leftMean * 1.12) weakHand = QStringLiteral("right");
+    }
+
+    const bool enough = keystrokes >= 80;
+
+    // One composite score, weighted toward what actually gates a beginner:
+    // clean first-attempts, a steady rhythm, honest same-finger pairs, and few
+    // keys they still have to hunt for.
+    const double accScore = qBound(0.0, (accuracy - 85.0) / 15.0, 1.0);
+    const double consScore = qBound(0.0, consistency / 100.0, 1.0);
+    const double sfbScore = qBound(0.0, (1.6 - sfbRatio) / 0.6, 1.0);
+    const double hesScore = qBound(0.0, 1.0 - hesKeys.size() / 6.0, 1.0);
+    const int score = enough
+        ? int(100.0 * (0.40 * accScore + 0.25 * consScore + 0.20 * sfbScore + 0.15 * hesScore))
+        : 0;
+
+    QString label;
+    if (!enough) label = QStringLiteral("Warming up");
+    else if (score >= 85) label = QStringLiteral("Advanced");
+    else if (score >= 70) label = QStringLiteral("Fluent");
+    else if (score >= 50) label = QStringLiteral("Solid");
+    else label = QStringLiteral("Developing");
+
+    // Signal rows for the UI: each is a measured fact with a verdict.
+    QVariantList signalRows;
+    auto addSignal = [&signalRows](const QString &label, const QString &value, const QString &detail, int tone) {
+        QVariantMap s;
+        s.insert(QStringLiteral("label"), label);
+        s.insert(QStringLiteral("value"), value);
+        s.insert(QStringLiteral("detail"), detail);
+        s.insert(QStringLiteral("tone"), tone); // 2 good, 1 neutral, 0 work-on
+        signalRows.append(s);
+    };
+    if (enough) {
+        addSignal(QStringLiteral("Accuracy"),
+                  QStringLiteral("%1%").arg(accuracy, 0, 'f', 1),
+                  accuracy >= 97 ? QStringLiteral("Clean first attempts — the foundation of speed.")
+                                 : QStringLiteral("Every miss is a backspace and a stall. Slow down until it clears."),
+                  accuracy >= 97 ? 2 : (accuracy >= 93 ? 1 : 0));
+        addSignal(QStringLiteral("Rhythm"),
+                  QStringLiteral("%1").arg(qRound(consistency)),
+                  consistency >= 80 ? QStringLiteral("Your speed barely wavers between seconds.")
+                                    : QStringLiteral("Your pace swings; even it out with chunk drills."),
+                  consistency >= 80 ? 2 : (consistency >= 65 ? 1 : 0));
+        addSignal(QStringLiteral("Same-finger pairs"),
+                  sfbN > 0 ? QStringLiteral("%1× slower").arg(sfbRatio, 0, 'f', 2) : QStringLiteral("—"),
+                  sfbRatio <= 1.2 ? QStringLiteral("You lift and re-press cleanly on tight pairs.")
+                                  : QStringLiteral("Pairs on one finger stall you — isolate and drill them."),
+                  sfbRatio <= 1.2 ? 2 : (sfbRatio <= 1.4 ? 1 : 0));
+        addSignal(QStringLiteral("Hands"),
+                  weakHand.isEmpty() ? QStringLiteral("balanced")
+                                     : QStringLiteral("%1 lags").arg(weakHand),
+                  weakHand.isEmpty() ? QStringLiteral("Both hands pull their weight.")
+                                     : QStringLiteral("Your %1 hand is slower — give it the next few drills.").arg(weakHand),
+                  weakHand.isEmpty() ? 2 : 1);
+        addSignal(QStringLiteral("Keys you hunt for"),
+                  hesKeys.isEmpty() ? QStringLiteral("none")
+                                    : hesKeys.join(QStringLiteral(" ")).toUpper(),
+                  hesKeys.isEmpty() ? QStringLiteral("No key makes you pause and search.")
+                                    : QStringLiteral("You hesitate before these — learn their place without looking."),
+                  hesKeys.isEmpty() ? 2 : (hesKeys.size() <= 2 ? 1 : 0));
+    }
+
+    // A single plain-English read of their style.
+    QString summary;
+    if (!enough) {
+        summary = QStringLiteral("Type a little more and I'll tell you exactly how your hands move.");
+    } else {
+        QStringList bits;
+        if (accuracy >= 97) bits << QStringLiteral("Your hands are accurate");
+        else bits << QStringLiteral("Accuracy is your limiter right now");
+        if (!weakHand.isEmpty()) bits << QStringLiteral("your %1 hand trails the other").arg(weakHand);
+        if (sfbRatio > 1.25) bits << QStringLiteral("same-finger pairs cost you time");
+        if (!hesKeys.isEmpty()) bits << QStringLiteral("and you still hunt for %1")
+                                        .arg(hesKeys.join(QStringLiteral(", ")).toUpper());
+        summary = bits.join(QStringLiteral(", ")) + QLatin1Char('.');
+        if (!errorStyle.isEmpty())
+            summary += QStringLiteral(" Most misses are ") + errorStyle + QLatin1Char('.');
+    }
+
+    tech.insert(QStringLiteral("ready"), enough);
+    tech.insert(QStringLiteral("score"), score);
+    tech.insert(QStringLiteral("label"), label);
+    tech.insert(QStringLiteral("summary"), summary);
+    tech.insert(QStringLiteral("signals"), signalRows);
+    tech.insert(QStringLiteral("hesitationKeys"), hesKeys);
+    tech.insert(QStringLiteral("weakHand"), weakHand);
+    tech.insert(QStringLiteral("sameFingerRatio"), sfbRatio);
+    tech.insert(QStringLiteral("errorStyle"), errorStyle);
+    tech.insert(QStringLiteral("accuracy"), accuracy);
+    tech.insert(QStringLiteral("consistency"), consistency);
+    m_technique = tech;
 }
 
 QVariantMap Diagnoser::profile() const

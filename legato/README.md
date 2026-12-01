@@ -20,18 +20,27 @@ time 15 30 60 120   words 10 25 50   punct nums
   speed chart, and at most three things worth fixing.
 - **A real course.** 28 lessons in six stages: posture and home row, every
   reach, real text with Shift and punctuation, rhythm and chunking, then speed
-  and endurance. Each lesson explains why it matters, shows the exact finger on
-  an animated hand, and opens the next lesson only when its accuracy gate is met.
+  and endurance. Each lesson explains why it matters and plays an animated demo:
+  colour-coded hands where the exact finger lifts and reaches while, on a live
+  keyboard above, a dashed guide runs from its home key to the target and the
+  key depresses and glows in that finger's colour. The next lesson opens only
+  when the accuracy gate is met.
 - **A diagnosis, not a quiz.** Four short tests measure the home row, the risky
   reaches, real text and a speed burst. The coach turns every test into per-finger
   speed, accuracy and hesitation data, finds the actual bottleneck, and
   prescribes the lesson or drill that repairs it.
+- **It reads how you type.** A "How you type" panel scores your technique and
+  says it plainly: which hand lags, whether same-finger pairs stall you, the
+  keys you still hunt for, and the shape of your mistakes (same-finger slips,
+  neighbour slips or hand mix-ups) — inferred from every keystroke, never a camera.
 - **One next action.** The coach reads accuracy, consistency, per-key speed,
   weak-key error rates and your record history, then recommends a drill — not
   a dashboard of choices.
-- **Per-key training.** Every test updates an exponential moving average per
-  key. Drills pull real words around your slowest keys; chunk drills train
-  common bigrams and trigrams.
+- **Per-key training with mastery.** Every test updates an exponential moving
+  average per key; keys earn a 0–5 mastery as they become fast and clean, and
+  the progress screen counts how many of the 26 you own. Drills pull real words
+  around your slowest keys; chunk drills train common bigrams and trigrams; and
+  keys that were fast once but have slipped resurface for a short spaced review.
 - **A road to 150.** The course builds accuracy first, then rhythm, then holds
   you to 80 / 100 / 150 WPM at the pressure, endurance and record lessons. The
   progress screen shows the trend, practice calendar, keyboard heatmap, weak
@@ -39,7 +48,10 @@ time 15 30 60 120   words 10 25 50   punct nums
 - **Local by design.** SQLite only, no accounts, no network. Export everything
   to JSON whenever you want.
 - **Native and quiet.** Qt 6 / QML, one binary, 100% keyboard-first, follows
-  the Omarchy accent and Hyprland window rounding live.
+  the Omarchy accent and Hyprland window rounding live. Finger colours use the
+  colour-blind-safe Okabe–Ito palette with a number on every fingertip, and a
+  reduce-motion switch (in the `Esc` menu) stills the animation for anyone who
+  wants it calm.
 
 ## Screens
 

@@ -56,6 +56,9 @@ QVariantMap Coach::evaluate(const QVariantMap &summary, const QStringList &weakK
     const double consistency = summary.value(QStringLiteral("avgConsistency")).toDouble();
     const int daysSincePb = summary.value(QStringLiteral("daysSincePb"), 999).toInt();
     const double weakScore = summary.value(QStringLiteral("weakScore")).toDouble();
+    const QStringList rustyKeys = summary.value(QStringLiteral("rustyKeys")).toStringList();
+    const int masteredCount = summary.value(QStringLiteral("masteredCount")).toInt();
+    const double trendSlope = summary.value(QStringLiteral("trendSlope")).toDouble();
 
     const int level = levelForWpm(avg);
     const int target = levelTarget(level);
@@ -91,6 +94,15 @@ QVariantMap Coach::evaluate(const QVariantMap &summary, const QStringList &weakK
                               QStringLiteral("Your speed swings a lot. Chunk drills train common letter transitions."));
         recommendation.insert(QStringLiteral("action"), QStringLiteral("chunks"));
         recommendation.insert(QStringLiteral("minutes"), 8);
+    } else if (!rustyKeys.isEmpty()) {
+        recommendation.insert(QStringLiteral("title"), QStringLiteral("Refresh rusty keys"));
+        recommendation.insert(QStringLiteral("detail"),
+                              QStringLiteral("%1 were fast once and have slipped. A short review locks them back in — "
+                                             "spaced practice is how skills stick.")
+                                  .arg(rustyKeys.join(QStringLiteral(", "))));
+        recommendation.insert(QStringLiteral("action"), QStringLiteral("drill"));
+        recommendation.insert(QStringLiteral("keys"), rustyKeys);
+        recommendation.insert(QStringLiteral("minutes"), 6);
     } else if (daysSincePb > 14) {
         recommendation.insert(QStringLiteral("title"), QStringLiteral("Break the plateau"));
         recommendation.insert(QStringLiteral("detail"),
@@ -165,5 +177,20 @@ QVariantMap Coach::evaluate(const QVariantMap &summary, const QStringList &weakK
     out.insert(QStringLiteral("plan"), plan);
     out.insert(QStringLiteral("gate"), gateForLevel(level));
     out.insert(QStringLiteral("plateau"), daysSincePb > 21);
+    out.insert(QStringLiteral("masteredCount"), masteredCount);
+    out.insert(QStringLiteral("rustyKeys"), rustyKeys);
+
+    // An honest learning-rate read: at the recent slope, how many daily sessions
+    // until the next gate. Silent when the trend is flat or falling — no hype.
+    QString projection;
+    if (trendSlope > 0.08 && avg > 0 && avg < target) {
+        const int days = qCeil((target - avg) / trendSlope);
+        if (days > 0 && days <= 400)
+            projection = QStringLiteral("about %1 session%2 to %3 WPM at your current pace")
+                             .arg(days).arg(days == 1 ? QString() : QStringLiteral("s")).arg(target);
+    } else if (avg >= target && target < 150) {
+        projection = QStringLiteral("You've reached the %1 gate — hold it clean to advance.").arg(target);
+    }
+    out.insert(QStringLiteral("projection"), projection);
     return out;
 }

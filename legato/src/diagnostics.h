@@ -20,6 +20,7 @@ class Diagnoser : public QObject {
     Q_PROPERTY(QVariantList diagnoses READ diagnoses NOTIFY changed)
     Q_PROPERTY(QVariantMap prescription READ prescription NOTIFY changed)
     Q_PROPERTY(QVariantMap diagnostic READ diagnostic NOTIFY changed)
+    Q_PROPERTY(QVariantMap technique READ technique NOTIFY changed)
 
 public:
     explicit Diagnoser(QObject *parent = nullptr);
@@ -33,6 +34,7 @@ public:
     QVariantList diagnoses() const { return m_diagnoses; }
     QVariantMap prescription() const { return m_prescription; }
     QVariantMap diagnostic() const;
+    QVariantMap technique() const { return m_technique; }
 
     bool diagnosticDone() const { return m_diagnosticDone; }
     bool diagnosticStarted() const { return m_diagnosticStarted; }
@@ -51,6 +53,7 @@ signals:
 private:
     void buildFingerStats();
     void buildDiagnoses();
+    void buildTechnique();
     void loadState(StatsStore *store);
     void saveState();
     void saveAggregates();
@@ -61,6 +64,7 @@ private:
     QVariantList m_fingerStats;
     QVariantList m_diagnoses;
     QVariantMap m_prescription;
+    QVariantMap m_technique;
     QHash<QString, int> m_mistakes;                 // "expected>typed" -> count
     QHash<QString, QPair<qint64, int>> m_bigrams;   // "from>to" -> totalMs, samples
     QVariantMap m_baseline;

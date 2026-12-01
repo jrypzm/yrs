@@ -51,6 +51,7 @@ Backend::Backend(QObject *parent)
     m_numbers = m_store->setting(QStringLiteral("numbers"), false).toBool();
     m_paceCaret = m_store->setting(QStringLiteral("paceCaret"), false).toBool();
     m_blindMode = m_store->setting(QStringLiteral("blindMode"), false).toBool();
+    m_reduceMotion = m_store->setting(QStringLiteral("reduceMotion"), false).toBool();
 
     m_trainer->load(m_store->keyTotals());
     m_curriculum->load(m_store);
@@ -316,6 +317,15 @@ void Backend::setBlindMode(bool enabled)
     if (m_blindMode == enabled)
         return;
     m_blindMode = enabled;
+    saveSettings();
+    emit settingsChanged();
+}
+
+void Backend::setReduceMotion(bool enabled)
+{
+    if (m_reduceMotion == enabled)
+        return;
+    m_reduceMotion = enabled;
     saveSettings();
     emit settingsChanged();
 }
@@ -686,6 +696,7 @@ bool Backend::exportData()
     settings.insert(QStringLiteral("numbers"), m_numbers);
     settings.insert(QStringLiteral("paceCaret"), m_paceCaret);
     settings.insert(QStringLiteral("blindMode"), m_blindMode);
+    settings.insert(QStringLiteral("reduceMotion"), m_reduceMotion);
     root.insert(QStringLiteral("settings"), settings);
 
     const QString directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
@@ -919,6 +930,27 @@ void Backend::refreshStats()
         m_keyStatsMap.insert(map.value(QStringLiteral("key")).toString(), map);
     }
 
+    // Spaced review + mastery, and an honest learning-rate projection from the
+    // recent trend (least squares over the last fortnight of daily WPM).
+    m_summary.insert(QStringLiteral("masteredCount"), m_trainer->masteredCount());
+    m_summary.insert(QStringLiteral("rustyKeys"), m_trainer->rustyKeys(3));
+    double slope = 0.0;
+    const int n = m_trend.size();
+    if (n >= 3) {
+        const int start = qMax(0, n - 14);
+        const int m = n - start;
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (int i = start; i < n; ++i) {
+            const double x = i - start;
+            const double y = m_trend.at(i).toMap().value(QStringLiteral("wpm")).toDouble();
+            sx += x; sy += y; sxx += x * x; sxy += x * y;
+        }
+        const double denom = m * sxx - sx * sx;
+        if (denom != 0.0)
+            slope = (m * sxy - sx * sy) / denom;
+    }
+    m_summary.insert(QStringLiteral("trendSlope"), slope);
+
     m_coach = m_coachEngine->evaluate(m_summary, m_weakKeys, m_dailyGoal);
     m_diagnoser->refresh(m_keyStats, m_summary);
     emit statsChanged();
@@ -1031,6 +1063,7 @@ void Backend::saveSettings()
     m_store->setSetting(QStringLiteral("numbers"), m_numbers);
     m_store->setSetting(QStringLiteral("paceCaret"), m_paceCaret);
     m_store->setSetting(QStringLiteral("blindMode"), m_blindMode);
+    m_store->setSetting(QStringLiteral("reduceMotion"), m_reduceMotion);
 }
 
 void Backend::setScreen(const QString &screen)

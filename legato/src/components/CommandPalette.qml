@@ -36,6 +36,7 @@ Item {
         { id: "nums",    title: "Toggle numbers", group: "Options", hint: backend.numbers ? "on" : "off" },
         { id: "pace",    title: "Toggle pace caret", group: "Options", hint: backend.paceCaret ? "on" : "off" },
         { id: "blind",   title: "Toggle blind mode", group: "Options", hint: backend.blindMode ? "on" : "off" },
+        { id: "motion",  title: "Toggle reduced motion", group: "Options", hint: backend.reduceMotion ? "on" : "off" },
         { id: "coach",   title: "Open the Coach", group: "Go", hint: "" },
         { id: "diagnosis", title: "Open the Diagnosis", group: "Go", hint: "D" },
         { id: "progress", title: "Open Progress", group: "Go", hint: "" },
@@ -73,6 +74,7 @@ Item {
         case "nums":    backend.numbers = !backend.numbers; break;
         case "pace":    backend.paceCaret = !backend.paceCaret; break;
         case "blind":   backend.blindMode = !backend.blindMode; break;
+        case "motion":  backend.reduceMotion = !backend.reduceMotion; break;
         case "coach":   backend.showCoach(); break;
         case "diagnosis": backend.showDiagnosis(); break;
         case "progress": backend.showProgress(); break;

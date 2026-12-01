@@ -56,6 +56,24 @@ void Trainer::load(const QVariantList &totals)
     updateUnlocks();
 }
 
+// A 0-5 "mastery" for the heatmap and spaced review: how automatic a key is,
+// combining its settled speed with its error rate and whether we have enough
+// samples to trust the estimate. The speed ladder is a per-key ms scale roughly
+// equivalent to 30/40/50/60/75 WPM.
+int Trainer::masteryFor(double emaMs, double missRate, int samples)
+{
+    if (samples <= 0 || emaMs <= 0)
+        return 0;
+    if (samples < 3)
+        return 1;
+    int stars = emaMs <= 160 ? 5 : emaMs <= 200 ? 4 : emaMs <= 240 ? 3 : emaMs <= 300 ? 2 : 1;
+    if (missRate > 0.08)
+        stars -= 2;
+    else if (missRate > 0.03)
+        stars -= 1;
+    return qBound(1, stars, 5);
+}
+
 QVariantList Trainer::keyTotals() const
 {
     const double median = medianEma();
@@ -80,6 +98,9 @@ QVariantList Trainer::keyTotals() const
         map.insert(QStringLiteral("confidence"),
                    total.emaMs > 0 ? unlockTargetMs() / total.emaMs : 0.0);
         map.insert(QStringLiteral("weakness"), weakness);
+        map.insert(QStringLiteral("accuracy"),
+                   (total.hits + total.misses) > 0 ? 100.0 * total.hits / (total.hits + total.misses) : 0.0);
+        map.insert(QStringLiteral("mastery"), masteryFor(total.emaMs, missRate, total.samples));
         out.append(map);
     }
     return out;
@@ -180,6 +201,39 @@ QStringList Trainer::weakKeys(int count) const
     for (int i = 0; i < qMin(count, scored.size()); ++i)
         out.append(scored.at(i).key);
     return out;
+}
+
+QStringList Trainer::rustyKeys(int count) const
+{
+    struct Rusty { QString key; double slip; };
+    QVector<Rusty> rusted;
+    for (auto it = m_keys.constBegin(); it != m_keys.constEnd(); ++it) {
+        const KeyTotal &t = it.value();
+        if (t.key.size() != 1 || !t.key.at(0).isLetter() || t.samples < 4 || t.bestMs <= 0)
+            continue;
+        // Once typed near 50 WPM (<=240ms), now slower by a clear margin.
+        if (t.bestMs <= 240 && t.emaMs > t.bestMs * 1.35)
+            rusted.append({t.key, t.emaMs / t.bestMs});
+    }
+    std::sort(rusted.begin(), rusted.end(), [](const Rusty &a, const Rusty &b) { return a.slip > b.slip; });
+    QStringList out;
+    for (int i = 0; i < qMin(count, rusted.size()); ++i)
+        out.append(rusted.at(i).key);
+    return out;
+}
+
+int Trainer::masteredCount() const
+{
+    int n = 0;
+    for (auto it = m_keys.constBegin(); it != m_keys.constEnd(); ++it) {
+        const KeyTotal &t = it.value();
+        if (t.key.size() != 1 || !t.key.at(0).isLetter())
+            continue;
+        const double missRate = (t.hits + t.misses) > 0 ? double(t.misses) / (t.hits + t.misses) : 0.0;
+        if (masteryFor(t.emaMs, missRate, t.samples) >= 4)
+            ++n;
+    }
+    return n;
 }
 
 QStringList Trainer::unlockedLetters() const
