@@ -6,16 +6,21 @@ the technique finger by finger, and always names the next useful drill. The
 long game is a 150 WPM personal record — pursued honestly, never promised.
 
 ```
-time 15 30 60 120   words 10 25 50   punct nums
+time 15 30 60 120   words 10 25 50   text · punct · numbers · symbols · code
 ```
 
 ## What it does
 
-- **Clean timed tests.** 15/30/60/120 second runs or 10/25/50 word runs, with
-  optional punctuation and numbers. The clock starts on the first key. A ghost
+- **Clean timed tests.** 15/30/60/120 second runs or 10/25/50 word runs. The
+  clock starts on the first key. A ghost
   pace caret can glide at your target WPM to pull you forward, and blind mode
   hides the live numbers when you want to type by feel. Everything is a command
   away on `Esc`.
+- **Choose what you type.** One content switch on the test bar (and in the `Esc`
+  menu and Progress settings) picks the material: plain **text**, text with
+  **punctuation**, text with **numbers**, text with **symbols**, or a **code**
+  drill. It is ordinary prose by default — nothing forces code on you — and the
+  choice is remembered.
 - **Honest results.** Big WPM, raw WPM, accuracy, consistency, a per-second
   speed chart, and at most three things worth fixing.
 - **A real course.** 29 lessons in six stages: posture and home row, every
@@ -46,9 +51,9 @@ time 15 30 60 120   words 10 25 50   punct nums
   progress screen shows the trend, practice calendar, keyboard heatmap, weak
   keys, PB book and recent runs.
 - **Extra ways to practice (all opt-in, all on `Esc`).** Type your own pasted
-  text, a random quote, a Zen run with no timer or fail state, or a code &
-  symbols drill; after any run, "Retry misses" builds a drill from exactly the
-  keys you fumbled. Optional constraints — stop-on-error (the cursor waits until
+  text, a random quote, or a Zen run with no timer or fail state (end it whenever
+  you like with `Enter`); after any run, "Retry misses" builds a drill from
+  exactly the keys you fumbled. Optional constraints — stop-on-error (the cursor waits until
   you hit the right key), confidence mode (no Backspace), a live on-screen
   keyboard that lights the next key, and gentle break reminders — none of which
   change the normal test unless you turn them on.

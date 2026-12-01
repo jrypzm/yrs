@@ -105,10 +105,18 @@ Item {
                 }
             }
             Rectangle { width: 1; height: 20; color: theme.borderSoft; anchors.verticalCenter: parent.verticalCenter }
-            Pill { text: "punctuation"; selected: backend.punctuation; subtle: !backend.punctuation
-                   onActivated: backend.punctuation = !backend.punctuation }
-            Pill { text: "numbers"; selected: backend.numbers; subtle: !backend.numbers
-                   onActivated: backend.numbers = !backend.numbers }
+            Repeater {
+                model: [{ t: "text", l: "text" }, { t: "punctuation", l: "punct" },
+                        { t: "numbers", l: "numbers" }, { t: "symbols", l: "symbols" },
+                        { t: "code", l: "code" }]
+                Pill {
+                    text: modelData.l
+                    selected: backend.contentType === modelData.t
+                    subtle: backend.contentType !== modelData.t
+                    onActivated: { backend.contentType = modelData.t; backend.newTest() }
+                }
+            }
+            Rectangle { width: 1; height: 20; color: theme.borderSoft; anchors.verticalCenter: parent.verticalCenter }
             Pill { text: "pace"; selected: backend.paceCaret; subtle: !backend.paceCaret
                    onActivated: backend.paceCaret = !backend.paceCaret }
         }
@@ -123,13 +131,23 @@ Item {
 
             ColumnLayout {
                 spacing: 0
-                visible: backend.mode === "time" || !screen.plainTest
+                visible: (backend.mode === "time" || !screen.plainTest) && backend.testKind !== "zen"
                 Text {
                     text: screen.fmtTime(backend.remainingSeconds)
                     color: theme.accent
                     font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
                 }
                 SectionLabel { text: "left" }
+            }
+            ColumnLayout {
+                spacing: 0
+                visible: backend.testKind === "zen"
+                Text {
+                    text: screen.fmtTime(backend.elapsedSeconds)
+                    color: theme.accent
+                    font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
+                }
+                SectionLabel { text: "zen · Enter to finish" }
             }
             ColumnLayout {
                 spacing: 0
@@ -145,7 +163,9 @@ Item {
                 spacing: 0
                 visible: !backend.blindMode
                 Text {
-                    text: Math.round(backend.liveWpm)
+                    // Hold the reading for the first second so a single fast
+                    // keystroke doesn't flash a wild number.
+                    text: backend.elapsedSeconds >= 1 ? Math.round(backend.liveWpm) : "—"
                     color: theme.text
                     font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
                 }

@@ -31,6 +31,8 @@ class Backend : public QObject {
     Q_PROPERTY(int dailyGoal READ dailyGoal WRITE setDailyGoal NOTIFY settingsChanged)
     Q_PROPERTY(bool punctuation READ punctuation WRITE setPunctuation NOTIFY settingsChanged)
     Q_PROPERTY(bool numbers READ numbers WRITE setNumbers NOTIFY settingsChanged)
+    // What the test text is made of: text | punctuation | numbers | symbols | code.
+    Q_PROPERTY(QString contentType READ contentType WRITE setContentType NOTIFY settingsChanged)
     Q_PROPERTY(bool paceCaret READ paceCaret WRITE setPaceCaret NOTIFY settingsChanged)
     Q_PROPERTY(bool blindMode READ blindMode WRITE setBlindMode NOTIFY settingsChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY settingsChanged)
@@ -91,6 +93,7 @@ public:
     int dailyGoal() const { return m_dailyGoal; }
     bool punctuation() const { return m_punctuation; }
     bool numbers() const { return m_numbers; }
+    QString contentType() const { return m_contentType; }
     bool paceCaret() const { return m_paceCaret; }
     bool blindMode() const { return m_blindMode; }
     bool reduceMotion() const { return m_reduceMotion; }
@@ -141,6 +144,7 @@ public:
     void setDailyGoal(int minutes);
     void setPunctuation(bool enabled);
     void setNumbers(bool enabled);
+    void setContentType(const QString &type);
     void setPaceCaret(bool enabled);
     void setBlindMode(bool enabled);
     void setReduceMotion(bool enabled);
@@ -174,6 +178,7 @@ public:
     Q_INVOKABLE void startZen();
     Q_INVOKABLE void startCodeDrill();
     Q_INVOKABLE void retryMistakes();
+    Q_INVOKABLE void endRun();   // finish the current run now (zen / open-ended)
     Q_INVOKABLE void startPlanBlock(int index);
     Q_INVOKABLE void pauseForMenu();
     Q_INVOKABLE void resumeFromMenu();
@@ -200,6 +205,8 @@ private:
     void beginCustom(const QString &kind, const QString &label, const QStringList &words,
                      const QString &mode, int durationSeconds);
     void applyEngineConstraints();
+    void applyContentType();
+    QStringList codeWords(int count, quint32 seed) const;
     QStringList buildWords(const QString &kind, const QString &mode, int durationSeconds, int count,
                            const QStringList &focusKeys, bool chunks, quint32 seed) const;
     QStringList decorate(const QStringList &words) const;
@@ -230,6 +237,8 @@ private:
     int m_dailyGoal = 25;
     bool m_punctuation = false;
     bool m_numbers = false;
+    bool m_symbols = false;
+    QString m_contentType = QStringLiteral("text");
     bool m_paceCaret = false;
     bool m_blindMode = false;
     bool m_reduceMotion = false;

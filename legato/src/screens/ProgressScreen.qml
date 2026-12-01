@@ -383,7 +383,7 @@ Flickable {
         // ---- Settings ------------------------------------------------------
         Panel {
             Layout.fillWidth: true
-            Layout.preferredHeight: 176
+            Layout.preferredHeight: 214
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 18
@@ -403,13 +403,26 @@ Flickable {
                     }
                     Item { Layout.fillWidth: true }
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 7
+                    SectionLabel { text: "Content"; Layout.alignment: Qt.AlignVCenter }
+                    Repeater {
+                        model: [{ t: "text", l: "plain text" }, { t: "punctuation", l: "punctuation" },
+                                { t: "numbers", l: "numbers" }, { t: "symbols", l: "symbols" },
+                                { t: "code", l: "code" }]
+                        Pill {
+                            text: modelData.l
+                            selected: backend.contentType === modelData.t
+                            subtle: backend.contentType !== modelData.t
+                            onActivated: { backend.contentType = modelData.t; backend.newTest() }
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 7
-                    Pill { text: "punctuation"; selected: backend.punctuation; subtle: !backend.punctuation
-                           onActivated: backend.punctuation = !backend.punctuation }
-                    Pill { text: "numbers"; selected: backend.numbers; subtle: !backend.numbers
-                           onActivated: backend.numbers = !backend.numbers }
                     Pill { text: "pace caret"; selected: backend.paceCaret; subtle: !backend.paceCaret
                            onActivated: backend.paceCaret = !backend.paceCaret }
                     Pill { text: "live keyboard"; selected: backend.liveKeyboard; subtle: !backend.liveKeyboard

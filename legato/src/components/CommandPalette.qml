@@ -36,9 +36,11 @@ Item {
         { id: "custom",  title: "Type custom text…", group: "Practice", hint: "" },
         { id: "quote",   title: "Type a quote", group: "Practice", hint: "" },
         { id: "zen",     title: "Zen mode — no timer, no fail", group: "Practice", hint: "" },
-        { id: "code",    title: "Code & symbols drill", group: "Practice", hint: "" },
-        { id: "punct",   title: "Toggle punctuation", group: "Options", hint: backend.punctuation ? "on" : "off" },
-        { id: "nums",    title: "Toggle numbers", group: "Options", hint: backend.numbers ? "on" : "off" },
+        { id: "ctext",   title: "Content · plain text", group: "Content", hint: backend.contentType === "text" ? "●" : "" },
+        { id: "cpunct",  title: "Content · text with punctuation", group: "Content", hint: backend.contentType === "punctuation" ? "●" : "" },
+        { id: "cnums",   title: "Content · text with numbers", group: "Content", hint: backend.contentType === "numbers" ? "●" : "" },
+        { id: "csyms",   title: "Content · text with symbols", group: "Content", hint: backend.contentType === "symbols" ? "●" : "" },
+        { id: "ccode",   title: "Content · code", group: "Content", hint: backend.contentType === "code" ? "●" : "" },
         { id: "pace",    title: "Toggle pace caret", group: "Options", hint: backend.paceCaret ? "on" : "off" },
         { id: "blind",   title: "Toggle blind mode", group: "Options", hint: backend.blindMode ? "on" : "off" },
         { id: "motion",  title: "Toggle reduced motion", group: "Options", hint: backend.reduceMotion ? "on" : "off" },
@@ -82,9 +84,11 @@ Item {
         case "custom":  requestCustomText(); break;
         case "quote":   backend.startQuote(); break;
         case "zen":     backend.startZen(); break;
-        case "code":    backend.startCodeDrill(); break;
-        case "punct":   backend.punctuation = !backend.punctuation; break;
-        case "nums":    backend.numbers = !backend.numbers; break;
+        case "ctext":   backend.contentType = "text"; backend.newTest(); break;
+        case "cpunct":  backend.contentType = "punctuation"; backend.newTest(); break;
+        case "cnums":   backend.contentType = "numbers"; backend.newTest(); break;
+        case "csyms":   backend.contentType = "symbols"; backend.newTest(); break;
+        case "ccode":   backend.contentType = "code"; backend.newTest(); break;
         case "pace":    backend.paceCaret = !backend.paceCaret; break;
         case "blind":   backend.blindMode = !backend.blindMode; break;
         case "motion":  backend.reduceMotion = !backend.reduceMotion; break;

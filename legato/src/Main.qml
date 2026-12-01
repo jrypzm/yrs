@@ -60,6 +60,9 @@ ApplicationWindow {
         }
 
         // Test screen: this is where typing happens.
+        if ((k === Qt.Key_Return || k === Qt.Key_Enter) && backend.testKind === "zen") {
+            backend.endRun(); event.accepted = true; return;
+        }
         if (k === Qt.Key_Tab) { backend.restart(); event.accepted = true; return; }
         if (k === Qt.Key_Backspace) { backend.backspace(); event.accepted = true; return; }
         if (k === Qt.Key_Space) { backend.space(); event.accepted = true; return; }

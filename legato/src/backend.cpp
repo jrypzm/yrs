@@ -50,6 +50,11 @@ Backend::Backend(QObject *parent)
     m_dailyGoal = qBound(5, m_store->setting(QStringLiteral("dailyGoal"), 25).toInt(), 180);
     m_punctuation = m_store->setting(QStringLiteral("punctuation"), false).toBool();
     m_numbers = m_store->setting(QStringLiteral("numbers"), false).toBool();
+    m_contentType = m_store->setting(QStringLiteral("contentType"), QString()).toString();
+    if (m_contentType.isEmpty())
+        m_contentType = m_numbers ? QStringLiteral("numbers")
+                        : (m_punctuation ? QStringLiteral("punctuation") : QStringLiteral("text"));
+    applyContentType();
     m_paceCaret = m_store->setting(QStringLiteral("paceCaret"), false).toBool();
     m_blindMode = m_store->setting(QStringLiteral("blindMode"), false).toBool();
     m_reduceMotion = m_store->setting(QStringLiteral("reduceMotion"), false).toBool();
@@ -295,26 +300,38 @@ void Backend::setDailyGoal(int minutes)
     emit settingsChanged();
 }
 
-void Backend::setPunctuation(bool enabled)
+void Backend::applyContentType()
 {
-    if (m_punctuation == enabled)
+    m_punctuation = m_contentType == QStringLiteral("punctuation");
+    m_numbers = m_contentType == QStringLiteral("numbers");
+    m_symbols = m_contentType == QStringLiteral("symbols");
+}
+
+void Backend::setContentType(const QString &type)
+{
+    static const QStringList allowed = {QStringLiteral("text"), QStringLiteral("punctuation"),
+        QStringLiteral("numbers"), QStringLiteral("symbols"), QStringLiteral("code")};
+    const QString t = allowed.contains(type) ? type : QStringLiteral("text");
+    if (m_contentType == t)
         return;
-    m_punctuation = enabled;
+    m_contentType = t;
+    applyContentType();
     saveSettings();
-    if (m_screen == QStringLiteral("test") && !running())
+    if (m_screen == QStringLiteral("test") && !running() && m_testKind == QStringLiteral("test"))
         prepareIdle();
     emit settingsChanged();
+    emit modeLabelChanged();
+}
+
+// Kept for compatibility: both just pick the matching content type.
+void Backend::setPunctuation(bool enabled)
+{
+    setContentType(enabled ? QStringLiteral("punctuation") : QStringLiteral("text"));
 }
 
 void Backend::setNumbers(bool enabled)
 {
-    if (m_numbers == enabled)
-        return;
-    m_numbers = enabled;
-    saveSettings();
-    if (m_screen == QStringLiteral("test") && !running())
-        prepareIdle();
-    emit settingsChanged();
+    setContentType(enabled ? QStringLiteral("numbers") : QStringLiteral("text"));
 }
 
 void Backend::setPaceCaret(bool enabled)
@@ -480,7 +497,7 @@ void Backend::startZen()
     beginCustom(QStringLiteral("zen"), QStringLiteral("zen · no timer"), words, QStringLiteral("time"), 0);
 }
 
-void Backend::startCodeDrill()
+QStringList Backend::codeWords(int count, quint32 seed) const
 {
     static const QStringList tokens = {
         QStringLiteral("const"), QStringLiteral("let"), QStringLiteral("func(x)"), QStringLiteral("=>"),
@@ -491,11 +508,26 @@ void Backend::startCodeDrill()
         QStringLiteral("map()"), QStringLiteral("void"), QStringLiteral("int"), QStringLiteral("bool"),
         QStringLiteral("self."), QStringLiteral("#include"), QStringLiteral("<T>"), QStringLiteral("->next"),
     };
+    QRandomGenerator rng(seed ? seed : QRandomGenerator::global()->generate());
     QStringList out;
-    QRandomGenerator rng(QRandomGenerator::global()->generate());
-    for (int i = 0; i < 80; ++i)
+    out.reserve(count);
+    for (int i = 0; i < count; ++i)
         out.append(tokens.at(int(rng.bounded(tokens.size()))));
-    beginCustom(QStringLiteral("code"), QStringLiteral("code · symbols"), out, QStringLiteral("time"), 60);
+    return out;
+}
+
+void Backend::startCodeDrill()
+{
+    // Code is now a content type, so it respects the current time / words mode.
+    setContentType(QStringLiteral("code"));
+    newTest();
+}
+
+void Backend::endRun()
+{
+    if (running())
+        m_engine->finish();
+    refreshLive();
 }
 
 void Backend::retryMistakes()
@@ -888,6 +920,7 @@ bool Backend::exportData()
     settings.insert(QStringLiteral("wordCount"), m_wordCount);
     settings.insert(QStringLiteral("dailyGoal"), m_dailyGoal);
     settings.insert(QStringLiteral("punctuation"), m_punctuation);
+    settings.insert(QStringLiteral("contentType"), m_contentType);
     settings.insert(QStringLiteral("numbers"), m_numbers);
     settings.insert(QStringLiteral("paceCaret"), m_paceCaret);
     settings.insert(QStringLiteral("blindMode"), m_blindMode);
@@ -971,6 +1004,8 @@ QStringList Backend::buildWords(const QString &kind, const QString &mode, int du
 {
     Q_UNUSED(durationSeconds)
     Q_UNUSED(mode)
+    if (m_contentType == QStringLiteral("code") && kind == QStringLiteral("test"))
+        return codeWords(count, seed);
     QStringList words;
     if (chunks)
         words = m_trainer->generateChunks(count, focusKeys, seed);
@@ -983,9 +1018,10 @@ QStringList Backend::buildWords(const QString &kind, const QString &mode, int du
 
 QStringList Backend::decorate(const QStringList &words) const
 {
-    if (!m_punctuation && !m_numbers)
+    if (!m_punctuation && !m_numbers && !m_symbols)
         return words;
 
+    static const QString syms = QStringLiteral("!@#$%^&*()_+-=[]{};:/<>");
     QRandomGenerator rng(QRandomGenerator::global()->generate());
     QStringList out;
     out.reserve(words.size());
@@ -998,6 +1034,23 @@ QStringList Backend::decorate(const QStringList &words) const
             out.append(QString::number(rng.bounded(1, 10000)));
             capitalizeNext = true;
             continue;
+        }
+
+        if (m_symbols && i > 0 && i % 6 == 0) {
+            QString tok;
+            const int len = 1 + int(rng.bounded(3));
+            for (int k = 0; k < len; ++k)
+                tok += syms.at(int(rng.bounded(syms.size())));
+            out.append(tok);
+            continue;
+        }
+
+        if (m_symbols) {
+            const int roll = int(rng.bounded(100));
+            if (roll < 24)
+                word += syms.at(int(rng.bounded(syms.size())));
+            else if (roll < 32)
+                word = syms.at(int(rng.bounded(syms.size()))) + word;
         }
 
         if (m_punctuation) {
@@ -1261,6 +1314,7 @@ void Backend::saveSettings()
     m_store->setSetting(QStringLiteral("wordCount"), m_wordCount);
     m_store->setSetting(QStringLiteral("dailyGoal"), m_dailyGoal);
     m_store->setSetting(QStringLiteral("punctuation"), m_punctuation);
+    m_store->setSetting(QStringLiteral("contentType"), m_contentType);
     m_store->setSetting(QStringLiteral("numbers"), m_numbers);
     m_store->setSetting(QStringLiteral("paceCaret"), m_paceCaret);
     m_store->setSetting(QStringLiteral("blindMode"), m_blindMode);
