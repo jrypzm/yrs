@@ -96,7 +96,9 @@ void Theme::reload()
 
     // A theme switch replaces symlinks and files, so watch the parents too and
     // re-arm after every change. Watching the nearest existing ancestor means
-    // installing Omarchy later works without restarting the app.
+    // installing Omarchy later works without restarting the app. Omarchy and
+    // Hyprland are Linux-only, so elsewhere we simply keep the default accent.
+#ifdef Q_OS_LINUX
     QString ancestor = m_directory;
     while (!QFileInfo::exists(ancestor) && ancestor != QStringLiteral("/"))
         ancestor = QFileInfo(ancestor).absolutePath();
@@ -106,6 +108,7 @@ void Theme::reload()
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
+#endif
 
     const auto accent = readAccent(m_directory + "/theme/colors.toml");
     if (accent != m_accent) {

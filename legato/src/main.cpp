@@ -1,6 +1,7 @@
 // legato — a quiet desk for people who want to type faster.
 
 #include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -27,14 +28,24 @@ int main(int argc, char *argv[])
     app.setWindowIcon(QIcon::fromTheme("legato"));
 
     QQuickStyle::setStyle("Material");
-    QGuiApplication::setFont(QFont("Adwaita Sans", 11));
+
+    // Bundled so the monospace typing grid renders identically on every OS —
+    // including Windows and a fresh Linux where JetBrains Mono is not installed.
+    for (const QString &path : {QStringLiteral(":/fonts/JetBrainsMono-Regular.ttf"),
+                                QStringLiteral(":/fonts/JetBrainsMono-Medium.ttf"),
+                                QStringLiteral(":/fonts/JetBrainsMono-SemiBold.ttf"),
+                                QStringLiteral(":/fonts/JetBrainsMono-Bold.ttf")})
+        QFontDatabase::addApplicationFont(path);
+
+    Theme theme;
+    // The UI sans falls back to each platform's native face.
+    QGuiApplication::setFont(QFont(theme.sans(), 11));
 
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.
     Translator translator;
     app.installTranslator(&translator);
 
-    Theme theme;
     Backend backend;
 
     qmlRegisterType<TypingView>("Legato", 1, 0, "TypingView");

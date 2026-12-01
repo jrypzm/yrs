@@ -96,8 +96,9 @@ Plain `q` and `?` stay available to the test; quitting is only `Ctrl+Q`.
 ## Build, run, test
 
 Requirements: Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-wayland`), `qmake6`,
-`g++`, `make`, and a font with a real monospace grid (JetBrains Mono is
-preferred; the app falls back through fontconfig).
+`g++`, `make`. JetBrains Mono (the typing grid) is bundled into the binary, so
+nothing else needs installing — the app renders the same on a machine that has
+never seen the font.
 
 ```sh
 ./bin/build
@@ -108,6 +109,18 @@ preferred; the app falls back through fontconfig).
 `./bin/build` produces `build/legato`. `./bin/test` builds and runs the Qt Test
 suite offscreen against the real metrics, engine, word list, trainer, coach,
 SQLite store, theme watcher and translator.
+
+### Cross-platform build (CMake)
+
+The same sources build on Linux, Windows and macOS with CMake:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+The Omarchy accent and Hyprland rounding are followed live on Linux only;
+elsewhere the app uses its built-in accent, so it looks and runs the same.
 
 ## Install for the desktop launcher
 
@@ -125,6 +138,27 @@ For a system-wide Arch package (needs an administrator), use the PKGBUILD:
 ```sh
 LEGATO_SYSTEM_INSTALL=1 ./bin/install
 ```
+
+## Windows
+
+legato runs natively on Windows (Qt 6, no WSL, no translation layer).
+
+**Download.** Every push builds a portable Windows x64 package in CI. Grab
+`legato-windows-x64.zip` from the **legato-windows** release (or from the
+Actions run's artifacts), unzip it anywhere, and run `legato.exe` — the Qt
+runtime is packaged alongside it, so there is nothing to install. Your data
+lives under `%LOCALAPPDATA%\legato`, and **Export data** writes to your
+Documents folder.
+
+**Build it yourself.** With Qt 6 for MSVC installed:
+
+```powershell
+cmake -S legato -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+windeployqt --qmldir legato\src build\Release\legato.exe
+```
+
+The CI recipe is `.github/workflows/legato-windows.yml`.
 
 ## How the numbers are defined
 
@@ -233,4 +267,6 @@ pkgbuild/          PKGBUILD, .desktop, icon
 
 MIT. Theme, rounding and language watchers are adapted from Omacut and
 Monologue (MIT, David Heinemeier Hansson). The English word list is from
-`first20hours/google-10000-english` (Apache-2.0).
+`first20hours/google-10000-english` (Apache-2.0). JetBrains Mono, bundled for
+the typing grid, is by JetBrains; its license travels with the font files in
+`src/fonts/LICENSE-JetBrainsMono.txt`.

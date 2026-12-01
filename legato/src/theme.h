@@ -39,7 +39,16 @@ public:
     int radius() const { return m_radius; }
 
     QString mono() const { return QStringLiteral("JetBrains Mono"); }
-    QString sans() const { return QStringLiteral("Adwaita Sans"); }
+    QString sans() const
+    {
+#if defined(Q_OS_WIN)
+        return QStringLiteral("Segoe UI");
+#elif defined(Q_OS_MACOS)
+        return QStringLiteral("Helvetica Neue");
+#else
+        return QStringLiteral("Adwaita Sans");
+#endif
+    }
     QString background() const { return QStringLiteral("#0d0d0f"); }
     QString backgroundAlt() const { return QStringLiteral("#101014"); }
     QString panel() const { return QStringLiteral("#151519"); }

@@ -1,0 +1,69 @@
+name: yrs. legato for Windows
+
+on:
+  push:
+    paths:
+      - "legato/**"
+      - ".github/workflows/legato-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: legato-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.7.3"
+          host: windows
+          target: desktop
+          arch: win64_msvc2019_64
+          cache: true
+
+      - name: Configure
+        run: >
+          cmake -S legato -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Package with the Qt runtime
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build\Release\legato.exe dist\
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --qmldir legato\src --compiler-runtime --no-translations dist\legato.exe
+          Compress-Archive -Path dist\* -DestinationPath legato-windows-x64.zip -Force
+
+      - name: Upload the build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: legato-windows-x64
+          path: legato-windows-x64.zip
+
+      # Keep one release that always holds the newest Windows build, so the
+      # download link never changes. Best-effort: a failure here (for example a
+      # permissions restriction) never fails the build — the artifact above is
+      # always available from the run's summary page.
+      - name: Publish to the "legato-windows" release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view legato-windows 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create legato-windows --latest=false --title "legato for Windows" --notes "legato for Windows, portable. Download legato-windows-x64.zip, unzip anywhere, and run legato.exe. No install needed."
+          }
+          gh release upload legato-windows legato-windows-x64.zip --clobber
+          gh release edit legato-windows --notes "legato for Windows (x64), portable, built from ${{ github.sha }}. Download legato-windows-x64.zip, unzip anywhere, and run legato.exe. No install needed."
