@@ -122,6 +122,20 @@ void Curriculum::buildCourse()
          QStringLiteral("j"), QStringLiteral("k"), QStringLiteral("l"), QStringLiteral(";")},
         30, 97, 20);
 
+    add(QStringLiteral("edit-keys"), 1, QStringLiteral("Space, Backspace and the edit keys"),
+        QStringLiteral("The keys around the letters — and the finger each one wants."),
+        QStringLiteral("The letters are only half of typing. Space, Backspace, Enter, Tab and Shift are pressed constantly, and every one of them has a finger. Reach for them with the wrong one and the whole hand leaves the home row, so the next word starts from the wrong place and the errors pile up."),
+        QStringLiteral("Space is a thumb — rest both thumbs on the bar and tap with either. Everything at the edges belongs to a pinky: Backspace and Enter are the right pinky reaching up and across; Tab and Caps Lock are the left pinky. Shift is the opposite hand's pinky, held while the other hand types the capital. Reach, tap, and bring the pinky or thumb straight back home."),
+        QStringLiteral("Do not reach for Backspace with the ring finger or slide your whole right hand over to find it. Do not hammer Backspace to fix one letter — one tap, then retype. Do not hold Shift with the hand that types the letter, and do not use Caps Lock for a single capital."),
+        {QStringLiteral("a"), QStringLiteral("s"), QStringLiteral("d"), QStringLiteral("f"),
+         QStringLiteral("j"), QStringLiteral("k"), QStringLiteral("l")},
+        QStringLiteral("asdfghjkl"),
+        {QStringLiteral("a"), QStringLiteral("sad"), QStringLiteral("lad"), QStringLiteral("ask"),
+         QStringLiteral("all"), QStringLiteral("fall"), QStringLiteral("hall"), QStringLiteral("flask"),
+         QStringLiteral("glass"), QStringLiteral("gall"), QStringLiteral("salad"), QStringLiteral("dad")},
+        {QStringLiteral("space"), QStringLiteral("backspace"), QStringLiteral("enter"), QStringLiteral("tab")},
+        45, 97, 20, false, false, true);
+
     add(QStringLiteral("gh"), 1, QStringLiteral("G and H: the index stretch"),
         QStringLiteral("Two keys in the middle, two index fingers."),
         QStringLiteral("G and H sit between the hands, so they are the first places where a self-taught reach goes wrong. G belongs to the left index; H belongs to the right index. The hand stays put and only the index finger stretches sideways."),
@@ -824,6 +838,28 @@ QVariantMap Curriculum::fingerHint(const QString &key) const
     QVariantMap map;
     if (key.isEmpty())
         return map;
+
+    // The keys around the letters — Space, Backspace, Enter, Tab, Caps, Shift.
+    if (KeyMap::isNamedKey(key)) {
+        const QString lower = key.toLower();
+        const QString finger = KeyMap::fingerForNamed(lower);
+        map.insert(QStringLiteral("key"), lower);
+        map.insert(QStringLiteral("display"), lower);
+        map.insert(QStringLiteral("base"), lower);     // KeyboardMap highlights by this name
+        map.insert(QStringLiteral("label"), KeyMap::namedLabel(lower));
+        map.insert(QStringLiteral("finger"), finger);
+        map.insert(QStringLiteral("fingerName"), KeyMap::fingerName(finger));
+        map.insert(QStringLiteral("hand"), KeyMap::handForFinger(finger));
+        map.insert(QStringLiteral("shift"), false);
+        map.insert(QStringLiteral("control"), true);
+        if (lower == QStringLiteral("shift")) {
+            // Shift is a two-pinky key; name the other one so the demo lights both.
+            map.insert(QStringLiteral("shiftFinger"), QStringLiteral("lp"));
+            map.insert(QStringLiteral("shiftFingerName"), KeyMap::fingerName(QStringLiteral("lp")));
+            map.insert(QStringLiteral("shift"), true);
+        }
+        return map;
+    }
 
     QString display = key == QStringLiteral("space") ? QStringLiteral(" ") : key;
     const QChar raw = display.at(0);

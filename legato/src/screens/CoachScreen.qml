@@ -43,7 +43,8 @@ Item {
                 Text { text: "Coach"; color: theme.text; font.family: theme.sans; font.pixelSize: 22; font.weight: Font.Bold }
                 Text {
                     Layout.fillWidth: true
-                    text: "No honest coach can guarantee 150 WPM — this one leaves nothing to guesswork: 28 lessons, measurable gates, one next action."
+                    text: "No honest coach can guarantee 150 WPM — this one leaves nothing to guesswork: "
+                          + (backend.curriculum.totalLessons || 29) + " lessons, measurable gates, one next action."
                     color: theme.muted; font.family: theme.sans; font.pixelSize: 12
                     wrapMode: Text.WordWrap
                 }

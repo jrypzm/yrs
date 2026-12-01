@@ -30,16 +30,32 @@ Item {
 
     implicitHeight: compact ? 56 : 300
 
+    function isControl(t) {
+        t = String(t).toLowerCase();
+        return t === "backspace" || t === "enter" || t === "return" || t === "tab"
+            || t === "shift" || t === "lshift" || t === "rshift" || t === "capslock"
+            || t === "caps" || t === "esc";
+    }
     function buildSequence() {
         var out = [];
         for (var i = 0; i < keys.length; ++i) {
             var token = String(keys[i]);
             if (token === "space" || token === " ") { out.push(" "); continue; }
+            if (isControl(token)) { out.push(token); continue; }
             for (var j = 0; j < token.length; ++j) out.push(token.charAt(j));
         }
         return out;
     }
+    readonly property bool hasControl: {
+        for (var i = 0; i < sequence.length; ++i)
+            if (isControl(String(sequence[i]))) return true;
+        return false;
+    }
     function keyFor(v) { return v === " " ? "space" : v; }
+    function keycapText() {
+        if (hint.label !== undefined) return hint.label;
+        return current === " " ? "␣" : current.toUpperCase();
+    }
     function roleColor(id) {
         switch (id) {
         case "lp": case "rp": return "#3390d8";
@@ -106,7 +122,7 @@ Item {
             border.width: 1.5; border.color: coach.activeColor
             Text {
                 anchors.centerIn: parent
-                text: coach.current === " " ? "␣" : coach.current.toUpperCase()
+                text: coach.keycapText()
                 color: coach.activeColor
                 font.family: theme.mono; font.pixelSize: 17; font.weight: Font.DemiBold
             }
@@ -139,7 +155,8 @@ Item {
         KeyboardMap {
             id: demoKeys
             Layout.alignment: Qt.AlignHCenter
-            keySize: 21
+            keySize: coach.hasControl ? 15 : 21
+            full: coach.hasControl
             highlightKey: coach.hint.base || ""
             homeKey: coach.homeFor(coach.hint.finger || "")
             glowColor: coach.activeColor
@@ -169,7 +186,7 @@ Item {
                     border.width: 2; border.color: coach.activeColor
                     Text {
                         anchors.centerIn: parent
-                        text: coach.current === " " ? "␣" : coach.current.toUpperCase()
+                        text: coach.keycapText()
                         color: coach.activeColor
                         font.family: theme.mono; font.pixelSize: 22; font.weight: Font.DemiBold
                     }

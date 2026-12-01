@@ -353,8 +353,18 @@ private slots:
 
         Curriculum curriculum(&words);
         curriculum.load(&store);
-        QCOMPARE(curriculum.totalLessons(), 28);
+        QCOMPARE(curriculum.totalLessons(), 29);
         QCOMPARE(curriculum.levels().size(), 6);
+
+        // The keys around the letters have fingers too.
+        QCOMPARE(KeyMap::fingerForNamed(QStringLiteral("space")), QStringLiteral("thumb"));
+        QCOMPARE(KeyMap::fingerForNamed(QStringLiteral("backspace")), QStringLiteral("rp"));
+        QCOMPARE(KeyMap::fingerForNamed(QStringLiteral("tab")), QStringLiteral("lp"));
+        QVERIFY(KeyMap::isNamedKey(QStringLiteral("enter")));
+        const QVariantMap bs = curriculum.fingerHint(QStringLiteral("backspace"));
+        QCOMPARE(bs.value(QStringLiteral("finger")).toString(), QStringLiteral("rp"));
+        QVERIFY(bs.value(QStringLiteral("control")).toBool());
+        QCOMPARE(curriculum.indexOfId(QStringLiteral("edit-keys")), 2);
 
         const QVariantMap shiftHint = curriculum.fingerHint(QStringLiteral("F"));
         QCOMPARE(shiftHint.value(QStringLiteral("finger")).toString(), QStringLiteral("li"));

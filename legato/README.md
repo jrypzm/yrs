@@ -18,7 +18,7 @@ time 15 30 60 120   words 10 25 50   punct nums
   away on `Esc`.
 - **Honest results.** Big WPM, raw WPM, accuracy, consistency, a per-second
   speed chart, and at most three things worth fixing.
-- **A real course.** 28 lessons in six stages: posture and home row, every
+- **A real course.** 29 lessons in six stages: posture and home row, every
   reach, real text with Shift and punctuation, rhythm and chunking, then speed
   and endurance. Each lesson explains why it matters and plays an animated demo:
   colour-coded hands where the exact finger lifts and reaches while, on a live
@@ -59,7 +59,7 @@ time 15 30 60 120   words 10 25 50   punct nums
 | --- | --- |
 | Test | Mode pills, the three-line typing surface, live WPM/accuracy, one recommended drill |
 | Results | WPM hero, raw/accuracy/consistency, per-second chart, three fix cards, next drill |
-| Coach | Plan and Diagnosis tabs: the 28-lesson course, animated finger demonstrations, pass gates, per-finger profile, ranked diagnoses, one prescription |
+| Coach | Plan and Diagnosis tabs: the 29-lesson course, animated finger demonstrations, pass gates, per-finger profile, ranked diagnoses, one prescription |
 | Progress | Road to 150, metrics, 60-day trend, weak keys, keyboard heatmap, calendar, recent runs, settings |
 
 ## Keys
@@ -131,7 +131,7 @@ on a measurable gate rather than on time spent:
 
 | Stage | Lessons | What it fixes |
 | --- | --- | --- |
-| 1. Home row | setup, home, G/H, home-row words | posture, anchor, F and J, returns |
+| 1. Home row | setup, home, edit keys, G/H, home-row words | posture, anchor, F and J, Space/Backspace, returns |
 | 2. Top row | E/I, R/U, T/Y, W/O, Q/P, flow | one-finger reaches without hand drift |
 | 3. Bottom row | C/comma, V/N, B/M, X/period, Z/slash, alphabet | the awkward downward reaches |
 | 4. Real text | Shift, punctuation, numbers, symbols | capitals and the full keyboard |
@@ -203,7 +203,7 @@ src/
   trainer.*        per-key EMA, weakness, unlocking, drill generation
   statsstore.*     SQLite schema, PBs, summary, trend, calendar, settings
   coach.*          level, gate, recommendation and daily session
-  curriculum.*     28-lesson course, pass gates, drills, placement, finger hints
+  curriculum.*     29-lesson course, pass gates, drills, placement, finger hints
   diagnostics.*    per-finger profile, mistake pairs, bigrams, diagnostic flow
   keymap.h         one shared key -> finger -> Shift-hand map
   backend.*        orchestration and the QML-facing API

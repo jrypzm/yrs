@@ -2,6 +2,7 @@
 
 #include <QChar>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -129,6 +130,59 @@ inline QString displayKey(const QString &key)
     if (key == QStringLiteral("space") || key == QStringLiteral(" "))
         return QStringLiteral("space");
     return key;
+}
+
+// The keys around the letters. Standard touch-typing assignments: thumbs on
+// Space, the pinkies on everything at the edges (Tab/Caps on the left, Enter/
+// Backspace on the right), and Shift on the opposite hand's pinky.
+inline bool isNamedKey(const QString &name)
+{
+    static const QSet<QString> set = {
+        QStringLiteral("space"), QStringLiteral("backspace"), QStringLiteral("enter"),
+        QStringLiteral("return"), QStringLiteral("tab"), QStringLiteral("capslock"),
+        QStringLiteral("caps"), QStringLiteral("shift"), QStringLiteral("lshift"),
+        QStringLiteral("rshift"), QStringLiteral("esc"), QStringLiteral("escape")};
+    return set.contains(name.toLower());
+}
+
+inline QString fingerForNamed(const QString &name)
+{
+    const QString n = name.toLower();
+    if (n == QStringLiteral("space"))
+        return QStringLiteral("thumb");
+    if (n == QStringLiteral("backspace") || n == QStringLiteral("enter")
+        || n == QStringLiteral("return") || n == QStringLiteral("rshift"))
+        return QStringLiteral("rp");
+    if (n == QStringLiteral("tab") || n == QStringLiteral("capslock")
+        || n == QStringLiteral("caps") || n == QStringLiteral("lshift")
+        || n == QStringLiteral("esc") || n == QStringLiteral("escape"))
+        return QStringLiteral("lp");
+    if (n == QStringLiteral("shift"))
+        return QStringLiteral("rp"); // generic; a lesson shows both pinkies
+    return QString();
+}
+
+inline QString namedLabel(const QString &name)
+{
+    const QString n = name.toLower();
+    if (n == QStringLiteral("space")) return QStringLiteral("space");
+    if (n == QStringLiteral("backspace")) return QStringLiteral("⌫");  // ⌫
+    if (n == QStringLiteral("enter") || n == QStringLiteral("return")) return QStringLiteral("⏎"); // ⏎
+    if (n == QStringLiteral("tab")) return QStringLiteral("⇥");        // ⇥
+    if (n == QStringLiteral("capslock") || n == QStringLiteral("caps")) return QStringLiteral("caps");
+    if (n == QStringLiteral("esc") || n == QStringLiteral("escape")) return QStringLiteral("esc");
+    return QStringLiteral("⇧");                                        // ⇧
+}
+
+inline QString homeKeyForFinger(const QString &finger)
+{
+    static const QHash<QString, QString> h = {
+        {QStringLiteral("lp"), QStringLiteral("a")}, {QStringLiteral("lr"), QStringLiteral("s")},
+        {QStringLiteral("lm"), QStringLiteral("d")}, {QStringLiteral("li"), QStringLiteral("f")},
+        {QStringLiteral("ri"), QStringLiteral("j")}, {QStringLiteral("rm"), QStringLiteral("k")},
+        {QStringLiteral("rr"), QStringLiteral("l")}, {QStringLiteral("rp"), QStringLiteral(";")},
+        {QStringLiteral("thumb"), QStringLiteral("space")}};
+    return h.value(finger);
 }
 
 } // namespace KeyMap
