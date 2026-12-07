@@ -235,21 +235,36 @@ final class Library {
         let c = NSCache<NSString, UIImage>(); c.countLimit = 400; return c
     }()
     private static let noArt = NSCache<NSString, NSNumber>()
-    private static let thumbQueue = DispatchQueue(label: "yrs.thumbs", qos: .utility)
+    /// A few covers decode at once (not one at a time), at interactive priority, so the list fills
+    /// quickly while you scroll — but the count is capped low so an older phone like the 6s stays cool.
+    private static let thumbOps: OperationQueue = {
+        let q = OperationQueue()
+        q.maxConcurrentOperationCount = 3
+        q.qualityOfService = .userInitiated
+        return q
+    }()
+    /// Requests in flight, so the same cover is never decoded twice (e.g. prefetch + display at once).
+    private static var waiting: [NSString: [(UIImage?) -> Void]] = [:]
+    private static let waitLock = NSLock()
 
-    /// A small cover for a list row. A cached hit comes back on the main thread right away; a miss
-    /// is read one at a time on a background queue (gentle on older phones like the 6s) and the
-    /// result — image or "this file has no art" — is remembered so each file is read at most once.
+    /// A small cover for a list row. A cached hit comes back on the main thread right away; a miss is
+    /// decoded on the thumbnail queue (a few at a time) and the result — image or "this file has no
+    /// art" — is remembered, and duplicate requests for the same cover share a single decode.
     static func thumb(for t: Track, px: CGFloat, done: @escaping (UIImage?) -> Void) {
         let key = "\(t.path)|\(Int(t.mtime))" as NSString
         if let img = thumbCache.object(forKey: key) { done(img); return }
         if noArt.object(forKey: key) != nil { done(nil); return }
         let url = Library.shared.url(t)
-        thumbQueue.async {
+        waitLock.lock()
+        if waiting[key] != nil { waiting[key]?.append(done); waitLock.unlock(); return }
+        waiting[key] = [done]
+        waitLock.unlock()
+        thumbOps.addOperation {
             let img = cover(url, px: px)
             DispatchQueue.main.async {
                 if let img = img { thumbCache.setObject(img, forKey: key) } else { noArt.setObject(1, forKey: key) }
-                done(img)
+                waitLock.lock(); let cbs = waiting[key] ?? []; waiting[key] = nil; waitLock.unlock()
+                for cb in cbs { cb(img) }
             }
         }
     }

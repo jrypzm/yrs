@@ -28,7 +28,7 @@ func symbol(_ name: String, _ size: CGFloat, weight: UIImage.SymbolWeight = .sem
 
 // MARK: - Songs
 
-final class RootViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate, UITextFieldDelegate {
+final class RootViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UITableViewDataSourcePrefetching, UIDocumentPickerDelegate, UITextFieldDelegate {
     private let titleLabel = UILabel()
     private let moreBtn = UIButton(type: .system)
     private let searchRow = UIView()
@@ -61,8 +61,10 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         moreBtn.accessibilityLabel = "More"
         moreBtn.showsMenuAsPrimaryAction = true
 
-        searchField.backgroundColor = UIColor(white: 0.1, alpha: 1)
+        searchField.backgroundColor = .black
         searchField.layer.cornerRadius = 10
+        searchField.layer.borderWidth = 1
+        searchField.layer.borderColor = UIColor(white: 0.2, alpha: 1).cgColor
         searchField.textColor = .white
         searchField.tintColor = accent
         searchField.font = .systemFont(ofSize: 16)
@@ -99,6 +101,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         table.keyboardDismissMode = .onDrag
         table.dataSource = self
         table.delegate = self
+        table.prefetchDataSource = self
         table.register(Row.self, forCellReuseIdentifier: "row")
 
         empty.numberOfLines = 0
@@ -312,6 +315,14 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
 
+    /// Warm the covers for rows about to scroll into view, so they're ready before you see them.
+    func tableView(_ tableView: UITableView, prefetchRowsAt indexPaths: [IndexPath]) {
+        let px = 42 * UIScreen.main.scale
+        for ip in indexPaths where rows.indices.contains(ip.row) {
+            Library.thumb(for: rows[ip.row], px: px) { _ in }
+        }
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let r = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath) as! Row
         let t = rows[indexPath.row]
@@ -427,7 +438,7 @@ final class Row: UITableViewCell {
         cover.contentMode = .scaleAspectFill
         cover.clipsToBounds = true
         cover.layer.cornerRadius = 5
-        cover.backgroundColor = UIColor(white: 0.12, alpha: 1)
+        cover.backgroundColor = .black
         coverNote.tintColor = dim
         coverNote.contentMode = .center
 
@@ -505,24 +516,45 @@ final class Row: UITableViewCell {
     }
 }
 
-/// What's playing, along the bottom: tap it for the player, or the button to pause.
+/// What's playing, along the bottom: its cover, name and artist — tap it for the player, or the button to pause.
 final class NowStrip: UIControl {
+    private let cover = UIImageView()
+    private let coverNote = UIImageView(image: symbol("music.note", 14))
     private let title = UILabel()
     private let artist = UILabel()
     private let button = UIButton(type: .system)
     private let line = UIView()
+    private var shownCover: String?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.07, alpha: 1)
+        backgroundColor = .black
         line.backgroundColor = UIColor(white: 0.15, alpha: 1)
+
+        cover.contentMode = .scaleAspectFill
+        cover.clipsToBounds = true
+        cover.layer.cornerRadius = 5
+        cover.backgroundColor = .black
+        coverNote.tintColor = dim
+        coverNote.contentMode = .center
+
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.textColor = .white
+        title.lineBreakMode = .byTruncatingTail
         artist.font = .systemFont(ofSize: 13)
         artist.textColor = mute
+        artist.lineBreakMode = .byTruncatingTail
         button.tintColor = .white
         button.addTarget(self, action: #selector(tap), for: .touchUpInside)
-        for v in [line, title, artist, button] as [UIView] {
+
+        let text = UIStackView(arrangedSubviews: [title, artist])
+        text.axis = .vertical
+        text.spacing = 2
+        text.alignment = .leading
+
+        cover.addSubview(coverNote)
+        coverNote.translatesAutoresizingMaskIntoConstraints = false
+        for v in [line, cover, text, button] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             v.isUserInteractionEnabled = v === button
             addSubview(v)
@@ -532,14 +564,17 @@ final class NowStrip: UIControl {
             line.leadingAnchor.constraint(equalTo: leadingAnchor),
             line.trailingAnchor.constraint(equalTo: trailingAnchor),
             line.heightAnchor.constraint(equalToConstant: 0.5),
-            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
-            title.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: button.leadingAnchor, constant: -10),
-            artist.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            artist.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2),
-            artist.trailingAnchor.constraint(lessThanOrEqualTo: button.leadingAnchor, constant: -10),
+            cover.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            cover.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            cover.widthAnchor.constraint(equalToConstant: 40),
+            cover.heightAnchor.constraint(equalToConstant: 40),
+            coverNote.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
+            coverNote.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+            text.leadingAnchor.constraint(equalTo: cover.trailingAnchor, constant: 10),
+            text.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+            text.trailingAnchor.constraint(lessThanOrEqualTo: button.leadingAnchor, constant: -8),
             button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            button.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            button.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
             button.widthAnchor.constraint(equalToConstant: 44),
             button.heightAnchor.constraint(equalToConstant: 44),
         ])
@@ -554,9 +589,26 @@ final class NowStrip: UIControl {
         let p = Player.shared
         isHidden = p.current == nil
         title.text = p.current?.title
-        artist.text = p.current.map { $0.artist.isEmpty ? $0.album : $0.artist }
+        let a = p.current.map { $0.artist.isEmpty ? $0.album : $0.artist } ?? ""
+        artist.text = a
+        artist.isHidden = a.isEmpty
         button.setImage(symbol(p.isPlaying ? "pause.fill" : "play.fill", 20, weight: .regular), for: .normal)
         button.accessibilityLabel = p.isPlaying ? "Pause" : "Play"
+        // only reload the cover when the song itself changes, so play/pause doesn't flicker it
+        if shownCover != p.current?.path {
+            shownCover = p.current?.path
+            cover.image = nil
+            coverNote.isHidden = p.current == nil
+            if let t = p.current {
+                let px = 40 * UIScreen.main.scale
+                let path = t.path
+                Library.thumb(for: t, px: px) { [weak self] img in
+                    guard let self = self, self.shownCover == path, let img = img else { return }
+                    self.cover.image = img
+                    self.coverNote.isHidden = true
+                }
+            }
+        }
     }
 }
 
@@ -589,7 +641,7 @@ final class PlayerViewController: UIViewController {
         cover.contentMode = .scaleAspectFill
         cover.clipsToBounds = true
         cover.layer.cornerRadius = 8
-        cover.backgroundColor = UIColor(white: 0.08, alpha: 1)
+        cover.backgroundColor = .black
         letter.font = .systemFont(ofSize: 120, weight: .bold)
         letter.textColor = UIColor(white: 0.22, alpha: 1)
         letter.textAlignment = .center
