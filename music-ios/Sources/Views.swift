@@ -30,8 +30,6 @@ func symbol(_ name: String, _ size: CGFloat, weight: UIImage.SymbolWeight = .sem
 
 final class RootViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate, UITextFieldDelegate {
     private let titleLabel = UILabel()
-    private let locateBtn = UIButton(type: .system)
-    private let searchBtn = UIButton(type: .system)
     private let moreBtn = UIButton(type: .system)
     private let searchRow = UIView()
     private let searchField = UITextField()
@@ -57,18 +55,8 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         titleLabel.font = .systemFont(ofSize: 30, weight: .bold)
         titleLabel.textColor = .white
 
-        locateBtn.setImage(symbol("scope", 19), for: .normal)
-        locateBtn.tintColor = .white
-        locateBtn.accessibilityLabel = "Go to current song"
-        locateBtn.addTarget(self, action: #selector(locate), for: .touchUpInside)
-        locateBtn.isHidden = true
-
-        searchBtn.setImage(symbol("magnifyingglass", 19), for: .normal)
-        searchBtn.tintColor = .white
-        searchBtn.accessibilityLabel = "Search"
-        searchBtn.addTarget(self, action: #selector(toggleSearch), for: .touchUpInside)
-
-        moreBtn.setImage(symbol("ellipsis.circle", 20), for: .normal)
+        moreBtn.setImage(symbol("ellipsis", 20), for: .normal)
+        moreBtn.transform = CGAffineTransform(rotationAngle: .pi / 2)   // plain vertical three dots, no border
         moreBtn.tintColor = .white
         moreBtn.accessibilityLabel = "More"
         moreBtn.showsMenuAsPrimaryAction = true
@@ -119,7 +107,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
         strip.addTarget(self, action: #selector(openPlayer), for: .touchUpInside)
 
-        for v in [titleLabel, locateBtn, searchBtn, moreBtn, searchRow, table, empty, strip] as [UIView] {
+        for v in [titleLabel, moreBtn, searchRow, table, empty, strip] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(v)
         }
@@ -132,14 +120,6 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
             moreBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             moreBtn.widthAnchor.constraint(equalToConstant: 44),
             moreBtn.heightAnchor.constraint(equalToConstant: 44),
-            searchBtn.trailingAnchor.constraint(equalTo: moreBtn.leadingAnchor, constant: 0),
-            searchBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            searchBtn.widthAnchor.constraint(equalToConstant: 44),
-            searchBtn.heightAnchor.constraint(equalToConstant: 44),
-            locateBtn.trailingAnchor.constraint(equalTo: searchBtn.leadingAnchor, constant: 0),
-            locateBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            locateBtn.widthAnchor.constraint(equalToConstant: 44),
-            locateBtn.heightAnchor.constraint(equalToConstant: 44),
 
             searchRow.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 6),
             searchRow.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -190,7 +170,19 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     private func moreMenu() -> UIMenu {
         var sections: [UIMenuElement] = []
-        if !Library.shared.tracks.isEmpty {
+        let hasTracks = !Library.shared.tracks.isEmpty
+
+        // Search and "go to current song" live in here now, so the top bar is just the one ••• button.
+        var nav: [UIMenuElement] = []
+        if hasTracks {
+            nav.append(UIAction(title: "Search", image: symbol("magnifyingglass", 16)) { [weak self] _ in self?.openSearch() })
+        }
+        if Player.shared.current != nil {
+            nav.append(UIAction(title: "Go to current song", image: symbol("scope", 16)) { [weak self] _ in self?.locate() })
+        }
+        if !nav.isEmpty { sections.append(UIMenu(title: "", options: .displayInline, children: nav)) }
+
+        if hasTracks {
             let loved = UIAction(title: lovedOnly ? "Show all songs" : "Show loved only",
                                  image: symbol(lovedOnly ? "heart.slash" : "heart", 16),
                                  state: lovedOnly ? .on : .off) { [weak self] _ in self?.toggleLovedFilter() }
@@ -218,7 +210,6 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     private func updateEmpty() {
         let noLibrary = Library.shared.tracks.isEmpty
-        searchBtn.isHidden = noLibrary
         if noLibrary && searching { closeSearch() }
         table.isHidden = noLibrary || rows.isEmpty
         if noLibrary {
@@ -256,7 +247,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     @objc private func playerChanged() {
         strip.update()
-        locateBtn.isHidden = Player.shared.current == nil
+        moreBtn.menu = moreMenu()   // the "Go to current song" item depends on whether something is playing
         for case let r as Row in table.visibleCells { r.mark(playing: r.path != nil && r.path == Player.shared.current?.path) }
     }
 
