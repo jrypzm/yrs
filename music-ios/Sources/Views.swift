@@ -30,14 +30,18 @@ func symbol(_ name: String, _ size: CGFloat, weight: UIImage.SymbolWeight = .sem
 
 final class RootViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate, UITextFieldDelegate {
     private let titleLabel = UILabel()
-    private let heartBtn = UIButton(type: .system)
-    private let add = UIButton(type: .system)
+    private let locateBtn = UIButton(type: .system)
+    private let searchBtn = UIButton(type: .system)
+    private let moreBtn = UIButton(type: .system)
+    private let searchRow = UIView()
     private let searchField = UITextField()
-    private let sortBtn = UIButton(type: .system)
+    private let cancelBtn = UIButton(type: .system)
     private let table = UITableView(frame: .zero, style: .plain)
     private let empty = UILabel()
     private let strip = NowStrip()
 
+    private var searchHeight: NSLayoutConstraint!
+    private var searching = false
     private var query = ""
     private var lovedOnly = false
     private var rows: [Track] = []
@@ -53,22 +57,28 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         titleLabel.font = .systemFont(ofSize: 30, weight: .bold)
         titleLabel.textColor = .white
 
-        heartBtn.setImage(symbol("heart", 20), for: .normal)
-        heartBtn.tintColor = .white
-        heartBtn.accessibilityLabel = "Show loved"
-        heartBtn.addTarget(self, action: #selector(toggleLovedFilter), for: .touchUpInside)
+        locateBtn.setImage(symbol("scope", 19), for: .normal)
+        locateBtn.tintColor = .white
+        locateBtn.accessibilityLabel = "Go to current song"
+        locateBtn.addTarget(self, action: #selector(locate), for: .touchUpInside)
+        locateBtn.isHidden = true
 
-        add.setImage(symbol("plus", 20), for: .normal)
-        add.tintColor = .white
-        add.accessibilityLabel = "Add music"
-        add.showsMenuAsPrimaryAction = true
+        searchBtn.setImage(symbol("magnifyingglass", 19), for: .normal)
+        searchBtn.tintColor = .white
+        searchBtn.accessibilityLabel = "Search"
+        searchBtn.addTarget(self, action: #selector(toggleSearch), for: .touchUpInside)
+
+        moreBtn.setImage(symbol("ellipsis.circle", 20), for: .normal)
+        moreBtn.tintColor = .white
+        moreBtn.accessibilityLabel = "More"
+        moreBtn.showsMenuAsPrimaryAction = true
 
         searchField.backgroundColor = UIColor(white: 0.1, alpha: 1)
         searchField.layer.cornerRadius = 10
         searchField.textColor = .white
         searchField.tintColor = accent
         searchField.font = .systemFont(ofSize: 16)
-        searchField.attributedPlaceholder = NSAttributedString(string: "Search", attributes: [.foregroundColor: dim])
+        searchField.attributedPlaceholder = NSAttributedString(string: "Search songs and artists", attributes: [.foregroundColor: dim])
         searchField.clearButtonMode = .whileEditing
         searchField.autocorrectionType = .no
         searchField.autocapitalizationType = .none
@@ -83,16 +93,21 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         searchField.leftViewMode = .always
         searchField.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
 
-        sortBtn.setImage(symbol("arrow.up.arrow.down", 16), for: .normal)
-        sortBtn.tintColor = mute
-        sortBtn.accessibilityLabel = "Sort"
-        sortBtn.showsMenuAsPrimaryAction = true
-        sortBtn.menu = sortMenu()
+        cancelBtn.setTitle("Cancel", for: .normal)
+        cancelBtn.setTitleColor(accent, for: .normal)
+        cancelBtn.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        cancelBtn.addTarget(self, action: #selector(toggleSearch), for: .touchUpInside)
+
+        searchRow.clipsToBounds = true
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+        cancelBtn.translatesAutoresizingMaskIntoConstraints = false
+        searchRow.addSubview(searchField)
+        searchRow.addSubview(cancelBtn)
 
         table.backgroundColor = .black
         table.separatorStyle = .none
         table.indicatorStyle = .white
-        table.rowHeight = 54
+        table.rowHeight = 62
         table.keyboardDismissMode = .onDrag
         table.dataSource = self
         table.delegate = self
@@ -104,36 +119,46 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
         strip.addTarget(self, action: #selector(openPlayer), for: .touchUpInside)
 
-        for v in [titleLabel, heartBtn, add, searchField, sortBtn, table, empty, strip] as [UIView] {
+        for v in [titleLabel, locateBtn, searchBtn, moreBtn, searchRow, table, empty, strip] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(v)
         }
         let g = view.safeAreaLayoutGuide
+        searchHeight = searchRow.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
             titleLabel.topAnchor.constraint(equalTo: g.topAnchor, constant: 10),
-            add.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -14),
-            add.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            add.widthAnchor.constraint(equalToConstant: 44),
-            add.heightAnchor.constraint(equalToConstant: 44),
-            heartBtn.trailingAnchor.constraint(equalTo: add.leadingAnchor, constant: -2),
-            heartBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            heartBtn.widthAnchor.constraint(equalToConstant: 44),
-            heartBtn.heightAnchor.constraint(equalToConstant: 44),
+            moreBtn.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -14),
+            moreBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            moreBtn.widthAnchor.constraint(equalToConstant: 44),
+            moreBtn.heightAnchor.constraint(equalToConstant: 44),
+            searchBtn.trailingAnchor.constraint(equalTo: moreBtn.leadingAnchor, constant: 0),
+            searchBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            searchBtn.widthAnchor.constraint(equalToConstant: 44),
+            searchBtn.heightAnchor.constraint(equalToConstant: 44),
+            locateBtn.trailingAnchor.constraint(equalTo: searchBtn.leadingAnchor, constant: 0),
+            locateBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            locateBtn.widthAnchor.constraint(equalToConstant: 44),
+            locateBtn.heightAnchor.constraint(equalToConstant: 44),
+
+            searchRow.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 6),
+            searchRow.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            searchRow.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            searchHeight,
             searchField.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
-            searchField.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 10),
+            searchField.topAnchor.constraint(equalTo: searchRow.topAnchor, constant: 2),
             searchField.heightAnchor.constraint(equalToConstant: 40),
-            sortBtn.leadingAnchor.constraint(equalTo: searchField.trailingAnchor, constant: 8),
-            sortBtn.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -16),
-            sortBtn.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
-            sortBtn.widthAnchor.constraint(equalToConstant: 34),
-            table.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 6),
+            cancelBtn.leadingAnchor.constraint(equalTo: searchField.trailingAnchor, constant: 10),
+            cancelBtn.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -16),
+            cancelBtn.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
+
+            table.topAnchor.constraint(equalTo: searchRow.bottomAnchor, constant: 6),
             table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             table.bottomAnchor.constraint(equalTo: strip.topAnchor),
             empty.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
             empty.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
-            empty.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 30),
+            empty.topAnchor.constraint(equalTo: searchRow.bottomAnchor, constant: 30),
             strip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             strip.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             strip.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -153,12 +178,27 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
     private func sortMenu() -> UIMenu {
         let cur = Library.shared.sort
         let recent = UIAction(title: "Recently added", state: cur == .recent ? .on : .off) { [weak self] _ in
-            Library.shared.setSort(.recent); self?.sortBtn.menu = self?.sortMenu()
+            Library.shared.setSort(.recent); self?.moreBtn.menu = self?.moreMenu()
         }
         let title = UIAction(title: "Title (A–Z)", state: cur == .title ? .on : .off) { [weak self] _ in
-            Library.shared.setSort(.title); self?.sortBtn.menu = self?.sortMenu()
+            Library.shared.setSort(.title); self?.moreBtn.menu = self?.moreMenu()
         }
-        return UIMenu(title: "Sort by", children: [recent, title])
+        return UIMenu(title: "Sort by", image: symbol("arrow.up.arrow.down", 16), children: [recent, title])
+    }
+
+    // MARK: the ••• (more) menu — loved filter, sort, and add, all in one place
+
+    private func moreMenu() -> UIMenu {
+        var sections: [UIMenuElement] = []
+        if !Library.shared.tracks.isEmpty {
+            let loved = UIAction(title: lovedOnly ? "Show all songs" : "Show loved only",
+                                 image: symbol(lovedOnly ? "heart.slash" : "heart", 16),
+                                 state: lovedOnly ? .on : .off) { [weak self] _ in self?.toggleLovedFilter() }
+            sections.append(UIMenu(title: "", options: .displayInline, children: [loved]))
+            sections.append(sortMenu())
+        }
+        sections.append(UIMenu(title: "Add music", image: symbol("plus", 16), children: addActions()))
+        return UIMenu(title: "", children: sections)
     }
 
     // MARK: building the shown list
@@ -171,21 +211,18 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         }
         rows = list
         titleLabel.text = lovedOnly ? "Loved" : "Songs"
-        heartBtn.setImage(symbol(lovedOnly ? "heart.fill" : "heart", 20), for: .normal)
-        heartBtn.tintColor = lovedOnly ? accent : .white
-        add.menu = addMenu()
+        moreBtn.menu = moreMenu()
         updateEmpty()
         table.reloadData()
     }
 
     private func updateEmpty() {
         let noLibrary = Library.shared.tracks.isEmpty
-        searchField.isHidden = noLibrary
-        sortBtn.isHidden = noLibrary
-        heartBtn.isHidden = noLibrary
+        searchBtn.isHidden = noLibrary
+        if noLibrary && searching { closeSearch() }
         table.isHidden = noLibrary || rows.isEmpty
         if noLibrary {
-            empty.text = "No songs yet.\n\nTap + to add many at once — pick several songs, or a whole folder (your LocalSend folder works too).\n\nOr open Files → On My iPhone → music and drop audio in there. New songs appear when you reopen the app."
+            empty.text = "No songs yet.\n\nTap ••• (top right) → Add music to bring in several songs, or a whole folder, at once (your LocalSend folder works too).\n\nOr open Files → On My iPhone → music and drop audio in there. New songs appear when you reopen the app."
             empty.isHidden = false
             return
         }
@@ -219,6 +256,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     @objc private func playerChanged() {
         strip.update()
+        locateBtn.isHidden = Player.shared.current == nil
         for case let r as Row in table.visibleCells { r.mark(playing: r.path != nil && r.path == Player.shared.current?.path) }
     }
 
@@ -232,6 +270,53 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool { textField.resignFirstResponder(); return true }
 
+    // MARK: search (an icon that opens a search bar) and locate (jump to the playing song)
+
+    @objc private func toggleSearch() {
+        if searching { closeSearch() } else { openSearch() }
+    }
+
+    private func openSearch() {
+        guard !Library.shared.tracks.isEmpty else { return }
+        searching = true
+        searchRow.isHidden = false
+        searchHeight.constant = 48
+        UIView.animate(withDuration: 0.22) { self.view.layoutIfNeeded() }
+        searchField.becomeFirstResponder()
+    }
+
+    private func closeSearch() {
+        searching = false
+        searchField.resignFirstResponder()
+        searchField.text = ""
+        let had = !query.isEmpty
+        query = ""
+        searchHeight.constant = 0
+        UIView.animate(withDuration: 0.22, animations: { self.view.layoutIfNeeded() }) { _ in
+            if !self.searching { self.searchRow.isHidden = true }
+        }
+        if had { rebuild() }
+    }
+
+    /// Scroll the list to the song playing now; if a filter or search is hiding it, clear that first.
+    @objc private func locate() {
+        guard let cur = Player.shared.current else { return }
+        if !rows.contains(where: { $0.path == cur.path }) {
+            if searching {
+                searching = false
+                searchField.text = ""
+                searchField.resignFirstResponder()
+                searchHeight.constant = 0
+                searchRow.isHidden = true
+            }
+            query = ""
+            lovedOnly = false
+            rebuild()
+        }
+        guard let i = rows.firstIndex(where: { $0.path == cur.path }) else { return }
+        table.scrollToRow(at: IndexPath(row: i, section: 0), at: .middle, animated: true)
+    }
+
     // MARK: table
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
@@ -239,7 +324,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let r = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath) as! Row
         let t = rows[indexPath.row]
-        r.show(title: t.title, detail: clock(t.secs), path: t.path, loved: Library.shared.isLoved(t.path))
+        r.show(t, loved: Library.shared.isLoved(t.path))
         r.mark(playing: t.path == Player.shared.current?.path)
         return r
     }
@@ -275,14 +360,14 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     // MARK: adding music
 
-    private func addMenu() -> UIMenu {
+    private func addActions() -> [UIAction] {
         let songs = UIAction(title: "Choose songs or a folder", image: symbol("music.note.list", 16)) { [weak self] _ in self?.pick() }
         let auto = UIAction(title: "Auto-import a folder…", image: symbol("folder.badge.plus", 16)) { [weak self] _ in self?.pickWatch() }
         if let name = Library.shared.watchedFolderName {
             let stop = UIAction(title: "Stop auto-import (“\(name)”)", image: symbol("xmark.circle", 16), attributes: .destructive) { _ in Library.shared.clearWatch() }
-            return UIMenu(children: [songs, auto, stop])
+            return [songs, auto, stop]
         }
-        return UIMenu(children: [songs, auto])
+        return [songs, auto]
     }
 
     @objc private func pick() {
@@ -331,9 +416,12 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
     }
 }
 
-/// A song: its name, a little heart if loved, and the length on the right.
+/// A song: its cover, name and artist, a little heart if loved, and the length on the right.
 final class Row: UITableViewCell {
+    private let cover = UIImageView()
+    private let coverNote = UIImageView(image: symbol("music.note", 15))
     private let title = UILabel()
+    private let artist = UILabel()
     private let heart = UIImageView()
     private let detail = UILabel()
     private(set) var path: String?
@@ -344,8 +432,19 @@ final class Row: UITableViewCell {
         let sel = UIView()
         sel.backgroundColor = UIColor(white: 0.1, alpha: 1)
         selectedBackgroundView = sel
-        title.font = .systemFont(ofSize: 17, weight: .semibold)
+
+        cover.contentMode = .scaleAspectFill
+        cover.clipsToBounds = true
+        cover.layer.cornerRadius = 5
+        cover.backgroundColor = UIColor(white: 0.12, alpha: 1)
+        coverNote.tintColor = dim
+        coverNote.contentMode = .center
+
+        title.font = .systemFont(ofSize: 16, weight: .semibold)
         title.lineBreakMode = .byTruncatingTail
+        artist.font = .systemFont(ofSize: 13)
+        artist.textColor = mute
+        artist.lineBreakMode = .byTruncatingTail
         heart.image = symbol("heart.fill", 11)
         heart.tintColor = accent
         heart.setContentHuggingPriority(.required, for: .horizontal)
@@ -354,18 +453,33 @@ final class Row: UITableViewCell {
         detail.setContentHuggingPriority(.required, for: .horizontal)
         detail.setContentCompressionResistancePriority(.required, for: .horizontal)
 
+        let text = UIStackView(arrangedSubviews: [title, artist])
+        text.axis = .vertical
+        text.spacing = 2
+        text.alignment = .leading
         let right = UIStackView(arrangedSubviews: [heart, detail])
         right.axis = .horizontal
         right.spacing = 8
         right.alignment = .center
-        for v in [title, right] as [UIView] {
+        right.setContentHuggingPriority(.required, for: .horizontal)
+        right.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        cover.addSubview(coverNote)
+        coverNote.translatesAutoresizingMaskIntoConstraints = false
+        for v in [cover, text, right] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             contentView.addSubview(v)
         }
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
-            title.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            right.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 12),
+            cover.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            cover.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            cover.widthAnchor.constraint(equalToConstant: 42),
+            cover.heightAnchor.constraint(equalToConstant: 42),
+            coverNote.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
+            coverNote.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+            text.leadingAnchor.constraint(equalTo: cover.trailingAnchor, constant: 12),
+            text.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            right.leadingAnchor.constraint(greaterThanOrEqualTo: text.trailingAnchor, constant: 12),
             right.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
             right.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
         ])
@@ -373,11 +487,22 @@ final class Row: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(title t: String, detail d: String, path p: String?, loved: Bool) {
-        title.text = t
-        detail.text = d
-        path = p
+    func show(_ t: Track, loved: Bool) {
+        title.text = t.title
+        let a = t.artist.isEmpty ? t.album : t.artist
+        artist.text = a
+        artist.isHidden = a.isEmpty
+        detail.text = clock(t.secs)
+        path = t.path
         heart.isHidden = !loved
+        cover.image = nil
+        coverNote.isHidden = false
+        let px = 42 * UIScreen.main.scale
+        Library.thumb(for: t, px: px) { [weak self] img in
+            guard let self = self, self.path == t.path, let img = img else { return }
+            self.cover.image = img
+            self.coverNote.isHidden = true
+        }
         mark(playing: false)
     }
 
@@ -700,7 +825,7 @@ final class UpNextViewController: UIViewController, UITableViewDataSource, UITab
         table.backgroundColor = .black
         table.separatorStyle = .none
         table.indicatorStyle = .white
-        table.rowHeight = 54
+        table.rowHeight = 62
         table.dataSource = self
         table.delegate = self
         table.register(Row.self, forCellReuseIdentifier: "row")
@@ -744,7 +869,7 @@ final class UpNextViewController: UIViewController, UITableViewDataSource, UITab
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let r = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath) as! Row
         let t = rows[indexPath.row]
-        r.show(title: t.title, detail: clock(t.secs), path: t.path, loved: Library.shared.isLoved(t.path))
+        r.show(t, loved: Library.shared.isLoved(t.path))
         return r
     }
 

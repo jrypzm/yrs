@@ -229,6 +229,31 @@ final class Library {
         }
     }
 
+    // MARK: list thumbnails (small covers, read off the main thread and remembered)
+
+    private static let thumbCache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 400; return c
+    }()
+    private static let noArt = NSCache<NSString, NSNumber>()
+    private static let thumbQueue = DispatchQueue(label: "yrs.thumbs", qos: .utility)
+
+    /// A small cover for a list row. A cached hit comes back on the main thread right away; a miss
+    /// is read one at a time on a background queue (gentle on older phones like the 6s) and the
+    /// result — image or "this file has no art" — is remembered so each file is read at most once.
+    static func thumb(for t: Track, px: CGFloat, done: @escaping (UIImage?) -> Void) {
+        let key = "\(t.path)|\(Int(t.mtime))" as NSString
+        if let img = thumbCache.object(forKey: key) { done(img); return }
+        if noArt.object(forKey: key) != nil { done(nil); return }
+        let url = Library.shared.url(t)
+        thumbQueue.async {
+            let img = cover(url, px: px)
+            DispatchQueue.main.async {
+                if let img = img { thumbCache.setObject(img, forKey: key) } else { noArt.setObject(1, forKey: key) }
+                done(img)
+            }
+        }
+    }
+
     /// Gives memory that was freed back to iOS, so it stops counting against the app.
     static func giveBack() {
         malloc_zone_pressure_relief(nil, 0)

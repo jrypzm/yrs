@@ -25,9 +25,22 @@ jobs:
           xcodebuild -version
           xcrun -sdk iphoneos --show-sdk-version
       - name: Build the .ipa and a simulator app
-        run: sh music-ios/build.sh --simulator
+        shell: bash
+        run: |
+          set -o pipefail
+          sh music-ios/build.sh --simulator 2>&1 | tee music-ios/build.log
       - name: Run it on a simulated iPhone, take screenshots, measure it
-        run: sh music-ios/screens.sh
+        shell: bash
+        run: |
+          set -o pipefail
+          sh music-ios/screens.sh 2>&1 | tee -a music-ios/build.log
+      - name: Publish the build log (always — so a failure is readable from the release)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view music-ios >/dev/null 2>&1 || gh release create music-ios --latest=false --title "yrs. music for iPhone" --notes "yrs. music for iPhone."
+          gh release upload music-ios music-ios/build.log --clobber
       - name: Keep the screenshots with the run
         if: always()
         uses: actions/upload-artifact@v4
@@ -37,6 +50,7 @@ jobs:
             music-ios/build/yrs-music.ipa
             music-ios/build/*.png
             music-ios/build/usage*.txt
+            music-ios/build.log
       - name: Publish to the "music-ios" release
         env:
           GH_TOKEN: ${{ github.token }}
