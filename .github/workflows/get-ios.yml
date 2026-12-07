@@ -1,0 +1,49 @@
+name: yrs. get iPhone
+
+on:
+  push:
+    paths:
+      - "get-ios/**"
+      - ".github/workflows/get-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: get-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the .ipa (tee everything to build.log)
+        shell: bash
+        run: |
+          set -o pipefail
+          sh get-ios/build.sh 2>&1 | tee get-ios/build.log
+      - name: Publish the build log (always — so a failure is readable from the release)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view get-ios >/dev/null 2>&1 || gh release create get-ios --latest=false --title "yrs. get" --notes "yrs. get — a simple YouTube audio downloader for iPhone."
+          gh release upload get-ios get-ios/build.log --clobber
+      - name: Keep the .ipa and log with the run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yrs-get-ios
+          path: |
+            get-ios/build/yrs-get.ipa
+            get-ios/build.log
+      - name: Publish the .ipa (only if the build succeeded)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload get-ios get-ios/build/yrs-get.ipa --clobber
+          gh release edit get-ios --notes "yrs. get — paste a YouTube link, download the audio (M4A), bulk queue, pick the destination. iOS 15 and later. Built from ${{ github.sha }}. Install the .ipa with Sideloadly, AltStore or TrollStore. Personal use only; respect copyright."
