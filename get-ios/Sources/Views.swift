@@ -57,7 +57,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         pasteBtn.setTitle("Paste", for: .normal)
         pasteBtn.setTitleColor(accent, for: .normal)
         pasteBtn.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-        pasteBtn.addTarget(self, action: #selector(paste), for: .touchUpInside)
+        pasteBtn.addTarget(self, action: #selector(pasteTapped), for: .touchUpInside)
 
         formatControl.selectedSegmentIndex = Downloader.shared.format.rawValue
         formatControl.addTarget(self, action: #selector(formatChanged), for: .valueChanged)
@@ -147,7 +147,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     // MARK: actions
 
-    @objc private func paste() {
+    @objc private func pasteTapped() {
         if let s = UIPasteboard.general.string { urlField.text = s }
     }
 

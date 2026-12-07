@@ -130,7 +130,7 @@ final class Downloader {
         return YouTube(videoID: s, methods: [.local])
     }
 
-    private func bitrate(_ s: Stream) -> Int { s.averageBitrate ?? s.bitrate ?? 0 }
+    private func bitrate(_ s: YouTubeKit.Stream) -> Int { s.averageBitrate ?? s.bitrate ?? 0 }
 
     /// The video's real title, from YouTube's public oEmbed endpoint (no login, very stable).
     private func niceTitle(_ input: String) async -> String? {
