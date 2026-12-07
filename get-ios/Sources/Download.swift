@@ -98,10 +98,11 @@ final class Downloader {
 
     private func run(_ job: Job) async {
         job.state = .working; job.progress = 0; changed()
-        if let t = await niceTitle(job.input) { job.title = t; changed() }
+        async let titleFetch = niceTitle(job.input)   // fetch the title while extracting, not before it
         do {
             guard let yt = youtube(for: job.input) else { throw Fail.badLink }
             let streams = try await yt.streams
+            if let t = await titleFetch { job.title = t; changed() }
             let audio = streams.filter { $0.includesAudioTrack && !$0.includesVideoTrack }
             let m4a = audio.filter { $0.fileExtension == .m4a }
             let pool = (format == .m4a) ? (m4a.isEmpty ? audio : m4a) : audio
@@ -111,9 +112,9 @@ final class Downloader {
             guard let stream = chosen else { throw Fail.noAudio }
             try await stream.waitUntilAvailable()
             let ext = (stream.fileExtension == .unknown) ? "m4a" : stream.fileExtension.rawValue
-            let tmp = try await FileDownloader().download(stream.url) { p in
-                job.progress = p; self.changed()
-            }
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let dl = FileDownloader { p in job.progress = p; self.changed() }
+            try await dl.download(stream.url, to: tmp)
             let name = try save(tmp, title: job.title, ext: ext)
             job.state = .done(name); job.progress = 1; changed()
         } catch {
@@ -175,46 +176,119 @@ final class Downloader {
     }
 }
 
-/// Downloads one URL to a temp file, reporting progress. A thin async wrapper over URLSession.
-final class FileDownloader: NSObject, URLSessionDownloadDelegate {
-    private var cont: CheckedContinuation<URL, Error>?
-    private var onProgress: ((Double) -> Void)?
-    private var done = false
-    private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+/// Downloads a URL to `dest` using several HTTP byte-range requests at once.
+///
+/// YouTube paces a single continuous connection to roughly half the song's playing time — that's
+/// the "minutes per song, then it times out (error 1001)" we saw. Each short range request gets its
+/// own fresh allocation, so a handful in parallel pulls the file down at full speed. The stream URL
+/// from YouTubeKit already has the anti-throttle `n` signature solved, so this is the whole fix.
+/// If the server ignores Range (sends the whole file at once), we just take that.
+final class FileDownloader {
+    private let session: URLSession
+    private let onProgress: (Double) -> Void
+    private let chunk = 2 * 1024 * 1024      // 2 MB per request — well under YouTube's throttle threshold
+    private let lanes = 5                    // parallel range requests (4–6 is the safe range; more risks 429)
 
-    func download(_ url: URL, progress: @escaping (Double) -> Void) async throws -> URL {
+    init(progress: @escaping (Double) -> Void) {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 90       // generous, but each request is small so this is just a backstop
+        cfg.timeoutIntervalForResource = 3600
+        cfg.httpMaximumConnectionsPerHost = 6
+        cfg.waitsForConnectivity = true
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        session = URLSession(configuration: cfg)
         onProgress = progress
-        return try await withCheckedThrowingContinuation { c in
-            cont = c
-            session.downloadTask(with: url).resume()
+    }
+
+    func download(_ url: URL, to dest: URL) async throws {
+        FileManager.default.createFile(atPath: dest.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: dest)
+        var ok = false
+        defer { try? handle.close(); if !ok { try? FileManager.default.removeItem(at: dest) } }
+
+        let (head, total, ranged) = try await probe(url)
+
+        if !ranged {                              // server ignored Range → `head` is the whole file
+            try handle.seek(toOffset: 0); try handle.write(contentsOf: head)
+            onProgress(1); ok = true; return
+        }
+        if total < 0 {                            // ranged but size unknown → one plain streamed fetch
+            let (data, _) = try await session.data(from: url)
+            try handle.seek(toOffset: 0); try handle.write(contentsOf: data)
+            onProgress(1); ok = true; return
+        }
+
+        try handle.seek(toOffset: 0); try handle.write(contentsOf: head)
+        if total <= head.count { onProgress(1); ok = true; return }
+        onProgress(Double(head.count) / Double(total))
+
+        var ranges: [(Int, Int)] = []
+        var s = head.count
+        while s < total { let e = min(s + chunk, total) - 1; ranges.append((s, e)); s = e + 1 }
+
+        let writer = ChunkWriter(handle: handle)
+        let meter = ProgressMeter(total: total, start: head.count, report: onProgress)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            var next = 0
+            for _ in 0..<min(lanes, ranges.count) { let r = ranges[next]; next += 1; group.addTask { try await self.fetch(url, r, writer, meter) } }
+            while try await group.next() != nil {
+                if next < ranges.count { let r = ranges[next]; next += 1; group.addTask { try await self.fetch(url, r, writer, meter) } }
+            }
+        }
+        onProgress(1); ok = true
+    }
+
+    /// First request: returns the first bytes, the total size, and whether the server honors Range.
+    private func probe(_ url: URL) async throws -> (head: Data, total: Int, ranged: Bool) {
+        var req = URLRequest(url: url)
+        req.setValue("bytes=0-\(chunk - 1)", forHTTPHeaderField: "Range")
+        let (data, resp) = try await session.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        if http.statusCode == 206 {
+            if let cr = http.value(forHTTPHeaderField: "Content-Range"),
+               let slash = cr.split(separator: "/").last, let total = Int(slash) {
+                return (data, total, true)
+            }
+            return (data, -1, true)               // ranged, but couldn't read the total
+        }
+        return (data, data.count, false)          // 200: Range ignored, `data` is everything
+    }
+
+    private func fetch(_ url: URL, _ r: (Int, Int), _ writer: ChunkWriter, _ meter: ProgressMeter) async throws {
+        var attempt = 0
+        while true {
+            do {
+                var req = URLRequest(url: url)
+                req.setValue("bytes=\(r.0)-\(r.1)", forHTTPHeaderField: "Range")
+                let (data, resp) = try await session.data(for: req)
+                guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+                try await writer.write(data, at: r.0)
+                await meter.add(data.count)
+                return
+            } catch {
+                attempt += 1
+                if attempt >= 3 { throw error }
+                try? await Task.sleep(nanoseconds: UInt64(attempt) * 500_000_000)   // back off, then retry this chunk
+            }
         }
     }
+}
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        onProgress?(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+/// One file handle, written from several lanes at once (chunks arrive out of order), so serialize it.
+actor ChunkWriter {
+    private let handle: FileHandle
+    init(handle: FileHandle) { self.handle = handle }
+    func write(_ data: Data, at offset: Int) throws {
+        try handle.seek(toOffset: UInt64(offset))
+        try handle.write(contentsOf: data)
     }
+}
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard !done else { return }
-        done = true
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        do {
-            try FileManager.default.moveItem(at: location, to: tmp)
-            cont?.resume(returning: tmp)
-        } catch {
-            cont?.resume(throwing: error)
-        }
-        cont = nil
-        session.finishTasksAndInvalidate()   // break the session↔delegate cycle so this object is freed
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard !done else { return }
-        done = true
-        cont?.resume(throwing: error ?? URLError(.unknown))
-        cont = nil
-        session.finishTasksAndInvalidate()
-    }
+/// Sums bytes across lanes and reports 0…1.
+actor ProgressMeter {
+    private let total: Int
+    private var done: Int
+    private let report: (Double) -> Void
+    init(total: Int, start: Int, report: @escaping (Double) -> Void) { self.total = total; self.done = start; self.report = report }
+    func add(_ n: Int) { done += n; report(min(Double(done) / Double(max(total, 1)), 1)) }
 }
