@@ -183,7 +183,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         heartBtn.isHidden = noLibrary
         table.isHidden = noLibrary || rows.isEmpty
         if noLibrary {
-            empty.text = "Add your music.\n\nTap + to choose songs or folders, or put them in Files › On My iPhone › yrs. music."
+            empty.text = "No songs yet.\n\nTap + to add many at once — pick several songs, or a whole folder (your LocalSend folder works too).\n\nOr open Files → On My iPhone → music and drop audio in there. New songs appear when you reopen the app."
             empty.isHidden = false
             return
         }

@@ -39,12 +39,34 @@ final class Library {
     init() {
         sort = Sort(rawValue: UserDefaults.standard.integer(forKey: "sort")) ?? .recent
         loved = Set(UserDefaults.standard.stringArray(forKey: "loved") ?? [])
+        ensureVisible()
         if let d = try? Data(contentsOf: cacheURL), let t = try? JSONDecoder().decode([Track].self, from: d) {
             set(t)
         }
     }
 
     func url(_ t: Track) -> URL { docs.appendingPathComponent(t.path) }
+
+    /// Makes the app's folder appear in Files (On My iPhone → music) straight away. iOS only lists
+    /// an app there once its folder isn't empty, so on the first launch — when there are no songs
+    /// yet — we drop in a short note explaining how to add music. The scanner ignores .txt, and the
+    /// note can be deleted. Once there's anything in the folder this does nothing.
+    private func ensureVisible() {
+        let fm = FileManager.default
+        let items = ((try? fm.contentsOfDirectory(atPath: docs.path)) ?? []).filter { !$0.hasPrefix(".") }
+        guard items.isEmpty else { return }
+        let note = """
+        Put your music in this folder.
+
+        Drop audio files — or whole folders of them — in here from a Mac (Finder), AirDrop, \
+        LocalSend, or iCloud Drive. You can add many at once; they do not go in one by one.
+
+        yrs. music plays everything in this folder and picks up new songs each time you open it.
+
+        (You can delete this note.)
+        """
+        try? note.data(using: .utf8)?.write(to: docs.appendingPathComponent("How to add music.txt"))
+    }
 
     // MARK: sort
 
