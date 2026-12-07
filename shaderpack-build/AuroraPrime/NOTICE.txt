@@ -1,0 +1,30 @@
+AURORA PRIME — Vivid Ultra (v1.0)
+=================================
+
+WHAT THIS IS
+------------
+Aurora Prime is a PERSONAL-USE custom configuration/tuning preset built on top of
+Photon Shaders by SixthSurge (Benjamin Stott). It is NOT an original shader pack:
+all of the rendering code (sky, clouds, lighting, water, GI, reflections, post-fx)
+is Photon's. Aurora Prime changes default settings, feature toggles and the colour
+grade to create a vivid, dreamy, ultra-realistic look optimised for high frame rates.
+
+CREDIT
+------
+Photon Shaders — © 2021-2025 Benjamin Stott ("SixthSurge")
+Project: https://github.com/sixthsurge/photon
+Please support the original author.
+
+LICENSE (IMPORTANT — read /LICENSE for the full text)
+-----------------------------------------------------
+Under Photon's license you MAY:
+  • Modify Photon for personal use (this preset).
+  • Use it, including for screenshots and videos (even commercially).
+  • Redistribute modified/unmodified portions, WITH this license included.
+You MAY NOT, without SixthSurge's explicit written permission:
+  • Upload this (or any Photon derivative) to monetised platforms such as
+    Modrinth or CurseForge.
+  • Demand money in exchange for copies.
+
+So: enjoy it, screenshot it, share the .zip with friends — just don't publish it
+to Modrinth/CurseForge or sell it without asking SixthSurge first.
