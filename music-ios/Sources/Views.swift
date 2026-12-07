@@ -22,7 +22,7 @@ func word(_ title: String, size: CGFloat, weight: UIFont.Weight = .bold) -> UIBu
     return b
 }
 
-func symbol(_ name: String, _ size: CGFloat, weight: UIFont.Weight = .semibold) -> UIImage? {
+func symbol(_ name: String, _ size: CGFloat, weight: UIImage.SymbolWeight = .semibold) -> UIImage? {
     UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: weight))
 }
 
