@@ -276,4 +276,71 @@ final class Library {
         try? FileManager.default.removeItem(at: url(t))
         scan()
     }
+
+    // MARK: auto-import from a watched folder (e.g. LocalSend's)
+
+    private func watchedURL() -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: "watchBookmark") else { return nil }
+        var stale = false
+        return try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+    }
+
+    /// The name of the folder currently set to auto-import, if any (shown in the + menu).
+    var watchedFolderName: String? { watchedURL()?.lastPathComponent }
+
+    /// Remember a folder the user picked once; from now on its new songs come in by themselves.
+    func setWatch(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        if let data = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: "watchBookmark")
+        }
+        importFromWatch()
+    }
+
+    func clearWatch() {
+        UserDefaults.standard.removeObject(forKey: "watchBookmark")
+        NotificationCenter.default.post(name: Library.changed, object: nil)
+    }
+
+    /// Copies any audio in the watched folder that isn't in the library yet, then rescans. Runs on
+    /// every launch and every time the app comes to the front, so songs dropped into that folder
+    /// (by LocalSend or anything else) show up on their own. Files are copied, never deleted from
+    /// the source, and each is remembered so it's never brought in twice. With no folder set, just scans.
+    func importFromWatch() {
+        guard let folder = watchedURL() else { scan(); return }
+        let docs = self.docs
+        work.async {
+            let scoped = folder.startAccessingSecurityScopedResource()
+            defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+            let fm = FileManager.default
+            var imported = Set(UserDefaults.standard.stringArray(forKey: "watchImported") ?? [])
+            let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+            if let e = fm.enumerator(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+                for case let f as URL in e {
+                    guard Library.kinds.contains(f.pathExtension.lowercased()) else { continue }
+                    let v = try? f.resourceValues(forKeys: Set(keys))
+                    guard v?.isRegularFile == true else { continue }
+                    let key = "\(f.lastPathComponent)|\(v?.fileSize ?? 0)|\(Int(v?.contentModificationDate?.timeIntervalSince1970 ?? 0))"
+                    if imported.contains(key) { continue }
+                    // already have this exact song (same name and size)? just remember it, don't duplicate
+                    let direct = docs.appendingPathComponent(f.lastPathComponent)
+                    if let dv = try? direct.resourceValues(forKeys: [.fileSizeKey]), dv.fileSize == v?.fileSize {
+                        imported.insert(key); continue
+                    }
+                    var dest = direct
+                    var n = 2
+                    while fm.fileExists(atPath: dest.path) {
+                        let stem = f.deletingPathExtension().lastPathComponent
+                        let ext = f.pathExtension
+                        dest = docs.appendingPathComponent(ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)")
+                        n += 1
+                    }
+                    if (try? fm.copyItem(at: f, to: dest)) != nil { imported.insert(key) }
+                }
+            }
+            UserDefaults.standard.set(Array(imported), forKey: "watchImported")
+            DispatchQueue.main.async { self.scan() }
+        }
+    }
 }

@@ -41,6 +41,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
     private var query = ""
     private var lovedOnly = false
     private var rows: [Track] = []
+    private var watchPicking = false
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
@@ -60,7 +61,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         add.setImage(symbol("plus", 20), for: .normal)
         add.tintColor = .white
         add.accessibilityLabel = "Add music"
-        add.addTarget(self, action: #selector(pick), for: .touchUpInside)
+        add.showsMenuAsPrimaryAction = true
 
         searchField.backgroundColor = UIColor(white: 0.1, alpha: 1)
         searchField.layer.cornerRadius = 10
@@ -172,6 +173,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         titleLabel.text = lovedOnly ? "Loved" : "Songs"
         heartBtn.setImage(symbol(lovedOnly ? "heart.fill" : "heart", 20), for: .normal)
         heartBtn.tintColor = lovedOnly ? accent : .white
+        add.menu = addMenu()
         updateEmpty()
         table.reloadData()
     }
@@ -273,15 +275,44 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     // MARK: adding music
 
+    private func addMenu() -> UIMenu {
+        let songs = UIAction(title: "Choose songs or a folder", image: symbol("music.note.list", 16)) { [weak self] _ in self?.pick() }
+        let auto = UIAction(title: "Auto-import a folder…", image: symbol("folder.badge.plus", 16)) { [weak self] _ in self?.pickWatch() }
+        if let name = Library.shared.watchedFolderName {
+            let stop = UIAction(title: "Stop auto-import (“\(name)”)", image: symbol("xmark.circle", 16), attributes: .destructive) { _ in Library.shared.clearWatch() }
+            return UIMenu(children: [songs, auto, stop])
+        }
+        return UIMenu(children: [songs, auto])
+    }
+
     @objc private func pick() {
+        watchPicking = false
         let p = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .folder], asCopy: false)
         p.allowsMultipleSelection = true
         p.delegate = self
         present(p, animated: true)
     }
 
+    /// Pick one folder (e.g. On My iPhone → LocalSend) to auto-import from, now and on every open.
+    @objc private func pickWatch() {
+        watchPicking = true
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        p.allowsMultipleSelection = false
+        p.delegate = self
+        present(p, animated: true)
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        Library.shared.importItems(urls)
+        if watchPicking {
+            watchPicking = false
+            if let folder = urls.first { Library.shared.setWatch(folder) }
+        } else {
+            Library.shared.importItems(urls)
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        watchPicking = false
     }
 
     // MARK: the player

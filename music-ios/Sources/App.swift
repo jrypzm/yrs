@@ -10,7 +10,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let root = makeWindow()
         _ = Player.shared
-        Library.shared.scan()
+        Library.shared.importFromWatch()
         // used only to take the screenshots shown with each build
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-demo-player") {
@@ -48,8 +48,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationWillEnterForeground(_ application: UIApplication) {
         if window == nil { makeWindow() }
-        // songs may have been added in the Files app meanwhile
-        Library.shared.scan()
+        // songs may have been added in the Files app — and pull in anything new from a watched folder
+        Library.shared.importFromWatch()
     }
 
     // Songs opened in yrs. music from another app (Files, Safari, AirDrop) are kept and played.
