@@ -140,6 +140,44 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         changed()
     }
 
+    // MARK: queue edits (long-press menu, Up next)
+
+    func playNext(_ t: Track) {
+        guard current != nil else { play(list: [t], start: 0); return }
+        queue.insert(t, at: at + 1)
+        base.append(t)
+        changed()
+    }
+
+    func addToQueue(_ t: Track) {
+        guard current != nil else { play(list: [t], start: 0); return }
+        queue.append(t)
+        base.append(t)
+        changed()
+    }
+
+    func clearUpcoming() {
+        guard at + 1 < queue.count else { return }
+        queue.removeSubrange((at + 1)...)
+        changed()
+    }
+
+    /// Remove the song at `index` within `upcoming`.
+    func removeUpcoming(at index: Int) {
+        let q = at + 1 + index
+        guard queue.indices.contains(q) else { return }
+        queue.remove(at: q)
+        changed()
+    }
+
+    /// Jump straight to the song at `index` within `upcoming`.
+    func jump(toUpcoming index: Int) {
+        let q = at + 1 + index
+        guard queue.indices.contains(q) else { return }
+        at = q
+        load(play: true)
+    }
+
     /// After a rescan: songs that are gone drop out of the queue.
     func libraryChanged() {
         let have = Set(Library.shared.tracks.map { $0.path })
@@ -227,12 +265,13 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         if coverFor == t.path, let old = center.nowPlayingInfo?[MPMediaItemPropertyArtwork] {
             info[MPMediaItemPropertyArtwork] = old
         } else {
-            // the cover is decoded only when the lock screen asks for it, at the size it asks
+            // the cover is decoded only when the lock screen asks for it, at the size it asks;
+            // a letter tile stands in when the file has no art, so there's never a blank square
             let url = Library.shared.url(t)
-            if Library.hasCover(url) {
-                info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: CGSize(width: 600, height: 600)) { size in
-                    Library.cover(url, px: max(size.width, size.height)) ?? UIImage()
-                }
+            let title = t.title
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: CGSize(width: 600, height: 600)) { size in
+                let px = max(size.width, size.height)
+                return Library.cover(url, px: px) ?? Library.letterCover(title, px: px)
             }
             coverFor = t.path
         }

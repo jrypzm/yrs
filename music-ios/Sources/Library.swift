@@ -2,6 +2,7 @@
 // Read once, on a background queue, and remembered; next time only new or changed files are read.
 
 import AudioToolbox
+import AVFoundation
 import ImageIO
 import UIKit
 
@@ -15,20 +16,18 @@ struct Track: Codable, Equatable {
     var mtime: Double
 }
 
-struct Album {
-    var name: String
-    var artist: String
-    var tracks: [Track]
-}
-
 final class Library {
     static let shared = Library()
     static let changed = Notification.Name("yrs.library")
+    static let lovedChanged = Notification.Name("yrs.loved")
     static let kinds: Set<String> = ["mp3", "m4a", "m4b", "mp4", "aac", "wav", "aif", "aiff", "aifc", "caf", "flac", "alac"]
 
+    enum Sort: Int { case recent, title }
+
     private(set) var tracks: [Track] = []
-    private(set) var albums: [Album] = []
     private(set) var scanning = false
+    private(set) var sort: Sort
+    private(set) var loved: Set<String>
     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private let work = DispatchQueue(label: "yrs.library", qos: .utility)
     private var again = false
@@ -38,6 +37,8 @@ final class Library {
     }
 
     init() {
+        sort = Sort(rawValue: UserDefaults.standard.integer(forKey: "sort")) ?? .recent
+        loved = Set(UserDefaults.standard.stringArray(forKey: "loved") ?? [])
         if let d = try? Data(contentsOf: cacheURL), let t = try? JSONDecoder().decode([Track].self, from: d) {
             set(t)
         }
@@ -45,21 +46,40 @@ final class Library {
 
     func url(_ t: Track) -> URL { docs.appendingPathComponent(t.path) }
 
-    private func set(_ t: [Track]) {
-        tracks = t
-        var by: [String: Album] = [:]
-        var order: [String] = []
-        for tr in t {
-            let key = tr.album.lowercased()
-            if by[key] == nil { by[key] = Album(name: tr.album.isEmpty ? "Unknown album" : tr.album, artist: tr.artist, tracks: []); order.append(key) }
-            by[key]!.tracks.append(tr)
-        }
-        albums = order.compactMap { k in
-            guard var a = by[k] else { return nil }
-            a.tracks.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-            return a
-        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    // MARK: sort
+
+    func setSort(_ s: Sort) {
+        guard s != sort else { return }
+        sort = s
+        UserDefaults.standard.set(s.rawValue, forKey: "sort")
+        tracks = Library.sorted(tracks, by: s)
+        NotificationCenter.default.post(name: Library.changed, object: nil)
     }
+
+    private static func sorted(_ t: [Track], by s: Sort) -> [Track] {
+        switch s {
+        case .recent: return t.sorted { $0.mtime > $1.mtime }
+        case .title: return t.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        }
+    }
+
+    private func set(_ t: [Track]) {
+        tracks = Library.sorted(t, by: sort)
+    }
+
+    // MARK: loved
+
+    func isLoved(_ path: String) -> Bool { loved.contains(path) }
+
+    func toggleLoved(_ path: String) {
+        if loved.contains(path) { loved.remove(path) } else { loved.insert(path) }
+        UserDefaults.standard.set(Array(loved), forKey: "loved")
+        NotificationCenter.default.post(name: Library.lovedChanged, object: nil)
+    }
+
+    var lovedTracks: [Track] { tracks.filter { loved.contains($0.path) } }
+
+    // MARK: scanning
 
     func scan() {
         if scanning { again = true; return }
@@ -71,6 +91,10 @@ final class Library {
             if let d = try? JSONEncoder().encode(found) { try? d.write(to: self.cacheURL, options: .atomic) }
             DispatchQueue.main.async {
                 self.set(found)
+                // forget loved songs whose files are gone, so the set can't grow forever
+                let have = Set(found.map { $0.path })
+                let kept = self.loved.intersection(have)
+                if kept != self.loved { self.loved = kept; UserDefaults.standard.set(Array(kept), forKey: "loved") }
                 self.scanning = false
                 Library.giveBack()
                 NotificationCenter.default.post(name: Library.changed, object: nil)
@@ -95,7 +119,6 @@ final class Library {
             if let t = known[rel], t.mtime == m { found.append(t); continue }
             if let t = autoreleasepool(invoking: { read(u, rel: rel, mtime: m) }) { found.append(t) }
         }
-        found.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         return found
     }
 
@@ -131,18 +154,8 @@ final class Library {
 
     private static let folderCovers = ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "Cover.jpg", "Folder.jpg", "front.jpg"]
 
-    /// Whether the file has a cover, without reading the picture.
-    static func hasCover(_ u: URL) -> Bool {
-        if let f = open(u) {
-            defer { AudioFileClose(f) }
-            var size: UInt32 = 0
-            if AudioFileGetPropertyInfo(f, kAudioFilePropertyAlbumArtwork, &size, nil) == noErr, size > 0 { return true }
-        }
-        let dir = u.deletingLastPathComponent()
-        return folderCovers.contains { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path) }
-    }
-
-    /// The cover, shrunk to `px` on its longest side: from the file, or a cover image in its folder.
+    /// The cover, shrunk to `px` on its longest side: from the file's tag, a cover image in its
+    /// folder, or — for files AudioToolbox can't read art from (FLAC, some MP3s) — AVFoundation.
     static func cover(_ u: URL, px: CGFloat) -> UIImage? {
         var data: Data?
         if let f = open(u) {
@@ -159,6 +172,14 @@ final class Library {
                 if let d = try? Data(contentsOf: dir.appendingPathComponent(n)) { data = d; break }
             }
         }
+        if data == nil {
+            // AVFoundation reads art from more files. Reached only when a cover is actually shown,
+            // so the heavier framework never touches the fast library scan.
+            let asset = AVURLAsset(url: u)
+            for item in asset.commonMetadata where item.commonKey == .commonKeyArtwork {
+                if let d = item.dataValue { data = d; break }
+            }
+        }
         guard let d = data, let src = CGImageSourceCreateWithData(d as CFData, nil) else { return nil }
         let opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -168,6 +189,22 @@ final class Library {
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
         return UIImage(cgImage: cg)
+    }
+
+    /// A plain tile with the song's first letter, for the lock screen when there's no cover.
+    static func letterCover(_ title: String, px: CGFloat) -> UIImage {
+        let side = max(px, 1)
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { ctx in
+            UIColor(white: 0.08, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            let s = String(title.prefix(1)).uppercased() as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: side * 0.42, weight: .bold),
+                .foregroundColor: UIColor(white: 0.25, alpha: 1),
+            ]
+            let b = s.size(withAttributes: attrs)
+            s.draw(at: CGPoint(x: (side - b.width) / 2, y: (side - b.height) / 2), withAttributes: attrs)
+        }
     }
 
     /// Gives memory that was freed back to iOS, so it stops counting against the app.
