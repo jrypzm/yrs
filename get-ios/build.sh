@@ -33,6 +33,11 @@ if [ ! -d "$APP" ]; then
   exit 1
 fi
 
+echo "=== app icons ==="
+# loose PNGs at the bundle root, named by CFBundleIcons in Info.plist (same as the swiftc apps);
+# copied in before signing so they're part of the signed bundle
+cp Icons/*.png "$APP/"
+
 echo "=== sign (ad hoc) + package ==="
 # ad hoc: sideload tools re-sign with your Apple ID; TrollStore takes it as is
 codesign -f -s - --timestamp=none --deep "$APP"

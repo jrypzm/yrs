@@ -22,5 +22,13 @@
 	<!-- the app's folder shows in Files (On My iPhone) so you can grab the downloads -->
 	<key>UIFileSharingEnabled</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array><string>AppIcon60x60</string><string>AppIcon40x40</string><string>AppIcon29x29</string></array>
+		</dict>
+	</dict>
 </dict>
 </plist>
