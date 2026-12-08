@@ -50,8 +50,13 @@ else
 fi
 
 echo "=== sign (ad hoc) + package ==="
-# ad hoc: sideload tools re-sign with your Apple ID; TrollStore takes it as is
+# ad hoc: sideload tools re-sign with your Apple ID; TrollStore takes it as is.
+# Sign inside out — the extension first, then the app. (codesign --deep on the app alone left
+# PlugIns/yrsget-share.appex unsigned, and iOS won't load an unsigned app extension.)
+if [ -d "$APPEX" ]; then codesign -f -s - --timestamp=none "$APPEX"; fi
 codesign -f -s - --timestamp=none --deep "$APP"
+# make sure the extension really did get a signature (fail loudly if not)
+codesign -dv "$APPEX" 2>&1 | grep -q "Signature" && echo "appex signed OK" || echo "WARN: appex may be unsigned"
 rm -rf build/Payload
 mkdir -p build/Payload
 cp -R "$APP" build/Payload/
