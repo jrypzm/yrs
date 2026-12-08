@@ -30,5 +30,13 @@
 			<array><string>AppIcon60x60</string><string>AppIcon40x40</string><string>AppIcon29x29</string></array>
 		</dict>
 	</dict>
+	<!-- a link shared to this app (from the share sheet) opens it as yrsget://download?url=… -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>com.yrs.get</string>
+			<key>CFBundleURLSchemes</key><array><string>yrsget</string></array>
+		</dict>
+	</array>
 </dict>
 </plist>

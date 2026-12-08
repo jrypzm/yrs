@@ -38,6 +38,17 @@ echo "=== app icons ==="
 # copied in before signing so they're part of the signed bundle
 cp Icons/*.png "$APP/"
 
+# same icons for the share extension, so "yrs. get" shows its own icon in the share sheet.
+# best-effort: never fail the build over the share-sheet icon.
+APPEX="$APP/PlugIns/yrsget-share.appex"
+if [ -d "$APPEX" ]; then
+  echo "=== share extension ($(basename "$APPEX")) icons ==="
+  cp Icons/*.png "$APPEX/" || true
+else
+  echo "WARN: share extension not found at $APPEX (icons skipped)"
+  ls -la "$APP/PlugIns" 2>/dev/null || true
+fi
+
 echo "=== sign (ad hoc) + package ==="
 # ad hoc: sideload tools re-sign with your Apple ID; TrollStore takes it as is
 codesign -f -s - --timestamp=none --deep "$APP"

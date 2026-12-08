@@ -20,6 +20,20 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
+    // A YouTube link shared to "yrs. get" (from the share sheet) arrives here as
+    // yrsget://download?url=…  — we hand the link to the very same queue the Download button uses.
+    // The app is already in the foreground by the time this runs, so sharing a video starts its
+    // download straight away and you watch it in the list, no pasting.
+    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        guard url.scheme?.lowercased() == "yrsget",
+              let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let link = comps.queryItems?.first(where: { $0.name == "url" })?.value?
+                  .trimmingCharacters(in: .whitespacesAndNewlines),
+              !link.isEmpty else { return false }
+        Downloader.shared.add(link)
+        return true
+    }
+
     // Make this app's folder appear in Files (On My iPhone → yrs. get) right away, so downloads
     // saved here are easy to reach. iOS only lists an app there once its folder isn't empty.
     private func ensureFolderVisible() {

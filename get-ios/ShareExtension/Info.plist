@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleDisplayName</key><string>yrs. get</string>
+	<key>CFBundleName</key><string>yrsget-share</string>
+	<key>CFBundleExecutable</key><string>yrsget-share</string>
+	<key>CFBundleIdentifier</key><string>com.yrs.get.share</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundlePackageType</key><string>XPC!</string>
+	<!-- must match the containing app, or iOS refuses to install the extension -->
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>MinimumOSVersion</key><string>15.0</string>
+	<!-- the share sheet shows this icon for "yrs. get" (loose PNGs copied in by build.sh) -->
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array><string>AppIcon60x60</string><string>AppIcon40x40</string><string>AppIcon29x29</string></array>
+		</dict>
+	</dict>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
+		<!-- no storyboard: the principal class (tagged @objc(ShareViewController)) runs directly -->
+		<key>NSExtensionPrincipalClass</key><string>ShareViewController</string>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<!-- show "yrs. get" in the share sheet whenever a web link (or text holding one) is shared -->
+			<key>NSExtensionActivationRule</key>
+			<dict>
+				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>1</integer>
+				<key>NSExtensionActivationSupportsText</key><true/>
+			</dict>
+		</dict>
+	</dict>
+</dict>
+</plist>

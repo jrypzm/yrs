@@ -20,12 +20,35 @@ targets:
       - path: Sources
     dependencies:
       - package: YouTubeKit
+      - target: yrsget-share
+        embed: true
     settings:
       base:
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: "NO"
         PRODUCT_BUNDLE_IDENTIFIER: com.yrs.get
         PRODUCT_NAME: yrsget
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5"
+        ENABLE_BITCODE: "NO"
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+  # Share-sheet entry "yrs. get": grabs the shared YouTube link and hands it to the app via the
+  # yrsget:// scheme. Kept tiny on purpose (no YouTubeKit) — share extensions get very little
+  # memory, so the app, not this, does the finding-and-downloading.
+  yrsget-share:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ShareExtension
+    settings:
+      base:
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        PRODUCT_BUNDLE_IDENTIFIER: com.yrs.get.share
+        PRODUCT_NAME: yrsget-share
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
