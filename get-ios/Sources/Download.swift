@@ -2,8 +2,14 @@
 // Extraction (finding the real audio stream, solving the signatures) is done on-device by
 // YouTubeKit using JavaScriptCore — forced local-only, so nothing goes through anyone's server
 // but YouTube itself. Then a plain URLSession downloads the stream to the chosen folder.
+//
+// Each job can be paused, resumed and cancelled. A paused download keeps the bytes it already has
+// (written in place at their real offsets) and continues from there — it never re-downloads what it
+// has. Leaving the app doesn't lose the queue: it's saved, and unfinished items pick back up when you
+// return. A background grace window lets a download that's nearly done finish after you switch away.
 
 import Foundation
+import UIKit
 import YouTubeKit
 
 enum AudioFormat: Int { case m4a, best }     // m4a = plays on iPhone; best = highest bitrate (may be Opus)
@@ -11,13 +17,29 @@ enum AudioQuality: Int { case high, low }
 
 /// One item in the queue: a link, its nice title, and where it is.
 final class Job {
-    let id = UUID()
+    let id: UUID
     let input: String
     var title: String
     var state: State = .queued
     var progress: Double = 0
-    enum State: Equatable { case queued, working, done(String), failed(String) }
-    init(input: String, title: String) { self.input = input; self.title = title }
+    enum State: Equatable { case queued, working, paused, done(String), failed(String) }
+    init(input: String, title: String, id: UUID = UUID()) { self.input = input; self.title = title; self.id = id }
+}
+
+/// The bytes-so-far of one download, kept while it's paused or between retries: the part file (written
+/// in place, so it's a real file with some ranges filled), the stream URL and a ledger of which byte
+/// ranges are already done. Reused on resume so nothing is fetched twice.
+private final class Partial {
+    let tempURL: URL
+    var streamURL: URL
+    var expiry: Date?
+    let ext: String
+    let ledger: RangeLedger
+    init(tempURL: URL, streamURL: URL, expiry: Date?, ext: String, ledger: RangeLedger) {
+        self.tempURL = tempURL; self.streamURL = streamURL; self.expiry = expiry; self.ext = ext; self.ledger = ledger
+    }
+    /// A little margin: treat a URL about to expire as already expired, so we don't start a doomed fetch.
+    var isExpired: Bool { if let e = expiry { return e.timeIntervalSinceNow < 30 } else { return false } }
 }
 
 final class Downloader {
@@ -29,11 +51,16 @@ final class Downloader {
     private(set) var quality: AudioQuality
     private var running = false
 
+    private var tasks: [UUID: Task<Void, Never>] = [:]      // the running download task per job (for pause/cancel)
+    private var partials: [UUID: Partial] = [:]             // bytes-so-far for paused / in-flight jobs
+    private var bgTask: UIBackgroundTaskIdentifier = .invalid
+
     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 
     private init() {
         format = AudioFormat(rawValue: UserDefaults.standard.integer(forKey: "fmt")) ?? .m4a
         quality = AudioQuality(rawValue: UserDefaults.standard.integer(forKey: "q")) ?? .high
+        restore()
     }
 
     // MARK: settings
@@ -72,17 +99,90 @@ final class Downloader {
         for link in (parts.isEmpty ? [text] : parts) {
             jobs.insert(Job(input: link, title: link), at: 0)
         }
-        changed()
+        changed(); persist()
         Task { await self.pump() }
     }
 
     func removeFinished() {
         jobs.removeAll { switch $0.state { case .done, .failed: return true; default: return false } }
-        changed()
+        changed(); persist()
     }
+
+    /// Stop a job and forget it — cancels the in-flight download and throws away any part file.
+    func cancel(_ job: Job) {
+        tasks[job.id]?.cancel()
+        tasks[job.id] = nil
+        if let tmp = partials[job.id]?.tempURL { try? FileManager.default.removeItem(at: tmp) }
+        partials[job.id] = nil
+        jobs.removeAll { $0.id == job.id }
+        changed(); persist()
+    }
+
+    /// Pause an in-progress download. It keeps the bytes it already has; resume continues from there.
+    func pause(_ job: Job) {
+        guard case .working = job.state else { return }
+        job.state = .paused
+        tasks[job.id]?.cancel()        // run() sees Task.isCancelled, returns, and leaves the part file in place
+        tasks[job.id] = nil
+        changed(); persist()
+    }
+
+    /// Resume a paused download (or one interrupted by leaving the app).
+    func resume(_ job: Job) {
+        guard case .paused = job.state else { return }
+        job.state = .queued
+        changed(); persist()
+        Task { await self.pump() }
+    }
+
+    /// Nudge the queue — called when the app comes back to the foreground, to restart anything that was
+    /// interrupted while it was away.
+    func kick() { Task { await self.pump() } }
 
     private func changed() {
         DispatchQueue.main.async { NotificationCenter.default.post(name: Downloader.changed, object: nil) }
+    }
+
+    // MARK: surviving a trip to the background / a relaunch
+
+    /// Keep the app alive briefly after it's backgrounded, so a nearly-finished download can complete.
+    private func beginGrace() {
+        DispatchQueue.main.async {
+            guard self.bgTask == .invalid else { return }
+            self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "yrs.get.download") {
+                if self.bgTask != .invalid { UIApplication.shared.endBackgroundTask(self.bgTask); self.bgTask = .invalid }
+            }
+        }
+    }
+
+    private func endGrace() {
+        DispatchQueue.main.async {
+            if self.bgTask != .invalid { UIApplication.shared.endBackgroundTask(self.bgTask); self.bgTask = .invalid }
+        }
+    }
+
+    /// Save the unfinished queue (just the links, titles and whether paused) so it survives a relaunch.
+    private func persist() {
+        let open = jobs.compactMap { job -> [String: Any]? in
+            switch job.state {
+            case .done, .failed: return nil
+            case .paused: return ["input": job.input, "title": job.title, "paused": true]
+            default: return ["input": job.input, "title": job.title, "paused": false]
+            }
+        }
+        UserDefaults.standard.set(open, forKey: "queue")
+    }
+
+    /// Reload the unfinished queue on launch. Interrupted items come back ready to go (they restart from
+    /// the beginning — a few seconds for audio); paused ones come back paused for you to resume.
+    private func restore() {
+        guard let saved = UserDefaults.standard.array(forKey: "queue") as? [[String: Any]] else { return }
+        for item in saved {
+            guard let input = item["input"] as? String, !input.isEmpty else { continue }
+            let job = Job(input: input, title: (item["title"] as? String) ?? input)
+            job.state = (item["paused"] as? Bool == true) ? .paused : .queued
+            jobs.append(job)
+        }
     }
 
     // MARK: doing the work, one at a time
@@ -90,36 +190,97 @@ final class Downloader {
     private func pump() async {
         if running { return }
         running = true
-        defer { running = false }
+        beginGrace()
         while let job = jobs.last(where: { $0.state == .queued }) {
-            await run(job)
+            // While backgrounded, don't start (or restart) jobs — the one already running keeps its grace
+            // window to finish; the rest wait and pick up again when the app returns to the foreground.
+            let backgrounded = await MainActor.run { UIApplication.shared.applicationState == .background }
+            if backgrounded { break }
+            let t = Task { await self.run(job) }
+            tasks[job.id] = t
+            await t.value
+            tasks[job.id] = nil
         }
+        running = false
+        endGrace()
+        if jobs.contains(where: { $0.state == .queued }) { await pump() }   // catch anything queued at the last moment
     }
 
     private func run(_ job: Job) async {
-        job.state = .working; job.progress = 0; changed()
-        async let titleFetch = niceTitle(job.input)   // fetch the title while extracting, not before it
+        let resuming = partials[job.id]
+        job.state = .working
+        if resuming == nil { job.progress = 0 }
+        changed(); persist()
+
         do {
-            guard let yt = youtube(for: job.input) else { throw Fail.badLink }
-            let streams = try await yt.streams
-            if let t = await titleFetch { job.title = t; changed() }
-            let audio = streams.filter { $0.includesAudioTrack && !$0.includesVideoTrack }
-            let m4a = audio.filter { $0.fileExtension == .m4a }
-            let pool = (format == .m4a) ? (m4a.isEmpty ? audio : m4a) : audio
-            let chosen = (quality == .high)
-                ? pool.max(by: { bitrate($0) < bitrate($1) })
-                : pool.min(by: { bitrate($0) < bitrate($1) })
-            guard let stream = chosen else { throw Fail.noAudio }
-            try await stream.waitUntilAvailable()
-            let ext = (stream.fileExtension == .unknown) ? "m4a" : stream.fileExtension.rawValue
-            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            let dl = FileDownloader { p in job.progress = p; self.changed() }
-            try await dl.download(stream.url, to: tmp)
-            let name = try save(tmp, title: job.title, ext: ext)
-            job.state = .done(name); job.progress = 1; changed()
+            // A usable stream: reuse the paused one's URL if it's still good, else extract a fresh one
+            // (keeping the part file + ledger, so a resume after the link expired still continues).
+            let p: Partial
+            if let existing = resuming, !existing.isExpired {
+                p = existing
+            } else if let existing = resuming {
+                let picked = try await extract(job)
+                existing.streamURL = picked.url; existing.expiry = picked.expiry
+                p = existing
+            } else {
+                let picked = try await extract(job)
+                p = Partial(tempURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                            streamURL: picked.url, expiry: picked.expiry, ext: picked.ext, ledger: RangeLedger())
+            }
+            partials[job.id] = p
+            try Task.checkCancellation()
+
+            let dl = FileDownloader { frac in job.progress = frac; self.changed() }
+            do {
+                try await dl.download(p.streamURL, to: p.tempURL, ledger: p.ledger)
+            } catch is FileDownloader.Expired {
+                let picked = try await extract(job)             // link went stale mid-download → refresh once
+                p.streamURL = picked.url; p.expiry = picked.expiry
+                try await dl.download(p.streamURL, to: p.tempURL, ledger: p.ledger)
+            }
+
+            try Task.checkCancellation()
+            let name = try save(p.tempURL, title: job.title, ext: p.ext)
+            partials[job.id] = nil
+            job.state = .done(name); job.progress = 1; changed(); persist()
         } catch {
-            job.state = .failed(message(error)); changed()
+            if Task.isCancelled { return }                      // user paused or cancelled — handled already
+            let active = await MainActor.run { UIApplication.shared.applicationState == .active }
+            if !active, error is URLError {
+                job.state = .queued                             // interrupted by leaving the app → resume on return
+            } else {
+                if let tmp = partials[job.id]?.tempURL { try? FileManager.default.removeItem(at: tmp) }
+                partials[job.id] = nil
+                job.state = .failed(message(error))
+            }
+            changed(); persist()
         }
+    }
+
+    /// Find the audio stream for a job: pick by the current format/quality, and read the link's expiry.
+    private func extract(_ job: Job) async throws -> (url: URL, ext: String, expiry: Date?) {
+        guard let yt = youtube(for: job.input) else { throw Fail.badLink }
+        async let titleFetch = niceTitle(job.input)
+        let streams = try await yt.streams
+        if let t = await titleFetch, job.title == job.input || job.title.isEmpty { job.title = t; changed() }
+        let audio = streams.filter { $0.includesAudioTrack && !$0.includesVideoTrack }
+        let m4a = audio.filter { $0.fileExtension == .m4a }
+        let pool = (format == .m4a) ? (m4a.isEmpty ? audio : m4a) : audio
+        let chosen = (quality == .high)
+            ? pool.max(by: { bitrate($0) < bitrate($1) })
+            : pool.min(by: { bitrate($0) < bitrate($1) })
+        guard let stream = chosen else { throw Fail.noAudio }
+        try await stream.waitUntilAvailable()
+        let ext = (stream.fileExtension == .unknown) ? "m4a" : stream.fileExtension.rawValue
+        return (stream.url, ext, expiry(of: stream.url))
+    }
+
+    /// Googlevideo links carry their own expiry in an `expire=` query item (unix seconds).
+    private func expiry(of url: URL) -> Date? {
+        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let e = comps.queryItems?.first(where: { $0.name == "expire" })?.value,
+              let t = TimeInterval(e) else { return nil }
+        return Date(timeIntervalSince1970: t)
     }
 
     private func youtube(for input: String) -> YouTube? {
@@ -176,22 +337,27 @@ final class Downloader {
     }
 }
 
-/// Downloads a URL to `dest` using several HTTP byte-range requests at once.
+/// Downloads a URL to `dest` using several HTTP byte-range requests at once, and can resume: ranges it
+/// has already pulled are recorded in a ledger and skipped, so a paused or interrupted download never
+/// re-fetches what it has. Bytes are written in place at their real offsets, so the part file on disk is
+/// always a correct prefix-and-holes copy — nothing to reassemble.
 ///
-/// YouTube paces a single continuous connection to roughly half the song's playing time — that's
-/// the "minutes per song, then it times out (error 1001)" we saw. Each short range request gets its
-/// own fresh allocation, so a handful in parallel pulls the file down at full speed. The stream URL
-/// from YouTubeKit already has the anti-throttle `n` signature solved, so this is the whole fix.
-/// If the server ignores Range (sends the whole file at once), we just take that.
+/// YouTube paces a single continuous connection to roughly half the song's playing time — that's the
+/// "minutes per song, then it times out (error 1001)" we saw. Each short range request gets its own
+/// fresh allocation, so a handful in parallel pulls the file down at full speed. The stream URL from
+/// YouTubeKit already has the anti-throttle `n` signature solved, so this is the whole fix.
 final class FileDownloader {
+    /// Thrown when the server rejects the link (HTTP 403) — it has expired and must be re-extracted.
+    struct Expired: Error {}
+
     private let session: URLSession
     private let onProgress: (Double) -> Void
     private let chunk = 2 * 1024 * 1024      // 2 MB per request — well under YouTube's throttle threshold
-    private let lanes = 5                    // parallel range requests (4–6 is the safe range; more risks 429)
+    private let lanes = 5                     // parallel range requests (4–6 is the safe range; more risks 429)
 
     init(progress: @escaping (Double) -> Void) {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 90       // generous, but each request is small so this is just a backstop
+        cfg.timeoutIntervalForRequest = 90
         cfg.timeoutIntervalForResource = 3600
         cfg.httpMaximumConnectionsPerHost = 6
         cfg.waitsForConnectivity = true
@@ -200,42 +366,65 @@ final class FileDownloader {
         onProgress = progress
     }
 
-    func download(_ url: URL, to dest: URL) async throws {
-        FileManager.default.createFile(atPath: dest.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: dest)
-        var ok = false
-        defer { try? handle.close(); if !ok { try? FileManager.default.removeItem(at: dest) } }
+    func download(_ url: URL, to dest: URL, ledger: RangeLedger) async throws {
+        let (firstData, total, ranged) = try await probe(url)
 
-        let (head, total, ranged) = try await probe(url)
-
-        if !ranged {                              // server ignored Range → `head` is the whole file
-            try handle.seek(toOffset: 0); try handle.write(contentsOf: head)
-            onProgress(1); ok = true; return
+        if !ranged {                              // server ignored Range → `firstData` is the whole file
+            FileManager.default.createFile(atPath: dest.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: dest)
+            defer { try? handle.close() }
+            try handle.write(contentsOf: firstData)
+            onProgress(1); return
         }
-        if total < 0 {                            // ranged but size unknown → one plain streamed fetch
+        if total <= 0 {                           // ranged but size unknown → one plain streamed fetch
             let (data, _) = try await session.data(from: url)
-            try handle.seek(toOffset: 0); try handle.write(contentsOf: data)
-            onProgress(1); ok = true; return
+            FileManager.default.createFile(atPath: dest.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: dest)
+            defer { try? handle.close() }
+            try handle.write(contentsOf: data)
+            onProgress(1); return
         }
 
-        try handle.seek(toOffset: 0); try handle.write(contentsOf: head)
-        if total <= head.count { onProgress(1); ok = true; return }
-        onProgress(Double(head.count) / Double(total))
+        // If a resumed download comes back a different size (different stream), start the ledger over.
+        await ledger.setTotal(total)
 
-        var ranges: [(Int, Int)] = []
-        var s = head.count
-        while s < total { let e = min(s + chunk, total) - 1; ranges.append((s, e)); s = e + 1 }
+        if !FileManager.default.fileExists(atPath: dest.path) { FileManager.default.createFile(atPath: dest.path, contents: nil) }
+        let handle = try FileHandle(forWritingTo: dest)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(total))      // the file is the final size; we fill it in
+
+        // The first chunk already came back with the probe — write it and record it.
+        let firstEnd = min(firstData.count, total) - 1
+        if firstEnd >= 0 {
+            try handle.seek(toOffset: 0); try handle.write(contentsOf: firstData)
+            await ledger.add((0, firstEnd))
+        }
+
+        // Every remaining 2 MB range, minus the ones the ledger already has.
+        var all: [(Int, Int)] = []
+        var s = firstData.count
+        while s < total { let e = min(s + chunk, total) - 1; all.append((s, e)); s = e + 1 }
+        let todo = await ledger.pending(all)
+        let doneBytes = await ledger.doneBytes()
+        onProgress(min(Double(doneBytes) / Double(total), 1))
+        if todo.isEmpty { onProgress(1); return }
 
         let writer = ChunkWriter(handle: handle)
-        let meter = ProgressMeter(total: total, start: head.count, report: onProgress)
+        let meter = ProgressMeter(total: total, start: doneBytes, report: onProgress)
         try await withThrowingTaskGroup(of: Void.self) { group in
             var next = 0
-            for _ in 0..<min(lanes, ranges.count) { let r = ranges[next]; next += 1; group.addTask { try await self.fetch(url, r, writer, meter) } }
+            for _ in 0 ..< min(lanes, todo.count) {
+                let r = todo[next]; next += 1
+                group.addTask { try await self.fetch(url, r, writer, meter, ledger) }
+            }
             while try await group.next() != nil {
-                if next < ranges.count { let r = ranges[next]; next += 1; group.addTask { try await self.fetch(url, r, writer, meter) } }
+                if next < todo.count {
+                    let r = todo[next]; next += 1
+                    group.addTask { try await self.fetch(url, r, writer, meter, ledger) }
+                }
             }
         }
-        onProgress(1); ok = true
+        onProgress(1)
     }
 
     /// First request: returns the first bytes, the total size, and whether the server honors Range.
@@ -243,7 +432,9 @@ final class FileDownloader {
         var req = URLRequest(url: url)
         req.setValue("bytes=0-\(chunk - 1)", forHTTPHeaderField: "Range")
         let (data, resp) = try await session.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if http.statusCode == 403 { throw Expired() }
+        guard (200 ... 299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
         if http.statusCode == 206 {
             if let cr = http.value(forHTTPHeaderField: "Content-Range"),
                let slash = cr.split(separator: "/").last, let total = Int(slash) {
@@ -254,18 +445,25 @@ final class FileDownloader {
         return (data, data.count, false)          // 200: Range ignored, `data` is everything
     }
 
-    private func fetch(_ url: URL, _ r: (Int, Int), _ writer: ChunkWriter, _ meter: ProgressMeter) async throws {
+    private func fetch(_ url: URL, _ r: (Int, Int), _ writer: ChunkWriter, _ meter: ProgressMeter, _ ledger: RangeLedger) async throws {
         var attempt = 0
         while true {
             do {
+                try Task.checkCancellation()
                 var req = URLRequest(url: url)
                 req.setValue("bytes=\(r.0)-\(r.1)", forHTTPHeaderField: "Range")
                 let (data, resp) = try await session.data(for: req)
-                guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+                guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                if http.statusCode == 403 { throw Expired() }
+                guard (200 ... 299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
                 try await writer.write(data, at: r.0)
+                await ledger.add((r.0, r.0 + data.count - 1))
                 await meter.add(data.count)
                 return
+            } catch is Expired {
+                throw Expired()                   // don't retry an expired link — bubble up to re-extract
             } catch {
+                if Task.isCancelled { throw error }   // paused/cancelled — stop promptly
                 attempt += 1
                 if attempt >= 3 { throw error }
                 try? await Task.sleep(nanoseconds: UInt64(attempt) * 500_000_000)   // back off, then retry this chunk
@@ -282,6 +480,22 @@ actor ChunkWriter {
         try handle.seek(toOffset: UInt64(offset))
         try handle.write(contentsOf: data)
     }
+}
+
+/// Which byte ranges are already on disk, so a resume skips them. Keyed by "start-end" so re-recording
+/// the same range (e.g. after a retry) can't double-count. If the total size changes between tries (a
+/// different stream), the ledger clears itself and the download starts over.
+actor RangeLedger {
+    private(set) var total = 0
+    private var done: [String: Int] = [:]      // "start-end" -> byte count
+
+    func setTotal(_ t: Int) {
+        if total != 0 && total != t { done.removeAll() }
+        total = t
+    }
+    func add(_ r: (Int, Int)) { if r.1 >= r.0 { done["\(r.0)-\(r.1)"] = r.1 - r.0 + 1 } }
+    func doneBytes() -> Int { done.values.reduce(0, +) }
+    func pending(_ all: [(Int, Int)]) -> [(Int, Int)] { all.filter { done["\($0.0)-\($0.1)"] == nil } }
 }
 
 /// Sums bytes across lanes and reports 0…1.

@@ -17,6 +17,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         w.rootViewController = RootViewController()
         w.makeKeyAndVisible()
         window = w
+        Downloader.shared.kick()   // resume any downloads left unfinished when the app last closed
         return true
     }
 
@@ -32,6 +33,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
               !link.isEmpty else { return false }
         Downloader.shared.add(link)
         return true
+    }
+
+    // Coming back to the app: nudge the queue so anything interrupted while we were away picks back up.
+    func applicationWillEnterForeground(_ application: UIApplication) {
+        Downloader.shared.kick()
     }
 
     // Make this app's folder appear in Files (On My iPhone → yrs. get) right away, so downloads

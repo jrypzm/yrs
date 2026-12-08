@@ -140,7 +140,7 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
 
     @objc private func refresh() {
         destLabel.text = "Saving to:  " + Downloader.shared.destinationName
-        let hasFinished = Downloader.shared.jobs.contains { if case .queued = $0.state { return false }; if case .working = $0.state { return false }; return true }
+        let hasFinished = Downloader.shared.jobs.contains { if case .done = $0.state { return true }; if case .failed = $0.state { return true }; return false }
         clearBtn.isHidden = !hasFinished
         table.reloadData()
     }
@@ -184,6 +184,45 @@ final class RootViewController: UIViewController, UITableViewDataSource, UITable
         let jobs = Downloader.shared.jobs
         if jobs.indices.contains(indexPath.row) { c.show(jobs[indexPath.row]) }
         return c
+    }
+
+    // Swipe a row to act on it: left for pause/resume while it's going, right to remove it from the list.
+    // All actions use the full-reload path (via the changed notification), so the table never desyncs.
+
+    private func job(at indexPath: IndexPath) -> Job? {
+        let jobs = Downloader.shared.jobs
+        return jobs.indices.contains(indexPath.row) ? jobs[indexPath.row] : nil
+    }
+
+    func tableView(_ tableView: UITableView, leadingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard let job = job(at: indexPath) else { return nil }
+        switch job.state {
+        case .working:
+            let a = UIContextualAction(style: .normal, title: "Pause") { _, _, done in
+                Downloader.shared.pause(job); done(true)
+            }
+            a.backgroundColor = mute
+            return UISwipeActionsConfiguration(actions: [a])
+        case .paused:
+            let a = UIContextualAction(style: .normal, title: "Resume") { _, _, done in
+                Downloader.shared.resume(job); done(true)
+            }
+            a.backgroundColor = accent
+            return UISwipeActionsConfiguration(actions: [a])
+        default:
+            return nil
+        }
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard let job = job(at: indexPath) else { return nil }
+        let title: String
+        switch job.state { case .done, .failed: title = "Remove"; default: title = "Cancel" }
+        let a = UIContextualAction(style: .normal, title: title) { _, _, done in
+            Downloader.shared.cancel(job); done(true)
+        }
+        a.backgroundColor = bad
+        return UISwipeActionsConfiguration(actions: [a])
     }
 }
 
@@ -233,6 +272,13 @@ final class JobCell: UITableViewCell {
                 bar.isHidden = false
             } else {
                 status.text = "Finding the audio…"
+            }
+        case .paused:
+            if job.progress > 0 {
+                status.text = "Paused · \(Int(job.progress * 100))%"
+                bar.isHidden = false
+            } else {
+                status.text = "Paused"
             }
         case .done(let file):
             status.text = "Saved · \(file)"
