@@ -614,6 +614,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
     private var loading = false
     private var generation = 0
     private let note = UILabel()
+    private var archive: BoardArchive?
 
     init() {
         let l = UICollectionViewFlowLayout()
@@ -729,6 +730,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         let b = boards[ip.item]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             UIMenu(title: b.name, children: [
+                UIAction(title: "Download all to Photos", image: UIImage(systemName: "square.and.arrow.down")) { _ in self?.downloadAll(b) },
                 UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in self?.rename(b) },
                 UIAction(title: b.isSecret ? "Make public" : "Make secret", image: UIImage(systemName: b.isSecret ? "lock.open" : "lock")) { _ in self?.setSecret(b, !b.isSecret) },
                 UIAction(title: "Delete board", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.confirmDelete(b) },
@@ -751,6 +753,26 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         Pinterest.setBoardPrivacy(b, secret: secret) { [weak self] err in
             if let err = err { self?.say(err) } else { self?.reload() }
         }
+    }
+
+    /// Save every image on a board to Photos, with a live count and a Stop button.
+    private func downloadAll(_ b: Board) {
+        let a = UIAlertController(title: "Saving “\(b.name)”", message: "Preparing…", preferredStyle: .alert)
+        var stopped = false
+        a.addAction(UIAlertAction(title: "Stop", style: .cancel) { [weak self] _ in stopped = true; self?.archive?.cancel() })
+        present(a, animated: true)
+        let arch = BoardArchive(boardID: b.id, progress: { [weak a] msg in a?.message = msg }, done: { [weak self, weak a] summary in
+            self?.archive = nil
+            guard let self = self else { return }
+            if stopped {
+                // the Stop button already dismissed the alert — show the summary once it has gone
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.say(summary) }
+            } else {
+                a?.dismiss(animated: true) { self.say(summary) }
+            }
+        })
+        archive = arch
+        arch.start()
     }
 
     private func confirmDelete(_ b: Board) {
