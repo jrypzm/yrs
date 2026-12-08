@@ -8,8 +8,9 @@ import WebKit
 // MARK: - home, search, welcome, sign-in
 
 enum Screen {
-    static func search(_ q: String) -> GridVC {
-        GridVC(q) { bm, done in Pinterest.search(q, bookmark: bm, done: done) }
+    /// Search results with a scope switcher — Pins · Boards · People · Videos.
+    static func search(_ q: String) -> UIViewController {
+        ScopedSearchVC(q)
     }
 
     /// The app's root: signed in, a Pinterest-style tab bar (Home · Search · Boards · You); signed
@@ -731,6 +732,8 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             UIMenu(title: b.name, children: [
                 UIAction(title: "Download all to Photos", image: UIImage(systemName: "square.and.arrow.down")) { _ in self?.downloadAll(b) },
+                UIAction(title: "Sections", image: UIImage(systemName: "square.grid.3x3")) { _ in self?.openSections(b) },
+                UIAction(title: "More ideas", image: UIImage(systemName: "sparkles")) { _ in self?.openMoreIdeas(b) },
                 UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in self?.rename(b) },
                 UIAction(title: b.isSecret ? "Make public" : "Make secret", image: UIImage(systemName: b.isSecret ? "lock.open" : "lock")) { _ in self?.setSecret(b, !b.isSecret) },
                 UIAction(title: "Delete board", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.confirmDelete(b) },
@@ -773,6 +776,15 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         })
         archive = arch
         arch.start()
+    }
+
+    private func openSections(_ b: Board) {
+        navigationController?.pushViewController(SectionsVC(board: b), animated: true)
+    }
+
+    private func openMoreIdeas(_ b: Board) {
+        let feed = GridVC("More ideas") { bm, done in Pinterest.boardMoreIdeas(boardID: b.id, bookmark: bm, done: done) }
+        navigationController?.pushViewController(feed, animated: true)
     }
 
     private func confirmDelete(_ b: Board) {

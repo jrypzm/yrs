@@ -66,8 +66,13 @@ final class Masonry: UICollectionViewLayout {
 final class PinCell: UICollectionViewCell {
     let picture = UIImageView()
     private let play = UILabel()
+    private let shade = UIView()
+    private let tick = UILabel()
     private var task: URLSessionDataTask?
     private var url: URL?
+
+    /// Whether this grid is in multi-select mode (so a tap selects instead of opening). Drives the overlay.
+    var selectable = false { didSet { refreshSelection() } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -89,14 +94,38 @@ final class PinCell: UICollectionViewCell {
         play.clipsToBounds = true
         play.isHidden = true
         picture.addSubview(play)
+        shade.backgroundColor = UIColor(white: 0, alpha: 0.35)
+        shade.layer.cornerRadius = 16
+        shade.isHidden = true
+        shade.isUserInteractionEnabled = false
+        contentView.addSubview(shade)
+        tick.text = "✓"
+        tick.font = .systemFont(ofSize: 16, weight: .bold)
+        tick.textColor = .white
+        tick.textAlignment = .center
+        tick.backgroundColor = Style.accent
+        tick.layer.cornerRadius = 14
+        tick.clipsToBounds = true
+        tick.isHidden = true
+        contentView.addSubview(tick)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override var isSelected: Bool { didSet { refreshSelection() } }
+
+    private func refreshSelection() {
+        let on = selectable && isSelected
+        shade.isHidden = !on
+        tick.isHidden = !on
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         picture.frame = contentView.bounds
         play.frame = CGRect(x: 8, y: contentView.bounds.height - 34, width: 26, height: 26)
+        shade.frame = contentView.bounds
+        tick.frame = CGRect(x: contentView.bounds.width - 36, y: 8, width: 28, height: 28)
     }
 
     func show(_ p: Pin, width: CGFloat) {
@@ -124,6 +153,8 @@ final class PinCell: UICollectionViewCell {
         url = nil
         picture.image = nil
         play.isHidden = true
+        selectable = false
+        refreshSelection()
     }
 }
 
@@ -150,6 +181,14 @@ class GridVC: UICollectionViewController {
     var pinEditLabel: String?
     /// Whether the long-press menu also offers moving the pin to another board (board feeds).
     var pinEditAllowsMove = false
+
+    /// Multi-select mode (entered from a pin's "Select" long-press action): tap pins to tick them, then
+    /// Unsave or Move them all at once.
+    private var selecting = false
+    private var savedRight: UIBarButtonItem?
+    private var savedTitle: String?
+    private var bulkMoveItem: UIBarButtonItem?
+    private var bulkRemoveItem: UIBarButtonItem?
 
     init(_ title: String, fetch: @escaping Fetch) {
         self.fetch = fetch
@@ -259,12 +298,18 @@ class GridVC: UICollectionViewController {
 
     override func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
         let c = cv.dequeueReusableCell(withReuseIdentifier: "p", for: ip) as! PinCell
+        c.selectable = selecting
         c.show(pins[ip.item], width: layout.layoutAttributesForItem(at: ip)?.frame.width ?? 150)
         return c
     }
 
     override func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
+        if selecting { updateSelectionUI(); return }
         navigationController?.pushViewController(PinVC(pins[ip.item]), animated: true)
+    }
+
+    override func collectionView(_ cv: UICollectionView, didDeselectItemAt ip: IndexPath) {
+        if selecting { updateSelectionUI() }
     }
 
     // MARK: editing your own pins — only when pinEditLabel is set (a board feed, or your saved pins)
@@ -278,6 +323,7 @@ class GridVC: UICollectionViewController {
             if allowsMove {
                 items.append(UIAction(title: "Move to another board…", image: UIImage(systemName: "folder")) { _ in self?.movePin(pin) })
             }
+            items.append(UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { _ in self?.beginSelecting(with: pin) })
             items.append(UIAction(title: removeLabel, image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.removePin(pin, label: removeLabel) })
             return UIMenu(title: "", children: items)
         }
@@ -318,6 +364,102 @@ class GridVC: UICollectionViewController {
         let a = UIAlertController(title: t, message: nil, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "OK", style: .default))
         present(a, animated: true)
+    }
+
+    // MARK: bulk select — enter from a pin's long-press "Select", then act on many at once
+
+    private func beginSelecting(with pin: Pin) {
+        guard pinEditLabel != nil, !selecting else { return }
+        selecting = true
+        savedRight = navigationItem.rightBarButtonItem
+        savedTitle = title
+        collectionView.allowsMultipleSelection = true
+        let done = UIBarButtonItem(title: "Done", style: .done, target: self, action: #selector(endSelecting))
+        let remove = UIBarButtonItem(image: UIImage(systemName: "trash"), style: .plain, target: self, action: #selector(bulkUnsave))
+        remove.tintColor = Style.accent
+        bulkRemoveItem = remove
+        var items = [done, remove]
+        if pinEditAllowsMove {
+            let move = UIBarButtonItem(image: UIImage(systemName: "folder"), style: .plain, target: self, action: #selector(bulkMove))
+            bulkMoveItem = move
+            items.append(move)
+        }
+        navigationItem.rightBarButtonItems = items
+        collectionView.reloadData()   // so visible cells pick up selectable = true
+        if let i = pins.firstIndex(where: { $0.id == pin.id }) {
+            collectionView.selectItem(at: IndexPath(item: i, section: 0), animated: false, scrollPosition: [])
+        }
+        updateSelectionUI()
+    }
+
+    @objc private func endSelecting() {
+        selecting = false
+        for ip in collectionView.indexPathsForSelectedItems ?? [] { collectionView.deselectItem(at: ip, animated: false) }
+        collectionView.allowsMultipleSelection = false
+        navigationItem.rightBarButtonItems = savedRight.map { [$0] }
+        title = savedTitle
+        bulkMoveItem = nil
+        bulkRemoveItem = nil
+        collectionView.reloadData()
+    }
+
+    private func updateSelectionUI() {
+        let n = collectionView.indexPathsForSelectedItems?.count ?? 0
+        title = n == 0 ? "Select pins" : "\(n) selected"
+        bulkMoveItem?.isEnabled = n > 0
+        bulkRemoveItem?.isEnabled = n > 0
+    }
+
+    private func selectedPins() -> [Pin] {
+        (collectionView.indexPathsForSelectedItems ?? [])
+            .sorted()
+            .compactMap { pins.indices.contains($0.item) ? pins[$0.item] : nil }
+    }
+
+    @objc private func bulkUnsave() {
+        let chosen = selectedPins()
+        guard !chosen.isEmpty else { return }
+        let label = pinEditLabel ?? "Remove"
+        let a = UIAlertController(title: "\(label) \(chosen.count) pin\(chosen.count == 1 ? "" : "s")?", message: nil, preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: label, style: .destructive) { [weak self] _ in
+            self?.runBulk(chosen, verb: "removed") { pin, done in Pinterest.deletePin(pinID: pin.id, done: done) }
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.barButtonItem = bulkRemoveItem
+        present(a, animated: true)
+    }
+
+    @objc private func bulkMove() {
+        let chosen = selectedPins()
+        guard !chosen.isEmpty else { return }
+        let picker = BoardPickerVC(title: "Move \(chosen.count) to…") { [weak self] board in
+            guard let self = self, let board = board else { return }
+            self.runBulk(chosen, verb: "moved") { pin, done in Pinterest.movePin(pinID: pin.id, toBoardID: board.id, done: done) }
+        }
+        present(UINavigationController(rootViewController: picker), animated: true)
+    }
+
+    /// Run a one-at-a-time action over the chosen pins (gentle on Pinterest), dropping each as it succeeds.
+    private func runBulk(_ chosen: [Pin], verb: String, action: @escaping (Pin, @escaping (String?) -> Void) -> Void) {
+        let progress = UIAlertController(title: "Working…", message: "0 of \(chosen.count)", preferredStyle: .alert)
+        present(progress, animated: true)
+        var i = 0, ok = 0, fail = 0
+        func step() {
+            guard i < chosen.count else {
+                progress.dismiss(animated: true) { [weak self] in
+                    self?.endSelecting()
+                    self?.toast("\(ok) \(verb)." + (fail > 0 ? " \(fail) couldn’t be done." : ""))
+                }
+                return
+            }
+            let pin = chosen[i]; i += 1
+            progress.message = "\(i) of \(chosen.count)"
+            action(pin) { [weak self] err in
+                if err == nil { ok += 1; self?.drop(pin) } else { fail += 1 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { step() }
+            }
+        }
+        step()
     }
 
     override func didReceiveMemoryWarning() {

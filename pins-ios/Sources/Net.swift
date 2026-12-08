@@ -234,6 +234,37 @@ struct Board {
         if let first = (j["cover_pin"] as? JSON).flatMap({ Pin.pick($0.o("images"), "236x") }) { return first.0 }
         return Pin.pick(j.o("images"), "236x")?.0
     }
+    /// Who owns the board — shown on boards that turn up in search (someone else's), blank for your own.
+    var owner: String { j.o("owner").s("username") }
+}
+
+/// A person, from a People search. Only what the row needs: name, handle, picture, follower count.
+struct Person {
+    let j: JSON
+    var id: String { j.s("id") }
+    var username: String { j.s("username") }
+    var fullName: String {
+        let n = j.s("full_name").trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? j.s("username") : n
+    }
+    var followers: Int { (j["follower_count"] as? NSNumber)?.intValue ?? 0 }
+    var pinCount: Int { (j["pin_count"] as? NSNumber)?.intValue ?? 0 }
+    var isDefaultImage: Bool { (j["is_default_image"] as? NSNumber)?.boolValue ?? false }
+    var image: URL? {
+        guard !isDefaultImage else { return nil }
+        for k in ["image_large_url", "image_xlarge_url", "image_medium_url", "image_small_url"] {
+            if let s = j[k] as? String, !s.isEmpty, let u = URL(string: s) { return u }
+        }
+        return nil
+    }
+}
+
+/// A section of one of your boards (a named group of pins inside the board).
+struct Section {
+    let j: JSON
+    var id: String { j.s("id") }
+    var title: String { j.s("title").isEmpty ? j.s("name") : j.s("title") }
+    var pinCount: Int { (j["pin_count"] as? NSNumber)?.intValue ?? 0 }
 }
 
 /// Your Pinterest login. The session cookie lives only in this app's own cookie store on the
@@ -325,6 +356,26 @@ enum Account {
         DispatchQueue.main.async { NotificationCenter.default.post(name: Account.changed, object: nil) }
     }
 
+    /// Why opening the app after a week or two used to fail: Pinterest rotates the CSRF token and the
+    /// session cookie on a schedule, so the stored ones go stale even though your login is still good —
+    /// and the first signed-in request then comes back 403. This asks pinterest.com for a plain page,
+    /// which makes Pinterest re-issue fresh cookies; absorb() writes them back into our jar. The caller
+    /// retries the request once with the refreshed token, so a good session heals itself silently
+    /// instead of bouncing you to the sign-in screen. Best effort: it always calls back.
+    static func touch(_ done: @escaping () -> Void) {
+        auth { cookie, _, _ in
+            var req = URLRequest(url: URL(string: "https://www.pinterest.com/")!)
+            req.setValue(safariUA, forHTTPHeaderField: "User-Agent")
+            if !cookie.isEmpty { req.setValue(cookie, forHTTPHeaderField: "Cookie") }
+            req.setValue("1", forHTTPHeaderField: "X-Requested-With")
+            URLSession.shared.dataTask(with: req) { _, resp, _ in
+                absorb(resp)
+                // absorb() writes any rotated cookies on the main queue; let that land before the retry.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { done() }
+            }.resume()
+        }
+    }
+
     /// Your username, needed for your boards and profile. Pinterest has no "who am I" endpoint, so we
     /// read it once from your logged-in home page (where the viewer's own account fields appear) and cache it.
     static func whoami(_ done: @escaping (String?) -> Void) {
@@ -381,7 +432,7 @@ enum Pinterest {
     /// One of the website's own requests. When signed in, your login cookies are attached so
     /// Pinterest answers as it does in your browser. Replies on the main queue with the data and
     /// the bookmark for the next page (nil at the end).
-    static func get(_ resource: String, source: String, handler: String, options: JSON, auth: Bool = false, canGuest: Bool = false, done: @escaping (Result<(Any?, String?), APIError>) -> Void) {
+    static func get(_ resource: String, source: String, handler: String, options: JSON, auth: Bool = false, canGuest: Bool = false, retried: Bool = false, done: @escaping (Result<(Any?, String?), APIError>) -> Void) {
         let body: JSON = ["options": options, "context": [:] as JSON]
         guard let data = try? JSONSerialization.data(withJSONObject: body), let ds = String(data: data, encoding: .utf8) else { done(.failure(.bad)); return }
         var c = URLComponents(string: "https://www.pinterest.com/resource/\(resource)/get/")!
@@ -402,9 +453,17 @@ enum Pinterest {
                 return
             }
             if code == 403, auth {
-                // the saved sign-in went stale. Step down to signed-out (so the app stops sending dead
-                // credentials and offers a fresh sign-in), and — for a view that reads fine logged-out —
-                // fetch it logged-out right now so it isn't left broken.
+                if !retried {
+                    // First 403 after long disuse is usually just a rotated CSRF token, not a dead login.
+                    // Refresh the session from pinterest.com and try the exact request once more.
+                    Account.touch {
+                        Pinterest.get(resource, source: source, handler: handler, options: options, auth: true, canGuest: canGuest, retried: true, done: done)
+                    }
+                    return
+                }
+                // Still refused after a refresh: the saved sign-in really is stale. Step down to signed-out
+                // (so the app stops sending dead credentials and offers a fresh sign-in), and — for a view
+                // that reads fine logged-out — fetch it logged-out right now so it isn't left broken.
                 Account.sessionRejected()
                 if canGuest {
                     Pinterest.get(resource, source: source, handler: handler, options: options, auth: false, canGuest: false, done: done)
@@ -519,11 +578,40 @@ enum Pinterest {
         }
     }
 
-    static func search(_ q: String, bookmark: String?, done: @escaping (Result<([Pin], String?), APIError>) -> Void) {
-        var o: JSON = ["query": q, "scope": "pins", "page_size": 25]
+    /// Search. `scope` is "pins" or "videos" here (both come back as pins); Boards and People have their
+    /// own methods below because they return boards / users, not pins. `gated: false` makes Pinterest
+    /// return full pin data even when you're signed out, so search works fully without an account.
+    static func search(_ q: String, scope: String = "pins", bookmark: String?, done: @escaping (Result<([Pin], String?), APIError>) -> Void) {
+        searchRaw(q, scope: scope, bookmark: bookmark) { done($0.map { (pins($0.0), $0.1) }) }
+    }
+
+    /// The shared search request. Returns the raw `data` and the next-page bookmark; callers pick their parser.
+    private static func searchRaw(_ q: String, scope: String, bookmark: String?, done: @escaping (Result<(Any?, String?), APIError>) -> Void) {
+        let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
+        var o: JSON = ["query": q, "scope": scope, "page_size": 25, "gated": false,
+                       "rs": "typed", "auto_correction_disabled": false, "redux_normalize_feed": true]
         if let b = bookmark { o["bookmarks"] = [b] }
-        get("BaseSearchResource", source: "/search/pins/?q=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q), handler: "search/[scope]", options: o, auth: Account.isSignedIn, canGuest: true) { r in
-            done(r.map { (pins($0.0), $0.1) })
+        get("BaseSearchResource", source: "/search/\(scope)/?q=\(enc)&rs=typed", handler: "search/[scope]",
+            options: o, auth: Account.isSignedIn, canGuest: true, done: done)
+    }
+
+    /// Search boards (scope "boards"): returns board objects, not pins.
+    static func searchBoards(_ q: String, bookmark: String?, done: @escaping (Result<([Board], String?), APIError>) -> Void) {
+        searchRaw(q, scope: "boards", bookmark: bookmark) { r in
+            done(r.map { d in
+                let list = (d.0 as? JSON)?.a("results") ?? (d.0 as? [JSON]) ?? []
+                return (list.filter { $0.s("type") == "board" && !$0.s("name").isEmpty }.map { Board(j: $0) }, d.1)
+            })
+        }
+    }
+
+    /// Search people (scope "users"): returns user objects.
+    static func searchPeople(_ q: String, bookmark: String?, done: @escaping (Result<([Person], String?), APIError>) -> Void) {
+        searchRaw(q, scope: "users", bookmark: bookmark) { r in
+            done(r.map { d in
+                let list = (d.0 as? JSON)?.a("results") ?? (d.0 as? [JSON]) ?? []
+                return (list.filter { $0.s("type") == "user" && !$0.s("username").isEmpty }.map { Person(j: $0) }, d.1)
+            })
         }
     }
 
@@ -561,11 +649,43 @@ enum Pinterest {
         }
     }
 
-    /// The pins in one of your boards.
+    /// The pins in one of your boards. `filter_section_pins: true` keeps pins that live in a section out
+    /// of the main feed — those show under their section instead.
     static func boardFeed(boardID: String, bookmark: String?, done: @escaping (Result<([Pin], String?), APIError>) -> Void) {
         var o: JSON = ["board_id": boardID, "field_set_key": "react_grid_pin", "filter_section_pins": true, "page_size": 25]
         if let b = bookmark { o["bookmarks"] = [b] }
         get("BoardFeedResource", source: "/", handler: "[username]/[slug]", options: o, auth: true) { r in
+            done(r.map { (pins($0.0), $0.1) })
+        }
+    }
+
+    /// The sections of one of your boards (named groups of pins inside the board).
+    static func boardSections(boardID: String, bookmark: String?, done: @escaping (Result<([Section], String?), APIError>) -> Void) {
+        var o: JSON = ["board_id": boardID, "isPrefetch": false, "redux_normalize_feed": true, "page_size": 100]
+        if let b = bookmark { o["bookmarks"] = [b] }
+        get("BoardSectionsResource", source: "/", handler: "[username]/[slug]", options: o, auth: true) { r in
+            done(r.map { d in
+                let list = (d.0 as? [JSON]) ?? ((d.0 as? JSON)?.a("results") ?? [])
+                return (list.filter { !$0.s("id").isEmpty }.map { Section(j: $0) }, d.1)
+            })
+        }
+    }
+
+    /// The pins inside one section of a board.
+    static func sectionFeed(sectionID: String, bookmark: String?, done: @escaping (Result<([Pin], String?), APIError>) -> Void) {
+        var o: JSON = ["section_id": sectionID, "currentFilter": -1, "field_set_key": "react_grid_pin",
+                       "is_own_profile_pins": true, "redux_normalize_feed": true, "page_size": 25]
+        if let b = bookmark { o["bookmarks"] = [b] }
+        get("BoardSectionPinsResource", source: "/", handler: "[username]/[slug]", options: o, auth: true) { r in
+            done(r.map { (pins($0.0), $0.1) })
+        }
+    }
+
+    /// "More ideas" for a board — Pinterest's own recommendations for what else to save there.
+    static func boardMoreIdeas(boardID: String, bookmark: String?, done: @escaping (Result<([Pin], String?), APIError>) -> Void) {
+        var o: JSON = ["type": "board", "id": boardID, "isPrefetch": false, "page_size": 25]
+        if let b = bookmark { o["bookmarks"] = [b] }
+        get("BoardContentRecommendationResource", source: "/", handler: "[username]/[slug]", options: o, auth: true) { r in
             done(r.map { (pins($0.0), $0.1) })
         }
     }
@@ -648,6 +768,24 @@ enum Pinterest {
     static func deleteBoard(boardID: String, done: @escaping (String?) -> Void) {
         guard !boardID.isEmpty else { done("Missing the board."); return }
         write("BoardResource", action: "delete", ["board_id": boardID], done: done)
+    }
+
+    /// Make a new section inside a board. `done(nil, id)` = created (id is the new section's).
+    static func createSection(boardID: String, name: String, done: @escaping (_ error: String?, _ sectionID: String?) -> Void) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !boardID.isEmpty else { done("Give the section a name.", nil); return }
+        post("BoardSectionResource", action: "create", options: ["board_id": boardID, "initial_pins": [], "name": name, "name_source": 0]) { r in
+            switch r {
+            case .success(let data): done(nil, (data as? JSON)?.s("id"))
+            case .failure(let e): done(e.description, nil)
+            }
+        }
+    }
+
+    /// Delete a section. Pinterest keeps the pins — they move back onto the board. `done(nil)` = deleted.
+    static func deleteSection(sectionID: String, done: @escaping (String?) -> Void) {
+        guard !sectionID.isEmpty else { done("Missing the section."); return }
+        write("BoardSectionEditResource", action: "delete", ["section_id": sectionID], done: done)
     }
 }
 
