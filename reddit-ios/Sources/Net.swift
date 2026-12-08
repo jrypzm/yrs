@@ -166,15 +166,20 @@ final class Reddit {
                 return
             }
             if (code == 401 || code == 403), refresh {
-                // oauth restricts /new and comment pages; read those the way your browser does —
-                // old.reddit.com's .json with your login cookies (which Reddit serves fully).
                 if self.isSignedIn {
+                    // oauth restricts /new and comment pages; read those the way your browser does —
+                    // old.reddit.com's .json with your login cookies (which Reddit serves fully).
                     self.viaOldReddit(path, q) { r2 in
                         if case .success = r2 { DispatchQueue.main.async { done(r2) } }
                         else { self.retryWithFreshToken(path, q, token: token, code: code, done: done) }
                     }
-                } else {
+                } else if code == 401 {
+                    // a logged-out token that expired — mint a fresh one and try once more
                     self.retryWithFreshToken(path, q, token: token, code: code, done: done)
+                } else {
+                    // 403 on the guest path: the token isn't the problem, so a fresh one (same install
+                    // identity) would just get the same 403. Don't hammer — surface it.
+                    DispatchQueue.main.async { done(.failure(.http(code))) }
                 }
                 return
             }
@@ -228,8 +233,25 @@ final class Reddit {
     // This is Reddit's documented "installed_client" grant for logged-out apps: it returns a bearer
     // token that reads all public content. Nothing personal, nothing stored, no account.
 
-    /// Reddit's mobile-site app id (public, no secret); used only to ask for a logged-out token.
-    private static let clientID = "ohXpoqrZYub1kg"
+    /// The app id used to ask Reddit for a logged-out token (public, no secret). Defaults to the id
+    /// Reddit's own apps use; a user who registers their own app at reddit.com/prefs/apps can store it
+    /// under "yrs.reddit.clientID" to get a private rate-limit pool that nothing else shares.
+    private static var clientID: String {
+        let v = (UserDefaults.standard.string(forKey: "yrs.reddit.clientID") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return v.isEmpty ? "ohXpoqrZYub1kg" : v
+    }
+
+    /// A stable, random id for THIS install. The logged-out token is minted against it, so every
+    /// install is its own client with its own rate-limit bucket — instead of all installs sharing one
+    /// fixed id (the thing that, as use added up over about a week, saturated a single shared pool and
+    /// got it blocked). Made once, kept on the phone, nothing personal, sent only to ask for the token.
+    private static let deviceID: String = {
+        let key = "yrs.reddit.deviceID"
+        if let v = UserDefaults.standard.string(forKey: key), v.count >= 8 { return v }
+        let v = UUID().uuidString
+        UserDefaults.standard.set(v, forKey: key)
+        return v
+    }()
     static var diag = ""
     /// Breadcrumbs for the diagnostic line: which token we're on, and what oauth last answered.
     static var tokenKind = "?"
@@ -310,7 +332,7 @@ final class Reddit {
         req.setValue("Basic " + Data("\(Reddit.clientID):".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         req.setValue(appUA, forHTTPHeaderField: "User-Agent")
-        req.httpBody = Data("grant_type=https%3A%2F%2Foauth.reddit.com%2Fgrants%2Finstalled_client&device_id=DO_NOT_TRACK_THIS_DEVICE".utf8)
+        req.httpBody = Data("grant_type=https%3A%2F%2Foauth.reddit.com%2Fgrants%2Finstalled_client&device_id=\(Reddit.deviceID)".utf8)
         session.dataTask(with: req) { data, resp, _ in
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             var tok: String?
@@ -321,7 +343,7 @@ final class Reddit {
             }
             if tok == nil {
                 let body = data.flatMap { String(data: $0.prefix(120), encoding: .utf8) } ?? ""
-                Reddit.diag = "guest token: http=\(code) \(body.replacingOccurrences(of: "\n", with: " "))"
+                Reddit.diag = "guest token: http=\(code) dev=\(Reddit.deviceID.prefix(8)) \(body.replacingOccurrences(of: "\n", with: " "))"
             }
             DispatchQueue.main.async { done(tok, secs) }
         }.resume()
