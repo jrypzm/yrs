@@ -65,6 +65,7 @@ final class ProfileVC: GridVC {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        pinEditLabel = "Unsave"        // long-press any of your saved pins to unsave it
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Account", style: .plain, target: self, action: #selector(account))
         Account.whoami { [weak self] name in if let n = name, !n.isEmpty { self?.title = "@" + n } }
     }
@@ -640,6 +641,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         r.tintColor = .gray
         r.addTarget(self, action: #selector(reload), for: .valueChanged)
         collectionView.refreshControl = r
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(newBoard))
         reload()
     }
 
@@ -699,7 +701,73 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
 
     override func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
         let b = boards[ip.item]
-        navigationController?.pushViewController(GridVC(b.name) { bm, done in Pinterest.boardFeed(boardID: b.id, bookmark: bm, done: done) }, animated: true)
+        let feed = GridVC(b.name) { bm, done in Pinterest.boardFeed(boardID: b.id, bookmark: bm, done: done) }
+        feed.pinEditLabel = "Remove from board"      // long-press a pin to take it out of this board…
+        feed.pinEditAllowsMove = true                // …or move it to another board
+        navigationController?.pushViewController(feed, animated: true)
+    }
+
+    // MARK: make / rename / delete your boards (＋ to create, long-press a board to edit it)
+
+    @objc private func newBoard() {
+        let a = UIAlertController(title: "New board", message: nil, preferredStyle: .alert)
+        a.addTextField { tf in tf.placeholder = "Name"; tf.autocapitalizationType = .words; tf.returnKeyType = .done }
+        let create: (Bool) -> Void = { [weak self, weak a] secret in
+            let name = a?.textFields?.first?.text ?? ""
+            Pinterest.createBoard(name: name, secret: secret) { err, _ in
+                if let err = err { self?.say(err) } else { self?.reload() }
+            }
+        }
+        a.addAction(UIAlertAction(title: "Create", style: .default) { _ in create(false) })
+        a.addAction(UIAlertAction(title: "Create secret", style: .default) { _ in create(true) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(a, animated: true)
+    }
+
+    override func collectionView(_ cv: UICollectionView, contextMenuConfigurationForItemAt ip: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+        guard boards.indices.contains(ip.item) else { return nil }
+        let b = boards[ip.item]
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            UIMenu(title: b.name, children: [
+                UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in self?.rename(b) },
+                UIAction(title: b.isSecret ? "Make public" : "Make secret", image: UIImage(systemName: b.isSecret ? "lock.open" : "lock")) { _ in self?.setSecret(b, !b.isSecret) },
+                UIAction(title: "Delete board", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.confirmDelete(b) },
+            ])
+        }
+    }
+
+    private func rename(_ b: Board) {
+        let a = UIAlertController(title: "Rename board", message: nil, preferredStyle: .alert)
+        a.addTextField { tf in tf.text = b.name; tf.autocapitalizationType = .words; tf.clearButtonMode = .whileEditing }
+        a.addAction(UIAlertAction(title: "Rename", style: .default) { [weak self, weak a] _ in
+            let name = a?.textFields?.first?.text ?? ""
+            Pinterest.renameBoard(b, to: name) { err in if let err = err { self?.say(err) } else { self?.reload() } }
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(a, animated: true)
+    }
+
+    private func setSecret(_ b: Board, _ secret: Bool) {
+        Pinterest.setBoardPrivacy(b, secret: secret) { [weak self] err in
+            if let err = err { self?.say(err) } else { self?.reload() }
+        }
+    }
+
+    private func confirmDelete(_ b: Board) {
+        let a = UIAlertController(title: "Delete “\(b.name)”?",
+                                 message: "This removes the board and everything saved in it. It can't be undone.",
+                                 preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "Delete board", style: .destructive) { [weak self] _ in
+            Pinterest.deleteBoard(boardID: b.id) { err in if let err = err { self?.say(err) } else { self?.reload() } }
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(a, animated: true)
+    }
+
+    private func say(_ t: String) {
+        let a = UIAlertController(title: t, message: nil, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default))
+        present(a, animated: true)
     }
 
     override func didReceiveMemoryWarning() {
@@ -769,8 +837,10 @@ final class BoardPickerVC: UITableViewController {
     private var boards: [Board] = []
     private var note = "Loading…"
     private let onPick: (Board?) -> Void
+    private let pickTitle: String
 
-    init(onPick: @escaping (Board?) -> Void) {
+    init(title: String = "Save to board", onPick: @escaping (Board?) -> Void) {
+        self.pickTitle = title
         self.onPick = onPick
         super.init(style: .plain)
     }
@@ -779,7 +849,7 @@ final class BoardPickerVC: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Save to…"
+        title = pickTitle
         view.backgroundColor = .black
         tableView.backgroundColor = .black
         tableView.separatorColor = Style.faint
@@ -801,18 +871,25 @@ final class BoardPickerVC: UITableViewController {
 
     @objc private func cancel() { onPick(nil); dismiss(animated: true) }
 
-    override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { boards.isEmpty ? 1 : boards.count }
+    // Row 0 is always "＋ New board…"; the rest are your boards (or one status line while loading /
+    // when you have none).
+    override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 1 + (boards.isEmpty ? 1 : boards.count) }
 
     override func tableView(_ t: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
         let c = t.dequeueReusableCell(withIdentifier: "b", for: ip)
         c.backgroundColor = .black
         var cfg = c.defaultContentConfiguration()
-        if boards.isEmpty {
+        cfg.secondaryText = nil
+        if ip.row == 0 {
+            cfg.text = "＋  New board…"
+            cfg.textProperties.color = Style.accent
+            c.selectionStyle = .default
+        } else if boards.isEmpty {
             cfg.text = note
             cfg.textProperties.color = Style.dim
             c.selectionStyle = .none
         } else {
-            let b = boards[ip.item]
+            let b = boards[ip.row - 1]
             cfg.text = (b.isSecret ? "🔒 " : "") + b.name
             cfg.secondaryText = b.pinCount == 1 ? "1 pin" : "\(b.pinCount) pins"
             cfg.textProperties.color = .white
@@ -825,10 +902,34 @@ final class BoardPickerVC: UITableViewController {
 
     override func tableView(_ t: UITableView, didSelectRowAt ip: IndexPath) {
         t.deselectRow(at: ip, animated: true)
-        guard boards.indices.contains(ip.item) else { return }
-        let b = boards[ip.item]
-        onPick(b)
+        if ip.row == 0 { newBoard(); return }
+        guard !boards.isEmpty, boards.indices.contains(ip.row - 1) else { return }
+        onPick(boards[ip.row - 1])
         dismiss(animated: true)
+    }
+
+    /// Make a new board right here, then pick it — so a pin saves/moves straight onto the new board.
+    private func newBoard() {
+        let a = UIAlertController(title: "New board", message: nil, preferredStyle: .alert)
+        a.addTextField { tf in tf.placeholder = "Name"; tf.autocapitalizationType = .words; tf.returnKeyType = .done }
+        let create: (Bool) -> Void = { [weak self, weak a] secret in
+            guard let self = self else { return }
+            let name = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            Pinterest.createBoard(name: name, secret: secret) { [weak self] err, id in
+                guard let self = self else { return }
+                if let err = err { self.note = err; self.tableView.reloadData(); return }
+                if let id = id, !id.isEmpty {
+                    self.onPick(Board(j: ["id": id, "name": name, "privacy": secret ? "secret" : "public"]))
+                    self.dismiss(animated: true)
+                } else {
+                    self.load()   // created, but no id came back — refresh so the new board can be tapped
+                }
+            }
+        }
+        a.addAction(UIAlertAction(title: "Create", style: .default) { _ in create(false) })
+        a.addAction(UIAlertAction(title: "Create secret", style: .default) { _ in create(true) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(a, animated: true)
     }
 }
 

@@ -145,6 +145,11 @@ class GridVC: UICollectionViewController {
     /// An optional band above the grid (the pin's own picture and details). Its height is measured
     /// from its own contents for the current width.
     var headerView: (UIView & GridHeader)?
+    /// When set, long-pressing a pin here offers to remove it — only your own board feeds and saved
+    /// pins set this. The label is how "remove" reads in this grid ("Remove from board" / "Unsave").
+    var pinEditLabel: String?
+    /// Whether the long-press menu also offers moving the pin to another board (board feeds).
+    var pinEditAllowsMove = false
 
     init(_ title: String, fetch: @escaping Fetch) {
         self.fetch = fetch
@@ -260,6 +265,59 @@ class GridVC: UICollectionViewController {
 
     override func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
         navigationController?.pushViewController(PinVC(pins[ip.item]), animated: true)
+    }
+
+    // MARK: editing your own pins — only when pinEditLabel is set (a board feed, or your saved pins)
+
+    override func collectionView(_ cv: UICollectionView, contextMenuConfigurationForItemAt ip: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+        guard let removeLabel = pinEditLabel, pins.indices.contains(ip.item) else { return nil }
+        let pin = pins[ip.item]
+        let allowsMove = pinEditAllowsMove
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            var items: [UIAction] = []
+            if allowsMove {
+                items.append(UIAction(title: "Move to another board…", image: UIImage(systemName: "folder")) { _ in self?.movePin(pin) })
+            }
+            items.append(UIAction(title: removeLabel, image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.removePin(pin, label: removeLabel) })
+            return UIMenu(title: "", children: items)
+        }
+    }
+
+    private func removePin(_ pin: Pin, label: String) {
+        let a = UIAlertController(title: "\(label)?", message: nil, preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: label, style: .destructive) { [weak self] _ in
+            Pinterest.deletePin(pinID: pin.id) { err in
+                guard let self = self else { return }
+                if let err = err { self.toast("Couldn't remove — \(err)") } else { self.drop(pin) }
+            }
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(a, animated: true)
+    }
+
+    private func movePin(_ pin: Pin) {
+        let picker = BoardPickerVC(title: "Move to a board") { [weak self] board in
+            guard let self = self, let board = board else { return }
+            Pinterest.movePin(pinID: pin.id, toBoardID: board.id) { err in
+                if let err = err { self.toast("Couldn't move — \(err)") }
+                else { self.drop(pin); self.toast("Moved to \(board.name).") }
+            }
+        }
+        present(UINavigationController(rootViewController: picker), animated: true)
+    }
+
+    /// Drop a pin from the grid after it's unsaved or moved away, and update the empty note.
+    private func drop(_ pin: Pin) {
+        guard let idx = pins.firstIndex(where: { $0.id == pin.id }) else { return }
+        pins.remove(at: idx)
+        note.text = pins.isEmpty ? "Nothing here." : nil
+        collectionView.reloadData()
+    }
+
+    private func toast(_ t: String) {
+        let a = UIAlertController(title: t, message: nil, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default))
+        present(a, animated: true)
     }
 
     override func didReceiveMemoryWarning() {

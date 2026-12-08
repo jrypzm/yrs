@@ -461,11 +461,12 @@ enum Pinterest {
         }
     }
 
-    /// A POST to one of the website's `create` endpoints (saving a pin, making a board). Needs sign-in.
-    static func post(_ resource: String, source: String, options: JSON, done: @escaping (Result<Any?, APIError>) -> Void) {
+    /// A POST to one of the website's write endpoints — create / update / delete (saving a pin;
+    /// making, renaming or deleting a board; removing or moving a pin). Needs sign-in.
+    static func post(_ resource: String, action: String = "create", source: String = "/", options: JSON, done: @escaping (Result<Any?, APIError>) -> Void) {
         let body: JSON = ["options": options, "context": [:] as JSON]
         guard let data = try? JSONSerialization.data(withJSONObject: body), let ds = String(data: data, encoding: .utf8),
-              let u = URL(string: "https://www.pinterest.com/resource/\(resource)/create/") else { done(.failure(.bad)); return }
+              let u = URL(string: "https://www.pinterest.com/resource/\(resource)/\(action)/") else { done(.failure(.bad)); return }
         var form = URLComponents()
         form.queryItems = [URLQueryItem(name: "source_url", value: source), URLQueryItem(name: "data", value: ds)]
         let bodyData = (form.percentEncodedQuery ?? "").data(using: .utf8)
@@ -489,7 +490,7 @@ enum Pinterest {
                     r = .failure(.offline((err as NSError).code == NSURLErrorNotConnectedToInternet ? "No internet connection." : err.localizedDescription))
                 } else if code == 401 || code == 403 {
                     Account.sessionRejected()
-                    r = .failure(.offline("Your Pinterest sign-in expired. Sign in again to save."))
+                    r = .failure(.offline("Your Pinterest sign-in expired — sign in again."))
                 } else if !(200 ..< 300).contains(code) {
                     r = .failure(.http(code))
                 } else if let j = (d.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? JSON {
@@ -592,6 +593,61 @@ enum Pinterest {
             case .failure(let e): done(e.description)
             }
         }
+    }
+
+    // MARK: - editing your boards and saved pins (all need sign-in)
+    // These drive the same /resource/ write endpoints pinterest.com's own site uses — PinResource and
+    // BoardResource with a create / update / delete action. Deleting a pin is how the site "removes
+    // from board" / "unsaves": it removes your saved copy, not the original pin.
+
+    /// Shared wrapper for a write whose only outcome we need is success-or-error-text.
+    private static func write(_ resource: String, action: String, _ options: JSON, done: @escaping (String?) -> Void) {
+        post(resource, action: action, options: options) { r in
+            switch r { case .success: done(nil); case .failure(let e): done(e.description) }
+        }
+    }
+
+    /// Remove one of your saved pins — unsaves it / takes it off its board. `done(nil)` = removed.
+    static func deletePin(pinID: String, done: @escaping (String?) -> Void) {
+        guard !pinID.isEmpty else { done("Missing the pin."); return }
+        write("PinResource", action: "delete", ["id": pinID], done: done)
+    }
+
+    /// Move one of your pins to a different board. `done(nil)` = moved.
+    static func movePin(pinID: String, toBoardID boardID: String, done: @escaping (String?) -> Void) {
+        guard !pinID.isEmpty, !boardID.isEmpty else { done("Missing the pin or board."); return }
+        write("PinResource", action: "update", ["id": pinID, "board_id": boardID], done: done)
+    }
+
+    /// Make a new board. `done(nil, id)` = created (id is the new board's when Pinterest returns it).
+    static func createBoard(name: String, secret: Bool, done: @escaping (_ error: String?, _ boardID: String?) -> Void) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { done("Give the board a name.", nil); return }
+        post("BoardResource", action: "create", options: ["name": name, "description": "", "privacy": secret ? "secret" : "public"]) { r in
+            switch r {
+            case .success(let data): done(nil, (data as? JSON)?.s("id"))
+            case .failure(let e): done(e.description, nil)
+            }
+        }
+    }
+
+    /// Rename a board. Privacy is re-sent unchanged, so a rename can never flip a secret board public.
+    static func renameBoard(_ board: Board, to newName: String, done: @escaping (String?) -> Void) {
+        let newName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newName.isEmpty, !board.id.isEmpty else { done("Give the board a name."); return }
+        write("BoardResource", action: "update", ["board_id": board.id, "name": newName, "privacy": board.isSecret ? "secret" : "public"], done: done)
+    }
+
+    /// Make a board secret or public. The name is re-sent unchanged.
+    static func setBoardPrivacy(_ board: Board, secret: Bool, done: @escaping (String?) -> Void) {
+        guard !board.id.isEmpty else { done("Missing the board."); return }
+        write("BoardResource", action: "update", ["board_id": board.id, "privacy": secret ? "secret" : "public", "name": board.name], done: done)
+    }
+
+    /// Delete a board — and everything saved in it. `done(nil)` = deleted.
+    static func deleteBoard(boardID: String, done: @escaping (String?) -> Void) {
+        guard !boardID.isEmpty else { done("Missing the board."); return }
+        write("BoardResource", action: "delete", ["board_id": boardID], done: done)
     }
 }
 

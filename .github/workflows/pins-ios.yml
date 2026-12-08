@@ -20,10 +20,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Build the .ipa and a simulator app
-        run: sh pins-ios/build.sh --simulator
+      - name: Build the .ipa and a simulator app (tee everything to build.log)
+        shell: bash
+        run: |
+          set -o pipefail
+          sh pins-ios/build.sh --simulator 2>&1 | tee pins-ios/build.log
       - name: Run it on a simulated iPhone, take screenshots, measure it
-        run: sh pins-ios/screens.sh
+        shell: bash
+        run: |
+          set -o pipefail
+          sh pins-ios/screens.sh 2>&1 | tee -a pins-ios/build.log
+      - name: Publish the build log (always — so a failure is readable from the release)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view pins-ios >/dev/null 2>&1 || gh release create pins-ios --latest=false --title "yrs. pins for iPhone" --notes "yrs. pins for iPhone."
+          gh release upload pins-ios pins-ios/build.log --clobber
       - name: Keep the screenshots with the run
         if: always()
         uses: actions/upload-artifact@v4
@@ -33,10 +46,11 @@ jobs:
             pins-ios/build/yrs-pins.ipa
             pins-ios/build/*.png
             pins-ios/build/usage*.txt
-      - name: Publish to the "pins-ios" release
+            pins-ios/build.log
+      - name: Publish to the "pins-ios" release (only if the build succeeded)
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view pins-ios >/dev/null 2>&1 || gh release create pins-ios --latest=false --title "yrs. pins for iPhone" --notes "yrs. pins for iPhone."
           gh release upload pins-ios pins-ios/build/yrs-pins.ipa pins-ios/build/*.png pins-ios/build/usage.txt --clobber
           gh release edit pins-ios --notes "yrs. pins, a light Pinterest for iPhone, iOS 15 and later (iPhone 6s too). Built from ${{ github.sha }}. Install the .ipa with Sideloadly, AltStore or TrollStore."
