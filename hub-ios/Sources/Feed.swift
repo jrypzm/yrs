@@ -68,7 +68,11 @@ class Feed: UITableViewController {
         choice = s.selectedSegmentIndex
         items = []
         reload()
+        choiceChanged()
     }
+
+    /// A subclass can react when the segmented control switches (e.g. to update a nav-bar menu).
+    @objc func choiceChanged() {}
 
     @objc func reload() {
         generation += 1
@@ -76,6 +80,12 @@ class Feed: UITableViewController {
         more = false
         loading = false
         load()
+    }
+
+    /// Clear what's shown and fetch from the first page — for when a filter or sort changes.
+    func refetch() {
+        items = []
+        reload()
     }
 
     private func load() {
@@ -183,15 +193,35 @@ class Feed: UITableViewController {
     }
 }
 
+/// Two stacked labels, laid out by Auto Layout pinned to the content view, so multi-line rows size
+/// themselves correctly. (The built-in textLabel/detailTextLabel don't self-size reliably under
+/// automatic row height — long titles or details could clip or overlap.)
 final class Cell: UITableViewCell {
+    private let name = UILabel()
+    private let sub = UILabel()
+
     override init(style: CellStyle, reuseIdentifier: String?) {
-        super.init(style: .subtitle, reuseIdentifier: reuseIdentifier)
+        super.init(style: .default, reuseIdentifier: reuseIdentifier)
         backgroundColor = .black
-        textLabel?.numberOfLines = 3
-        textLabel?.font = .systemFont(ofSize: 16, weight: .medium)
-        detailTextLabel?.numberOfLines = 4
-        detailTextLabel?.font = .systemFont(ofSize: 13)
-        detailTextLabel?.textColor = Style.dim
+        name.numberOfLines = 3
+        name.font = .systemFont(ofSize: 16, weight: .medium)
+        name.textColor = .white
+        sub.numberOfLines = 4
+        sub.font = .systemFont(ofSize: 13)
+        sub.textColor = Style.dim
+
+        let stack = UIStackView(arrangedSubviews: [name, sub])
+        stack.axis = .vertical
+        stack.spacing = 3
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 11),
+            stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -11),
+        ])
+
         let bg = UIView()
         bg.backgroundColor = UIColor(white: 0.12, alpha: 1)
         selectedBackgroundView = bg
@@ -200,10 +230,11 @@ final class Cell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError() }
 
     func set(_ title: String, _ detail: String, dim: Bool, tappable: Bool) {
-        textLabel?.text = title
-        textLabel?.textColor = dim ? Style.dim : .white
-        textLabel?.font = dim ? .systemFont(ofSize: 15) : .systemFont(ofSize: 16, weight: .medium)
-        detailTextLabel?.text = detail.isEmpty ? nil : detail
+        name.text = title
+        name.textColor = dim ? Style.dim : .white
+        name.font = dim ? .systemFont(ofSize: 15) : .systemFont(ofSize: 16, weight: .medium)
+        sub.text = detail
+        sub.isHidden = detail.isEmpty
         selectionStyle = tappable ? .default : .none
         accessoryType = .none
     }

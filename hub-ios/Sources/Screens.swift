@@ -82,6 +82,18 @@ enum Make {
         return Item(title: first, detail: joined([String(sha.prefix(7)), who, ago(c.o("author").s("date"))]), open: { Screens.commit(repo, sha) })
     }
 
+    /// A commit from the commit-search list: like `commit`, but the repo comes with each result.
+    static func commitSearch(_ j: JSON) -> Item {
+        let repo = j.o("repository").s("full_name")
+        let sha = j.s("sha")
+        let c = j.o("commit")
+        let msg = c.s("message")
+        let first = msg.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? msg
+        let who = j.o("author").s("login").isEmpty ? c.o("author").s("name") : j.o("author").s("login")
+        return Item(title: first, detail: joined([repo, String(sha.prefix(7)), who, ago(c.o("author").s("date"))]),
+                    open: { repo.isEmpty ? nil : Screens.commit(repo, sha) })
+    }
+
     static func release(_ j: JSON) -> Item {
         let name = j.s("name").isEmpty ? j.s("tag_name") : j.s("name")
         var bits = [j.s("tag_name"), ago(j.s("published_at"))]
@@ -242,8 +254,6 @@ final class ReleaseVC: Feed {
         guard let u = URL(string: a.s("browser_download_url")) else { return }
         let name = a.s("name").isEmpty ? (u.lastPathComponent.isEmpty ? "download" : u.lastPathComponent) : a.s("name")
         let progress = UIAlertController(title: "Downloading", message: name + "\n0%", preferredStyle: .alert)
-        progress.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(progress, animated: true)
         let task = URLSession.shared.downloadTask(with: u) { [weak self] tmp, resp, err in
             DispatchQueue.main.async {
                 self?.observation = nil
@@ -264,6 +274,8 @@ final class ReleaseVC: Feed {
                 }
             }
         }
+        progress.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in task.cancel() })
+        present(progress, animated: true)
         observation = task.progress.observe(\.fractionCompleted) { p, _ in
             DispatchQueue.main.async { progress.message = name + "\n\(Int(p.fractionCompleted * 100))%" }
         }
@@ -279,50 +291,62 @@ final class ReleaseVC: Feed {
 
 // MARK: - home
 
-/// The whole app opens here: a search field in the middle, nothing else. Type and go.
-final class SearchHomeVC: UIViewController, UISearchBarDelegate {
-    private let name = UILabel()
-    private let hint = UILabel()
+/// The app opens here: a search field, then quick access to your favorites, your recent searches, the
+/// repos and people you've opened, and the repos you're watching. Empty on first run — just search.
+final class SearchHomeVC: UIViewController, UISearchBarDelegate, UITableViewDataSource, UITableViewDelegate {
     private let bar = UISearchBar()
-    private let watching = UIButton(type: .system)
+    private let table = UITableView(frame: .zero, style: .plain)
+    private let hero = UIView()
+
+    private struct Row { let title: String; let detail: String; let open: () -> UIViewController?; let remove: (() -> Void)? }
+    private struct Group { let title: String; let rows: [Row]; let clear: (() -> Void)? }
+    private var groups: [Group] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
         navigationItem.backButtonDisplayMode = .minimal
-        name.text = "hub"
-        name.font = .systemFont(ofSize: 46, weight: .bold)
-        name.textColor = .white
-        name.textAlignment = .center
-        hint.text = "Search GitHub — a repo, a topic, or a user"
-        hint.font = .systemFont(ofSize: 15)
-        hint.textColor = Style.dim
-        hint.textAlignment = .center
-        hint.numberOfLines = 0
-        bar.placeholder = "Search repositories"
+
+        bar.placeholder = "Search GitHub — repos, users, issues, commits"
         bar.searchBarStyle = .minimal
         bar.barStyle = .black
         bar.autocapitalizationType = .none
         bar.autocorrectionType = .no
         bar.returnKeyType = .search
         bar.delegate = self
-        watching.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
-        watching.setTitleColor(Style.link, for: .normal)
-        watching.addTarget(self, action: #selector(openWatching), for: .touchUpInside)
-        watching.isHidden = true
-        [name, hint, bar, watching].forEach { view.addSubview($0) }
-        let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
-        tap.cancelsTouchesInView = false   // so the Watching button still receives its taps
-        view.addGestureRecognizer(tap)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+
+        table.backgroundColor = .black
+        table.separatorColor = UIColor(white: 0.17, alpha: 1)
+        table.indicatorStyle = .white
+        table.rowHeight = UITableView.automaticDimension
+        table.estimatedRowHeight = 56
+        table.dataSource = self
+        table.delegate = self
+        table.register(Cell.self, forCellReuseIdentifier: "c")
+        table.tableFooterView = UIView()
+        table.keyboardDismissMode = .onDrag
+        table.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(bar)
+        view.addSubview(table)
+        let g = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: g.topAnchor, constant: 6),
+            bar.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 8),
+            bar.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -8),
+            table.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 4),
+            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        buildHero()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
-        let n = Watchlist.repos.count
-        watching.setTitle(n > 0 ? "★  Watching (\(n))" : nil, for: .normal)
-        watching.isHidden = n == 0
-        view.setNeedsLayout()
+        rebuild()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -330,18 +354,73 @@ final class SearchHomeVC: UIViewController, UISearchBarDelegate {
         navigationController?.setNavigationBarHidden(false, animated: animated)
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        let w = view.bounds.width, mid = view.bounds.height * 0.3
-        name.frame = CGRect(x: 0, y: mid, width: w, height: 54)
-        hint.frame = CGRect(x: 24, y: mid + 62, width: w - 48, height: 40)
-        bar.frame = CGRect(x: 18, y: mid + 112, width: w - 36, height: 56)
-        watching.frame = CGRect(x: 0, y: mid + 182, width: w, height: 30)
+    /// The centred wordmark shown as the table's background when there's nothing yet to list.
+    private func buildHero() {
+        let title = UILabel()
+        title.text = "hub"
+        title.font = .systemFont(ofSize: 46, weight: .bold)
+        title.textColor = .white
+        title.textAlignment = .center
+        let hint = UILabel()
+        hint.text = "Search GitHub — repos, users, issues, commits"
+        hint.font = .systemFont(ofSize: 15)
+        hint.textColor = Style.dim
+        hint.textAlignment = .center
+        hint.numberOfLines = 0
+        let s = UIStackView(arrangedSubviews: [title, hint])
+        s.axis = .vertical
+        s.spacing = 10
+        s.alignment = .center
+        s.translatesAutoresizingMaskIntoConstraints = false
+        hero.addSubview(s)
+        NSLayoutConstraint.activate([
+            s.centerXAnchor.constraint(equalTo: hero.centerXAnchor),
+            s.centerYAnchor.constraint(equalTo: hero.centerYAnchor, constant: -30),
+            s.leadingAnchor.constraint(greaterThanOrEqualTo: hero.leadingAnchor, constant: 24),
+            s.trailingAnchor.constraint(lessThanOrEqualTo: hero.trailingAnchor, constant: -24),
+        ])
     }
 
-    @objc private func dismissKeyboard() { bar.resignFirstResponder() }
+    // MARK: content
 
-    @objc private func openWatching() { navigationController?.pushViewController(WatchingVC(), animated: true) }
+    private func rebuild() {
+        var out: [Group] = []
+
+        let favs = Favorites.all
+        if !favs.isEmpty {
+            out.append(Group(title: "Favorites", rows: favs.map { f in
+                Row(title: f.id, detail: f.note, open: { f.open() }, remove: { Favorites.remove(f) })
+            }, clear: nil))
+        }
+
+        let searches = History.searches
+        if !searches.isEmpty {
+            out.append(Group(title: "Recent searches", rows: searches.map { q in
+                Row(title: q, detail: "", open: { searchResults(q) }, remove: { History.removeSearch(q) })
+            }, clear: { History.clearSearches() }))
+        }
+
+        let viewed = History.viewed
+        if !viewed.isEmpty {
+            out.append(Group(title: "Recently viewed", rows: viewed.map { v in
+                Row(title: v.id, detail: v.note, open: { v.open() }, remove: { History.removeViewed(v) })
+            }, clear: { History.clearViewed() }))
+        }
+
+        let n = Watchlist.repos.count
+        if n > 0 {
+            out.append(Group(title: "Watching", rows: [
+                Row(title: "★  Watching (\(n))", detail: "repositories you follow for new releases",
+                    open: { WatchingVC() }, remove: nil),
+            ], clear: nil))
+        }
+
+        groups = out
+        table.backgroundView = out.isEmpty ? hero : nil
+        table.reloadData()
+    }
+
+    // MARK: search
 
     func searchBarSearchButtonClicked(_ b: UISearchBar) {
         let q = (b.text ?? "").trimmingCharacters(in: .whitespaces)
@@ -350,20 +429,131 @@ final class SearchHomeVC: UIViewController, UISearchBarDelegate {
         if let u = Router.github(q) { Router.open(u, from: self, pasted: true); return }   // a pasted github.com link
         navigationController?.pushViewController(searchResults(q), animated: true)
     }
+
+    // MARK: table
+
+    func numberOfSections(in tableView: UITableView) -> Int { groups.count }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { groups[section].rows.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: ip) as! Cell
+        let row = groups[ip.section].rows[ip.row]
+        c.set(row.title, row.detail, dim: false, tappable: true)
+        return c
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt ip: IndexPath) {
+        tableView.deselectRow(at: ip, animated: true)
+        if let vc = groups[ip.section].rows[ip.row].open() { navigationController?.pushViewController(vc, animated: true) }
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt ip: IndexPath) -> UISwipeActionsConfiguration? {
+        guard let remove = groups[ip.section].rows[ip.row].remove else { return nil }
+        let a = UIContextualAction(style: .destructive, title: "Remove") { [weak self] _, _, done in
+            remove(); self?.rebuild(); done(true)
+        }
+        return UISwipeActionsConfiguration(actions: [a])
+    }
+
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        let group = groups[section]
+        let h = UIView()
+        h.backgroundColor = .black
+        let l = UILabel()
+        l.text = group.title.uppercased()
+        l.font = .systemFont(ofSize: 12, weight: .semibold)
+        l.textColor = Style.dim
+        l.translatesAutoresizingMaskIntoConstraints = false
+        h.addSubview(l)
+        NSLayoutConstraint.activate([
+            l.leadingAnchor.constraint(equalTo: h.leadingAnchor, constant: 16),
+            l.bottomAnchor.constraint(equalTo: h.bottomAnchor, constant: -6),
+        ])
+        if let clear = group.clear {
+            let b = UIButton(type: .system)
+            b.setTitle("Clear", for: .normal)
+            b.setTitleColor(Style.link, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.addAction(UIAction { [weak self] _ in clear(); self?.rebuild() }, for: .touchUpInside)
+            h.addSubview(b)
+            NSLayoutConstraint.activate([
+                b.trailingAnchor.constraint(equalTo: h.trailingAnchor, constant: -16),
+                b.centerYAnchor.constraint(equalTo: l.centerYAnchor),
+            ])
+        }
+        return h
+    }
+
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat { 36 }
 }
 
-/// Where a search goes: `owner/repo` opens that repo; otherwise a sortable repo search. Type a word for
-/// many related repos, or `user:name` for someone's repos (both ride the generous search budget).
+/// Where a search goes: a pasted github.com link opens as a screen; `owner/repo` opens that repo
+/// directly; anything else is a four-scope search — repositories, people, issues/PRs and commits.
 func searchResults(_ q: String) -> UIViewController {
     let trimmed = q.trimmingCharacters(in: .whitespaces)
+    History.addSearch(trimmed)
     let parts = trimmed.split(separator: "/")
     if parts.count == 2, !trimmed.contains(" "), !trimmed.contains(":") { return RepoVC("\(parts[0])/\(parts[1])") }
-    let sorts = ["Best match", "Stars", "Forks", "Updated"]
-    let keys = ["", "stars", "forks", "updated"]
-    return Feed(trimmed, choices: sorts) { choice, page, done in
-        var query = ["q": trimmed]
-        if choice > 0 { query["sort"] = keys[choice]; query["order"] = "desc" }
-        API.shared.list("search/repositories", query, page: page, key: "items", cache: 120, parse: Make.repo, done: done)
+    return UnifiedSearchVC(trimmed)
+}
+
+/// One query, four ways: switch between repositories, people, issues/PRs and commits with the control at
+/// the top. Repositories also sort from the ••• menu. Signed-out, GitHub serves all four of these.
+final class UnifiedSearchVC: Feed {
+    private let q: String
+    private var sort = 0
+    private let sortKeys = ["", "stars", "forks", "updated"]
+    private let sortNames = ["Best match", "Most stars", "Most forks", "Recently updated"]
+
+    init(_ q: String) {
+        self.q = q
+        super.init(q, choices: SearchScope.titles)
+        fetch = { [weak self] choice, page, done in self?.run(choice, page, done) }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        installSortMenu()
+    }
+
+    override func choiceChanged() {
+        sort = 0           // a fresh scope starts at best-match / newest
+        installSortMenu()
+    }
+
+    /// A ••• sort menu, shown only for the Repositories scope (people/issues/commits come back ranked).
+    private func installSortMenu() {
+        guard (SearchScope(rawValue: choice) ?? .repos) == .repos else { navigationItem.rightBarButtonItem = nil; return }
+        let actions = sortNames.enumerated().map { i, n in
+            UIAction(title: n, state: i == sort ? .on : .off) { [weak self] _ in
+                guard let self = self else { return }
+                self.sort = i
+                self.refetch()
+                self.installSortMenu()
+            }
+        }
+        let b = UIBarButtonItem(image: UIImage(systemName: "arrow.up.arrow.down"), style: .plain, target: nil, action: nil)
+        b.menu = UIMenu(title: "Sort repositories", children: actions)
+        navigationItem.rightBarButtonItem = b
+    }
+
+    private func run(_ choice: Int, _ page: Int, _ done: @escaping Feed.Done) {
+        switch SearchScope(rawValue: choice) ?? .repos {
+        case .repos:
+            var query = ["q": q]
+            if sort > 0 { query["sort"] = sortKeys[sort]; query["order"] = "desc" }
+            API.shared.list("search/repositories", query, page: page, key: "items", cache: 120, parse: Make.repo, done: done)
+        case .users:
+            API.shared.list("search/users", ["q": q], page: page, key: "items", cache: 120, parse: Make.user, done: done)
+        case .issues:
+            API.shared.list("search/issues", ["q": q], page: page, key: "items", cache: 120, parse: { Make.issue($0) }, done: done)
+        case .commits:
+            API.shared.list("search/commits", ["q": q], page: page, key: "items", cache: 120, parse: Make.commitSearch, done: done)
+        }
     }
 }
 
@@ -393,22 +583,42 @@ final class RepoVC: Feed {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        refreshWatchButton()
+        History.addRepo(full)
+        installMenu()
     }
 
-    /// The ☆/★ in the top corner: tap to follow this repo for new releases (they show on the Watching screen).
-    private func refreshWatchButton() {
-        let on = Watchlist.isWatching(full)
-        let b = UIBarButtonItem(title: on ? "★" : "☆", style: .plain, target: self, action: #selector(toggleWatch))
-        let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 20)]
-        b.setTitleTextAttributes(attrs, for: .normal)
-        b.setTitleTextAttributes(attrs, for: .highlighted)
+    /// The ••• menu in the top corner: favorite this repo, watch it for new releases, or share, copy or
+    /// open its link. (Watched repos show on the Watching screen; favorites on the home screen.)
+    private func installMenu() {
+        let full = self.full
+        let faved = Favorites.contains(.repo, full)
+        let watching = Watchlist.isWatching(full)
+        let favorite = UIAction(title: faved ? "Remove from Favorites" : "Add to Favorites",
+                                image: UIImage(systemName: faved ? "star.fill" : "star")) { [weak self] _ in
+            Favorites.toggle(.repo, full); self?.installMenu()
+        }
+        let watch = UIAction(title: watching ? "Stop Watching Releases" : "Watch for Releases",
+                             image: UIImage(systemName: watching ? "bell.fill" : "bell")) { [weak self] _ in
+            if Watchlist.isWatching(full) { Watchlist.unwatch(full) } else { Watchlist.watch(full) }
+            self?.installMenu()
+        }
+        let share = UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.shareLink() }
+        let copy = UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIPasteboard.general.string = "https://github.com/\(full)"
+        }
+        let safari = UIAction(title: "Open in Safari", image: UIImage(systemName: "safari")) { _ in
+            if let u = URL(string: "https://github.com/\(full)") { UIApplication.shared.open(u) }
+        }
+        let b = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), style: .plain, target: nil, action: nil)
+        b.menu = UIMenu(children: [favorite, watch, UIMenu(title: "", options: .displayInline, children: [share, copy, safari])])
         navigationItem.rightBarButtonItem = b
     }
 
-    @objc private func toggleWatch() {
-        if Watchlist.isWatching(full) { Watchlist.unwatch(full) } else { Watchlist.watch(full) }
-        refreshWatchButton()
+    private func shareLink() {
+        guard let u = URL(string: "https://github.com/\(full)") else { return }
+        let sheet = UIActivityViewController(activityItems: [u], applicationActivities: nil)
+        sheet.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+        present(sheet, animated: true)
     }
 
     private func load(_ done: @escaping Feed.Done) {
@@ -457,9 +667,6 @@ final class RepoVC: Feed {
         ]
         let parent = j.o("parent").s("full_name")
         if !parent.isEmpty { rows.append(Item(title: "Forked from", detail: parent, open: { RepoVC(parent) })) }
-        rows.append(Item(title: "Open in Safari", detail: "github.com/\(full)", action: {
-            if let u = URL(string: "https://github.com/\(full)") { UIApplication.shared.open(u) }
-        }))
         return rows
     }
 }
@@ -476,6 +683,39 @@ final class UserVC: Feed {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        History.addUser(login)
+        installMenu()
+    }
+
+    /// The ••• menu: favorite this person/organization, or share, copy or open their link.
+    private func installMenu() {
+        let login = self.login
+        let faved = Favorites.contains(.user, login)
+        let favorite = UIAction(title: faved ? "Remove from Favorites" : "Add to Favorites",
+                                image: UIImage(systemName: faved ? "star.fill" : "star")) { [weak self] _ in
+            Favorites.toggle(.user, login); self?.installMenu()
+        }
+        let share = UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.shareLink() }
+        let copy = UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIPasteboard.general.string = "https://github.com/\(login)"
+        }
+        let safari = UIAction(title: "Open in Safari", image: UIImage(systemName: "safari")) { _ in
+            if let u = URL(string: "https://github.com/\(login)") { UIApplication.shared.open(u) }
+        }
+        let b = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), style: .plain, target: nil, action: nil)
+        b.menu = UIMenu(children: [favorite, UIMenu(title: "", options: .displayInline, children: [share, copy, safari])])
+        navigationItem.rightBarButtonItem = b
+    }
+
+    private func shareLink() {
+        guard let u = URL(string: "https://github.com/\(login)") else { return }
+        let sheet = UIActivityViewController(activityItems: [u], applicationActivities: nil)
+        sheet.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+        present(sheet, animated: true)
+    }
 
     private func load(_ done: @escaping Feed.Done) {
         let login = self.login
@@ -509,9 +749,6 @@ final class UserVC: Feed {
                 } else {
                     rows.append(Item(title: "People", open: { listVC("People", "orgs/\(login)/members", parse: Make.user) }))
                 }
-                rows.append(Item(title: "Open in Safari", detail: "github.com/\(login)", action: {
-                    if let u = URL(string: "https://github.com/\(login)") { UIApplication.shared.open(u) }
-                }))
                 done(.success((rows, false)))
             }
         }
