@@ -242,7 +242,11 @@ struct Board {
 enum Account {
     static let changed = Notification.Name("yrs.pins.account")
     private static let store = WKWebsiteDataStore.default()
-    private static var appVersion: String?
+    // Pinterest does NOT validate X-APP-VERSION (a value over a year old still works, and omitting it
+    // works too), so we ship a known-good default and never make a request wait on reading a fresh one.
+    // A one-time background refresh keeps it current as cheap camouflage.
+    private static var appVersion = "a89153f"
+    private static var versionRefreshed = false
     private static var cachedUsername: String?
 
     static var isSignedIn: Bool { UserDefaults.standard.bool(forKey: "signedIn") }
@@ -271,30 +275,54 @@ enum Account {
         }
     }
 
-    /// Cookie header, the CSRF token, and the site version, gathered for a signed-in request.
+    /// Cookie header, the CSRF token, and the site version, gathered for a signed-in request. Never
+    /// blocks on the network: the app version is a cached default (refreshed in the background).
     static func auth(_ done: @escaping (_ cookie: String, _ csrf: String, _ version: String?) -> Void) {
+        refreshVersionIfNeeded()
         store.httpCookieStore.getAllCookies { cookies in
             let mine = cookies.filter { $0.domain.contains("pinterest") }
             let header = mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
             let csrf = mine.first { $0.name == "csrftoken" }?.value ?? ""
-            if let v = appVersion { done(header, csrf, v); return }
-            version { done(header, csrf, $0) }
+            done(header, csrf, appVersion)
         }
     }
 
-    /// The site's current build id, read once from the home page (a header Pinterest expects).
-    private static func version(_ done: @escaping (String?) -> Void) {
+    /// Reads the site's current build id once, in the background, to keep X-APP-VERSION fresh. Best
+    /// effort: on any failure the known-good default stands, since Pinterest doesn't require this header.
+    private static func refreshVersionIfNeeded() {
+        if versionRefreshed { return }
+        versionRefreshed = true
         var req = URLRequest(url: URL(string: "https://www.pinterest.com/")!)
         req.setValue(safariUA, forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { d, _, _ in
             let html = d.flatMap { String(data: $0, encoding: .utf8) } ?? ""
             if let r = html.range(of: "\"app_version\":\"") {
-                let rest = html[r.upperBound...]
-                let v = String(rest.prefix { $0.isHexDigit })
+                let v = String(html[r.upperBound...].prefix { $0.isHexDigit })
                 if v.count >= 5 { appVersion = v }
             }
-            DispatchQueue.main.async { done(appVersion) }
         }.resume()
+    }
+
+    /// Save any cookies Pinterest rotates back on a signed-in reply (it refreshes the session and the
+    /// CSRF token over time). Writing them into our cookie jar keeps a signed-in session alive with
+    /// use, instead of the saved one going stale after a week. Guest replies are ignored, so a
+    /// logged-out request can never clobber a real sign-in.
+    static func absorb(_ resp: URLResponse?) {
+        guard let http = resp as? HTTPURLResponse, let url = http.url,
+              let fields = http.allHeaderFields as? [String: String] else { return }
+        let fresh = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
+            .filter { $0.domain.contains("pinterest") && !$0.value.isEmpty }
+        guard !fresh.isEmpty else { return }
+        DispatchQueue.main.async { for c in fresh { store.httpCookieStore.setCookie(c) } }
+    }
+
+    /// Pinterest rejected a signed-in request (a 403): the saved session has gone stale. Step down to
+    /// signed-out so the app stops sending dead credentials and offers a fresh sign-in. The cookies are
+    /// left in place, so if the session is in fact fine, signing in again is a single tap.
+    static func sessionRejected() {
+        guard UserDefaults.standard.bool(forKey: "signedIn") else { return }
+        UserDefaults.standard.set(false, forKey: "signedIn")
+        DispatchQueue.main.async { NotificationCenter.default.post(name: Account.changed, object: nil) }
     }
 
     /// Your username, needed for your boards and profile. Pinterest has no "who am I" endpoint, so we
@@ -353,7 +381,7 @@ enum Pinterest {
     /// One of the website's own requests. When signed in, your login cookies are attached so
     /// Pinterest answers as it does in your browser. Replies on the main queue with the data and
     /// the bookmark for the next page (nil at the end).
-    static func get(_ resource: String, source: String, handler: String, options: JSON, auth: Bool = false, done: @escaping (Result<(Any?, String?), APIError>) -> Void) {
+    static func get(_ resource: String, source: String, handler: String, options: JSON, auth: Bool = false, canGuest: Bool = false, done: @escaping (Result<(Any?, String?), APIError>) -> Void) {
         let body: JSON = ["options": options, "context": [:] as JSON]
         guard let data = try? JSONSerialization.data(withJSONObject: body), let ds = String(data: data, encoding: .utf8) else { done(.failure(.bad)); return }
         var c = URLComponents(string: "https://www.pinterest.com/resource/\(resource)/get/")!
@@ -365,16 +393,29 @@ enum Pinterest {
         req.setValue("www/\(handler).js", forHTTPHeaderField: "X-Pinterest-PWS-Handler")
         req.setValue(source, forHTTPHeaderField: "X-Pinterest-Source-Url")
 
-        let fire = { (self.session).dataTask(with: req) { d, resp, err in
-            let r: Result<(Any?, String?), APIError>
+        let fire = { session.dataTask(with: req) { d, resp, err in
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if auth { Account.absorb(resp) }   // keep the session + CSRF fresh from any rotated cookies
             if let err = err {
-                r = .failure(.offline((err as NSError).code == NSURLErrorNotConnectedToInternet ? "No internet connection." : err.localizedDescription))
-            } else if code == 403, auth {
-                r = .failure(.offline("Pinterest didn't accept the sign-in. Try signing in again."))
-            } else if !(200 ..< 300).contains(code) {
-                r = .failure(.http(code))
-            } else if let j = d.flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? JSON {
+                let msg = (err as NSError).code == NSURLErrorNotConnectedToInternet ? "No internet connection." : err.localizedDescription
+                DispatchQueue.main.async { done(.failure(.offline(msg))) }
+                return
+            }
+            if code == 403, auth {
+                // the saved sign-in went stale. Step down to signed-out (so the app stops sending dead
+                // credentials and offers a fresh sign-in), and — for a view that reads fine logged-out —
+                // fetch it logged-out right now so it isn't left broken.
+                Account.sessionRejected()
+                if canGuest {
+                    Pinterest.get(resource, source: source, handler: handler, options: options, auth: false, canGuest: false, done: done)
+                } else {
+                    DispatchQueue.main.async { done(.failure(.offline("Your Pinterest sign-in expired. Sign in again to see this."))) }
+                }
+                return
+            }
+            let r: Result<(Any?, String?), APIError>
+            if !(200 ..< 300).contains(code) { r = .failure(.http(code)) }
+            else if let j = d.flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? JSON {
                 let rr = j.o("resource_response")
                 // the next-page bookmark sits on resource_response, or on resource.options.bookmarks
                 var bm = rr.s("bookmark")
@@ -442,11 +483,13 @@ enum Pinterest {
             if let v = version { req.setValue(v, forHTTPHeaderField: "X-APP-VERSION") }
             session.dataTask(with: req) { d, resp, err in
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                Account.absorb(resp)   // keep the session + CSRF fresh from any rotated cookies
                 let r: Result<Any?, APIError>
                 if let err = err {
                     r = .failure(.offline((err as NSError).code == NSURLErrorNotConnectedToInternet ? "No internet connection." : err.localizedDescription))
                 } else if code == 401 || code == 403 {
-                    r = .failure(.offline("Pinterest didn't accept it — try signing in again."))
+                    Account.sessionRejected()
+                    r = .failure(.offline("Your Pinterest sign-in expired. Sign in again to save."))
                 } else if !(200 ..< 300).contains(code) {
                     r = .failure(.http(code))
                 } else if let j = (d.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? JSON {
@@ -478,7 +521,7 @@ enum Pinterest {
     static func search(_ q: String, bookmark: String?, done: @escaping (Result<([Pin], String?), APIError>) -> Void) {
         var o: JSON = ["query": q, "scope": "pins", "page_size": 25]
         if let b = bookmark { o["bookmarks"] = [b] }
-        get("BaseSearchResource", source: "/search/pins/?q=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q), handler: "search/[scope]", options: o, auth: Account.isSignedIn) { r in
+        get("BaseSearchResource", source: "/search/pins/?q=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q), handler: "search/[scope]", options: o, auth: Account.isSignedIn, canGuest: true) { r in
             done(r.map { (pins($0.0), $0.1) })
         }
     }
@@ -486,7 +529,7 @@ enum Pinterest {
     static func user(_ name: String, bookmark: String?, done: @escaping (Result<([Pin], String?), APIError>) -> Void) {
         var o: JSON = ["username": name, "field_set_key": "grid_item"]
         if let b = bookmark { o["bookmarks"] = [b] }
-        get("UserActivityPinsResource", source: "/\(name)/_created/", handler: "[username]/_created", options: o, auth: Account.isSignedIn) { r in
+        get("UserActivityPinsResource", source: "/\(name)/_created/", handler: "[username]/_created", options: o, auth: Account.isSignedIn, canGuest: true) { r in
             done(r.map { (pins($0.0), $0.1) })
         }
     }
@@ -497,7 +540,7 @@ enum Pinterest {
         guard !pinID.isEmpty else { done(.success(([], nil))); return }
         var o: JSON = ["pin_id": pinID, "page_size": 25, "add_vase": true, "pins_only": false]
         if let b = bookmark { o["bookmarks"] = [b] }
-        get("RelatedModulesResource", source: "/pin/\(pinID)/", handler: "PinCloseup", options: o, auth: Account.isSignedIn) { r in
+        get("RelatedModulesResource", source: "/pin/\(pinID)/", handler: "PinCloseup", options: o, auth: Account.isSignedIn, canGuest: true) { r in
             done(r.map { (pins($0.0), $0.1) })
         }
     }
