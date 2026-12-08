@@ -277,7 +277,7 @@ final class Reddit {
         }
         // signed in: use your account token (Reddit serves content to it); else a logged-out guest token
         if isSignedIn {
-            userToken { t in
+            userToken(fresh: refresh) { t in
                 if let t = t { Reddit.tokenKind = "account"; finish(t, 3600) }
                 else { Reddit.tokenKind = "guest(mint-failed)"; self.mintGuest(finish) }
             }
@@ -287,12 +287,20 @@ final class Reddit {
         }
     }
 
-    /// Your account's bearer token from the sign-in: the `token_v2` cookie if present, otherwise
-    /// minted from your login cookies (the way Reddit's own site turns a session into a token).
-    private func userToken(_ done: @escaping (String?) -> Void) {
+    /// Your account's bearer token from the sign-in. On the first try that's the `token_v2` cookie if
+    /// present; otherwise — and always on a refresh, which only happens because the last token was
+    /// rejected — it's minted fresh from your login cookies, the way Reddit's own site turns a
+    /// session into a token.
+    private func userToken(fresh: Bool, _ done: @escaping (String?) -> Void) {
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
             let mine = cookies.filter { $0.domain.hasSuffix("reddit.com") }
-            if let t = mine.first(where: { $0.name == "token_v2" })?.value, !t.isEmpty {
+            // The quick path — but skip it on a refresh. The token_v2 cookie can sit in the jar for
+            // weeks after the token inside it has died server-side (exactly what broke reads once the
+            // app had gone unused for a while): reading it again would just hand Reddit the same dead
+            // token. So on a refresh, mint a brand-new one from the session below instead — and if that
+            // can't be done (the login itself has lapsed), we return nil and the caller falls back to a
+            // logged-out guest token, so public feeds keep loading rather than erroring out.
+            if !fresh, let t = mine.first(where: { $0.name == "token_v2" })?.value, !t.isEmpty {
                 Reddit.mintInfo = "mint=cookie"
                 DispatchQueue.main.async { done(t) }
                 return
