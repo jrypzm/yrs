@@ -799,7 +799,7 @@ enum HLSVideo {
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.urlCache = nil
-        c.httpMaximumConnectionsPerHost = 6     // fetch segments in parallel for speed
+        c.httpMaximumConnectionsPerHost = 8     // fetch segments in parallel for speed (HTTP/2 multiplexes)
         c.timeoutIntervalForRequest = 30
         c.httpAdditionalHeaders = ["User-Agent": safariUA]
         return URLSession(configuration: c)
