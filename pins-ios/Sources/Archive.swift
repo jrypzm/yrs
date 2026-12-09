@@ -13,6 +13,7 @@ final class BoardArchive {
     private let done: (String) -> Void
 
     private var pins: [Pin] = []
+    private var presetPins: [Pin]?          // set by init(pins:) — save these directly, skip board paging
     private var saved = 0, failed = 0, skipped = 0
     private var total = 0
     private var cancelled = false
@@ -42,6 +43,13 @@ final class BoardArchive {
         session = URLSession(configuration: c)
     }
 
+    /// Save an explicit set of pins (e.g. a multi-selection) with the same fast batched engine, skipping
+    /// the board-paging step. `progress` and `done` are called on the main queue.
+    convenience init(pins: [Pin], progress: @escaping (String) -> Void, done: @escaping (String) -> Void) {
+        self.init(boardID: "", progress: progress, done: done)
+        self.presetPins = pins
+    }
+
     func cancel() { cancelled = true }     // set and read only on the main queue
 
     func start() {
@@ -52,7 +60,10 @@ final class BoardArchive {
                 self.finishNow("Allow yrs. pins to add to Photos in Settings › Privacy › Photos.")
                 return
             }
-            DispatchQueue.main.async { self.gather(bookmark: nil) }
+            DispatchQueue.main.async {
+                if let preset = self.presetPins { self.pins = preset; self.saveAll() }
+                else { self.gather(bookmark: nil) }
+            }
         }
     }
 

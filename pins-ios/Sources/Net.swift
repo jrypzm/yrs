@@ -968,7 +968,12 @@ enum HLSVideo {
 enum Images {
     private static let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.totalCostLimit = 16_000_000   // a few screens' worth of thumbnails, then the oldest go
+        // Keep what you've already scrolled past decoded in memory, so scrolling back is instant with no
+        // reload. The old 16 MB was far too small — it kept dumping thumbnails you'd just seen and
+        // re-decoding them (the main reason loading felt slow). Size it to the phone: a 2 GB 6s stays
+        // modest, a modern phone holds hundreds of tiles hot.
+        let gb = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
+        c.totalCostLimit = gb <= 2.5 ? 48_000_000 : (gb <= 4.5 ? 160_000_000 : 320_000_000)
         return c
     }()
 
@@ -976,7 +981,7 @@ enum Images {
         let c = URLSessionConfiguration.ephemeral
         c.urlCache = nil
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
-        c.httpMaximumConnectionsPerHost = 6
+        c.httpMaximumConnectionsPerHost = (Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824) <= 2.5 ? 6 : 8
         c.httpAdditionalHeaders = ["User-Agent": safariUA, "Accept": "image/jpeg,image/png,image/*;q=0.8"]
         return URLSession(configuration: c)
     }()
@@ -985,7 +990,10 @@ enum Images {
     /// heavy part), instead of letting every visible cell decode at once — the jank Opaline hit on an iPad mini 2.
     private static let work: OperationQueue = {
         let q = OperationQueue()
-        q.maxConcurrentOperationCount = 2
+        // Decoding is the heavy part. A 2 GB phone stays at 2 so a fast flick never janks; newer phones
+        // decode 4 at once, so prefetched tiles finish sooner and arriving at them feels instant.
+        let gb = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
+        q.maxConcurrentOperationCount = gb <= 2.5 ? 2 : 4
         q.qualityOfService = .userInitiated
         return q
     }()
@@ -1080,7 +1088,7 @@ enum Images {
                 return (url, v?.contentModificationDate ?? .distantPast, v?.totalFileAllocatedSize ?? 0)
             }
             var total = items.reduce(0) { $0 + $1.2 }
-            let cap = 80_000_000
+            let cap = 250_000_000
             guard total > cap else { return }
             items.sort { $0.1 < $1.1 }   // oldest first
             for (url, _, size) in items where total > cap {

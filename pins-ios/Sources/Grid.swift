@@ -189,6 +189,8 @@ class GridVC: UICollectionViewController {
     private var savedTitle: String?
     private var bulkMoveItem: UIBarButtonItem?
     private var bulkRemoveItem: UIBarButtonItem?
+    private var bulkSaveItem: UIBarButtonItem?
+    private var bulkSaver: BoardArchive?
 
     init(_ title: String, fetch: @escaping Fetch) {
         self.fetch = fetch
@@ -315,16 +317,27 @@ class GridVC: UICollectionViewController {
     // MARK: editing your own pins — only when pinEditLabel is set (a board feed, or your saved pins)
 
     override func collectionView(_ cv: UICollectionView, contextMenuConfigurationForItemAt ip: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
-        guard let removeLabel = pinEditLabel, pins.indices.contains(ip.item) else { return nil }
+        guard pins.indices.contains(ip.item) else { return nil }
         let pin = pins[ip.item]
+        let removeLabel = pinEditLabel
         let allowsMove = pinEditAllowsMove
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             var items: [UIAction] = []
+            // Quick save straight from the grid — no need to open the pin first. Works on every grid.
+            items.append(UIAction(title: pin.isVideo ? "Save video to Photos" : "Save to Photos", image: UIImage(systemName: "square.and.arrow.down")) { _ in
+                guard let self = self else { return }
+                PhotoSaver.save(pin, from: self)
+            })
+            if Account.isSignedIn {
+                items.append(UIAction(title: "Save to board…", image: UIImage(systemName: "rectangle.stack.badge.plus")) { _ in self?.saveToBoard(pin) })
+            }
+            items.append(UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { _ in self?.beginSelecting(with: pin) })
             if allowsMove {
                 items.append(UIAction(title: "Move to another board…", image: UIImage(systemName: "folder")) { _ in self?.movePin(pin) })
             }
-            items.append(UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { _ in self?.beginSelecting(with: pin) })
-            items.append(UIAction(title: removeLabel, image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.removePin(pin, label: removeLabel) })
+            if let removeLabel = removeLabel {
+                items.append(UIAction(title: removeLabel, image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.removePin(pin, label: removeLabel) })
+            }
             return UIMenu(title: "", children: items)
         }
     }
@@ -352,6 +365,17 @@ class GridVC: UICollectionViewController {
         present(UINavigationController(rootViewController: picker), animated: true)
     }
 
+    /// Repin onto a board you pick — a quick "Save to board" straight from the grid.
+    private func saveToBoard(_ pin: Pin) {
+        let picker = BoardPickerVC(title: "Save to a board") { [weak self] board in
+            guard let self = self, let board = board else { return }
+            Pinterest.save(pinID: pin.id, boardID: board.id) { err in
+                self.toast(err == nil ? "Saved to \(board.name)." : "Couldn't save — \(err!)")
+            }
+        }
+        present(UINavigationController(rootViewController: picker), animated: true)
+    }
+
     /// Drop a pin from the grid after it's unsaved or moved away, and update the empty note.
     private func drop(_ pin: Pin) {
         guard let idx = pins.firstIndex(where: { $0.id == pin.id }) else { return }
@@ -369,20 +393,29 @@ class GridVC: UICollectionViewController {
     // MARK: bulk select — enter from a pin's long-press "Select", then act on many at once
 
     private func beginSelecting(with pin: Pin) {
-        guard pinEditLabel != nil, !selecting else { return }
+        guard !selecting else { return }
         selecting = true
         savedRight = navigationItem.rightBarButtonItem
         savedTitle = title
         collectionView.allowsMultipleSelection = true
         let done = UIBarButtonItem(title: "Done", style: .done, target: self, action: #selector(endSelecting))
-        let remove = UIBarButtonItem(image: UIImage(systemName: "trash"), style: .plain, target: self, action: #selector(bulkUnsave))
-        remove.tintColor = Style.accent
-        bulkRemoveItem = remove
-        var items = [done, remove]
-        if pinEditAllowsMove {
-            let move = UIBarButtonItem(image: UIImage(systemName: "folder"), style: .plain, target: self, action: #selector(bulkMove))
-            bulkMoveItem = move
-            items.append(move)
+        var items = [done]
+        // Save to Photos works on any grid, signed in or not.
+        let save = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.down"), style: .plain, target: self, action: #selector(bulkSave))
+        save.tintColor = Style.accent
+        bulkSaveItem = save
+        items.append(save)
+        // Remove / move only apply to your own board feed or saved pins.
+        if pinEditLabel != nil {
+            let remove = UIBarButtonItem(image: UIImage(systemName: "trash"), style: .plain, target: self, action: #selector(bulkUnsave))
+            remove.tintColor = Style.accent
+            bulkRemoveItem = remove
+            items.append(remove)
+            if pinEditAllowsMove {
+                let move = UIBarButtonItem(image: UIImage(systemName: "folder"), style: .plain, target: self, action: #selector(bulkMove))
+                bulkMoveItem = move
+                items.append(move)
+            }
         }
         navigationItem.rightBarButtonItems = items
         collectionView.reloadData()   // so visible cells pick up selectable = true
@@ -400,6 +433,7 @@ class GridVC: UICollectionViewController {
         title = savedTitle
         bulkMoveItem = nil
         bulkRemoveItem = nil
+        bulkSaveItem = nil
         collectionView.reloadData()
     }
 
@@ -408,6 +442,7 @@ class GridVC: UICollectionViewController {
         title = n == 0 ? "Select pins" : "\(n) selected"
         bulkMoveItem?.isEnabled = n > 0
         bulkRemoveItem?.isEnabled = n > 0
+        bulkSaveItem?.isEnabled = n > 0
     }
 
     private func selectedPins() -> [Pin] {
@@ -437,6 +472,25 @@ class GridVC: UICollectionViewController {
             self.runBulk(chosen, verb: "moved") { pin, done in Pinterest.movePin(pinID: pin.id, toBoardID: board.id, done: done) }
         }
         present(UINavigationController(rootViewController: picker), animated: true)
+    }
+
+    /// Save the selected pins to Photos — the same fast parallel + batched engine as a whole-board download.
+    @objc private func bulkSave() {
+        let chosen = selectedPins()
+        guard !chosen.isEmpty else { return }
+        let a = UIAlertController(title: "Saving \(chosen.count) to Photos", message: "Preparing…", preferredStyle: .alert)
+        var stopped = false
+        a.addAction(UIAlertAction(title: "Stop", style: .cancel) { [weak self] _ in stopped = true; self?.bulkSaver?.cancel() })
+        present(a, animated: true)
+        let arch = BoardArchive(pins: chosen, progress: { [weak a] msg in a?.message = msg }, done: { [weak self, weak a] summary in
+            self?.bulkSaver = nil
+            guard let self = self else { return }
+            let show: () -> Void = { self.endSelecting(); self.toast(summary) }
+            if stopped { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: show) }
+            else { a?.dismiss(animated: true) { show() } }
+        })
+        bulkSaver = arch
+        arch.start()
     }
 
     /// Run a one-at-a-time action over the chosen pins (gentle on Pinterest), dropping each as it succeeds.

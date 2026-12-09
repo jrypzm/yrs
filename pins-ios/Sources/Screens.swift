@@ -303,10 +303,6 @@ final class PinVC: GridVC {
             a.addAction(UIAlertAction(title: "Save to board", style: .default) { [weak self] _ in self?.pickBoardAndSave() })
         }
         a.addAction(UIAlertAction(title: pin.isVideo ? "Save video to Photos" : "Save to Photos", style: .default) { [weak self] _ in self?.save() })
-        if let l = pin.link {
-            a.addAction(UIAlertAction(title: "Open link", style: .default) { _ in UIApplication.shared.open(l) })
-        }
-        a.addAction(UIAlertAction(title: "Open in Pinterest", style: .default) { [weak self] _ in if let u = self?.pin.page { UIApplication.shared.open(u) } })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
         present(a, animated: true)
@@ -616,6 +612,8 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
     private var generation = 0
     private let note = UILabel()
     private var archive: BoardArchive?
+    private var merger: BoardMerge?
+    private var deduper: BoardDedup?
 
     init() {
         let l = UICollectionViewFlowLayout()
@@ -734,6 +732,8 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
                 UIAction(title: "Download all to Photos", image: UIImage(systemName: "square.and.arrow.down")) { _ in self?.downloadAll(b) },
                 UIAction(title: "Sections", image: UIImage(systemName: "square.grid.3x3")) { _ in self?.openSections(b) },
                 UIAction(title: "More ideas", image: UIImage(systemName: "sparkles")) { _ in self?.openMoreIdeas(b) },
+                UIAction(title: "Merge into another board…", image: UIImage(systemName: "arrow.triangle.merge")) { _ in self?.merge(b) },
+                UIAction(title: "Remove duplicates", image: UIImage(systemName: "square.on.square.dashed")) { _ in self?.removeDuplicates(b) },
                 UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in self?.rename(b) },
                 UIAction(title: b.isSecret ? "Make public" : "Make secret", image: UIImage(systemName: b.isSecret ? "lock.open" : "lock")) { _ in self?.setSecret(b, !b.isSecret) },
                 UIAction(title: "Delete board", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.confirmDelete(b) },
@@ -776,6 +776,95 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         })
         archive = arch
         arch.start()
+    }
+
+    // MARK: merge two boards into one, then (optionally) rename it
+
+    private func merge(_ from: Board) {
+        let picker = BoardPickerVC(title: "Merge into…") { [weak self] target in
+            guard let self = self, let target = target else { return }
+            guard target.id != from.id else { self.say("Pick a different board to merge into."); return }
+            self.runMerge(from: from, into: target)
+        }
+        present(UINavigationController(rootViewController: picker), animated: true)
+    }
+
+    private func runMerge(from: Board, into target: Board) {
+        let a = UIAlertController(title: "Merging “\(from.name)” into “\(target.name)”", message: "Preparing…", preferredStyle: .alert)
+        var stopped = false
+        a.addAction(UIAlertAction(title: "Stop", style: .cancel) { [weak self] _ in stopped = true; self?.merger?.cancel() })
+        present(a, animated: true)
+        let m = BoardMerge(fromBoardID: from.id, toBoardID: target.id,
+            progress: { [weak a] msg in a?.message = msg },
+            done: { [weak self, weak a] moved, failed, removedSource, error in
+                self?.merger = nil
+                guard let self = self else { return }
+                let finish: () -> Void = {
+                    self.reload()
+                    if let error = error {
+                        self.say("Couldn't merge — \(error)")
+                    } else if failed == 0 && !stopped {
+                        var msg = "Moved \(moved) pin\(moved == 1 ? "" : "s") into “\(target.name)”."
+                        if removedSource { msg += " “\(from.name)” was emptied and removed." }
+                        self.offerRename(target, message: msg)
+                    } else {
+                        var msg = "Moved \(moved) pin\(moved == 1 ? "" : "s") into “\(target.name)”."
+                        if failed > 0 { msg += " \(failed) couldn’t be moved, so “\(from.name)” was kept." }
+                        self.say((stopped ? "Stopped. " : "") + msg)
+                    }
+                }
+                if stopped { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: finish) }
+                else { a?.dismiss(animated: true) { finish() } }
+            })
+        merger = m
+        m.start()
+    }
+
+    private func offerRename(_ b: Board, message: String) {
+        let a = UIAlertController(title: "Merged", message: message + "\n\nRename this board?", preferredStyle: .alert)
+        a.addTextField { tf in tf.text = b.name; tf.autocapitalizationType = .words; tf.clearButtonMode = .whileEditing }
+        a.addAction(UIAlertAction(title: "Rename", style: .default) { [weak self, weak a] _ in
+            let name = a?.textFields?.first?.text ?? ""
+            Pinterest.renameBoard(b, to: name) { err in if let err = err { self?.say(err) } else { self?.reload() } }
+        })
+        a.addAction(UIAlertAction(title: "Keep name", style: .cancel))
+        present(a, animated: true)
+    }
+
+    // MARK: remove duplicate pins from a board (keep one of each)
+
+    private func removeDuplicates(_ b: Board) {
+        let scan = UIAlertController(title: "“\(b.name)”", message: "Scanning for duplicates…", preferredStyle: .alert)
+        let d = BoardDedup(boardID: b.id)
+        scan.addAction(UIAlertAction(title: "Stop", style: .cancel) { _ in d.cancel() })
+        deduper = d
+        present(scan, animated: true)
+        d.scan(progress: { [weak scan] msg in scan?.message = msg }) { [weak self, weak scan] count, error in
+            guard let self = self else { return }
+            scan?.dismiss(animated: true) {
+                if let error = error { self.deduper = nil; self.say("Couldn't scan — \(error)"); return }
+                if count == 0 { self.deduper = nil; self.say("No duplicates found in “\(b.name)”."); return }
+                let c = UIAlertController(title: "\(count) duplicate\(count == 1 ? "" : "s") found",
+                                         message: "Remove \(count == 1 ? "it" : "them") and keep one of each?", preferredStyle: .alert)
+                c.addAction(UIAlertAction(title: "Remove", style: .destructive) { _ in
+                    let prog = UIAlertController(title: "Removing duplicates", message: "0 of \(count)…", preferredStyle: .alert)
+                    prog.addAction(UIAlertAction(title: "Stop", style: .cancel) { _ in d.cancel() })
+                    self.present(prog, animated: true) {
+                        d.removeFound(progress: { [weak prog] msg in prog?.message = msg }) { [weak self, weak prog] removed, failed in
+                            self?.deduper = nil
+                            prog?.dismiss(animated: true) {
+                                guard let self = self else { return }
+                                var msg = "Removed \(removed) duplicate\(removed == 1 ? "" : "s")."
+                                if failed > 0 { msg += " \(failed) couldn’t be removed." }
+                                self.reload(); self.say(msg)
+                            }
+                        }
+                    }
+                })
+                c.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in self.deduper = nil })
+                self.present(c, animated: true)
+            }
+        }
     }
 
     private func openSections(_ b: Board) {
