@@ -724,8 +724,8 @@ extension Engine.Level {
         switch self {
         case .easy: return "Easy · still learning"
         case .medium: return "Medium · knows tactics"
-        case .hard: return "Hard · solid club player"
-        case .extreme: return "Extreme · full strength"
+        case .hard: return "Hard · Stockfish at ~1800"
+        case .extreme: return "Extreme · full-strength Stockfish"
         }
     }
     var symbol: String {

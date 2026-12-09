@@ -13,7 +13,15 @@ app() {   # sdk target dir [sources name id]
     a="$3/$name.app"
     mkdir -p "$a"
     # -Osize: the smallest code; no libraries, so the app is just this
-    xcrun -sdk "$1" swiftc -target "$2" -Osize -wmo -parse-as-library $src -o "$a/$name"
+    extra=""
+    if [ "$name" = "yrschess" ]; then
+        # Stockfish 11 (C++, GPLv3) + the little C bridge Swift calls; compiled 4 files at a time
+        o="build/obj-$1"; mkdir -p "$o"
+        ls Stockfish/src/*.cpp Stockfish/src/syzygy/tbprobe.cpp Stockfish/bridge.cpp | xargs -P 4 -I{} sh -c \
+            'xcrun -sdk "$0" clang++ -target "$1" -std=c++11 -O3 -DNDEBUG -DIS_64BIT -IStockfish -w -c "{}" -o "$2/$(basename "{}" .cpp).o"' "$1" "$2" "$o"
+        extra="-import-objc-header Stockfish/bridge.h $o/*.o -lc++"
+    fi
+    xcrun -sdk "$1" swiftc -target "$2" -Osize -wmo -parse-as-library $src $extra -o "$a/$name"
     xcrun strip -x "$a/$name" 2>/dev/null || true
     cp Info.plist "$a/Info.plist"
     plutil -replace CFBundleExecutable -string "$name" "$a/Info.plist"

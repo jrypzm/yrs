@@ -360,8 +360,8 @@ final class SettingsVC: ScrollPage {
         about.numberOfLines = 0
         about.font = .sf(13, .regular)
         about.textColor = Palette.subtext
-        about.text = "yrs. chess — offline, no ads, no accounts.\nPieces: Cburnett set by Colin M. L. Burnett (BSD).\nPuzzles & opening names: Lichess open database (CC0).\nMove grades follow chess.com's expected-points model; accuracy and winning chances use Lichess's public formulas."
-        add(about, height: 110, gap: 8)
+        about.text = "yrs. chess — offline, no ads, no accounts.\nPieces: Cburnett set by Colin M. L. Burnett (BSD).\nEngine: Stockfish 11 by the Stockfish developers (GPLv3) for Hard, Extreme, the coach and reviews.\nPuzzles & opening names: Lichess open database (CC0).\nMove grades follow chess.com's expected-points model; accuracy and winning chances use Lichess's public formulas."
+        add(about, height: 140, gap: 8)
     }
 }
 

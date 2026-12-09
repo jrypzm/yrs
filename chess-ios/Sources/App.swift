@@ -19,6 +19,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         rebuild(tab: 0, pushSettings: false)
         w.makeKeyAndVisible()
         demo()
+        // Boot Stockfish in the background (a few hundred ms) so the first hint or bot move is instant.
+        EngineService.shared.run({ _ in Stockfish.start() }) { _ in }
         return true
     }
 

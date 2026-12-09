@@ -48,7 +48,7 @@ final class Engine {
     static let MATE_THRESHOLD = 29_000
     static let maxPly = 64
 
-    init() { tt = Array(repeating: TTEntry(), count: 1 << ttBits) }
+    init() { tt = [] }       // the 16 MB table is only allocated if this engine actually searches
 
     // MARK: - Public entry point
 
@@ -62,6 +62,18 @@ final class Engine {
 
         let cfg = config(level)
         if cfg.useBook, let bm = Book.move(for: pos, among: legal) { return bm }
+        // Hard and Extreme are Stockfish 11: Hard limited to ~1800 Elo, Extreme at full strength. In the first
+        // few moves Extreme picks among its top three (within 0.25 pawns) so games don't all repeat.
+        if level == .hard || level == .extreme, Stockfish.available {
+            let fen = pos.fen()
+            let opening = pos.fullmove <= 6
+            if level == .hard, let r = Stockfish.search(fen: fen, movetime: 900, elo: 1800), let m = pos.move(uci: r.best) { return m }
+            if level == .extreme, let r = Stockfish.search(fen: fen, movetime: 1800, elo: nil, multiPV: opening ? 3 : 1) {
+                let good = r.lines.filter { $0.score >= r.score - 25 }.compactMap { pos.move(uci: $0.move) }
+                if opening, let pick = good.randomElement() { return pick }
+                if let m = pos.move(uci: r.best) { return m }
+            }
+        }
         if cfg.randomChance > 0, Double.random(in: 0..<1) < cfg.randomChance { return legal.randomElement() }
         return root(pos, legal: legal, maxDepth: cfg.maxDepth, timeMs: cfg.timeMs, noise: cfg.noise).move
     }
@@ -71,10 +83,14 @@ final class Engine {
         let pos = position.copy()
         let legal = pos.legalMoves()
         if legal.isEmpty { return Analysis(move: nil, score: pos.isCheck ? -Engine.MATE : 0, depth: 0) }
+        if Stockfish.available, let r = Stockfish.search(fen: pos.fen(), movetime: timeMs) {
+            return Analysis(move: pos.move(uci: r.best) ?? legal[0], score: r.score, depth: 0)
+        }
         return root(pos, legal: legal, maxDepth: maxDepth, timeMs: timeMs, noise: 0)
     }
 
     private func root(_ pos: Position, legal: [Move], maxDepth: Int, timeMs: Int, noise: Int) -> Analysis {
+        if tt.isEmpty { tt = Array(repeating: TTEntry(), count: 1 << ttBits) }
         noiseAmp = noise
         salt = UInt64.random(in: UInt64.min...UInt64.max)
         deadline = DispatchTime.now() + .milliseconds(timeMs)
