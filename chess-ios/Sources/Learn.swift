@@ -333,8 +333,17 @@ final class LessonVC: UIViewController, BoardViewDelegate {
             let before = positions[step - 1]
             let num = before.fullmove
             let san = before.san(moves[step - 1])
-            let label = before.side == .white ? "\(num). \(san)" : "\(num)… \(san)"
-            let note = step - 1 < lesson.notes.count ? lesson.notes[step - 1] : ""
+            var shown = san
+            var note = step - 1 < lesson.notes.count ? lesson.notes[step - 1] : ""
+            // Notes begin with the move itself ("Rd8+! White offers…"); show it once, keeping any !/? mark.
+            if let sp = note.firstIndex(of: " ") {
+                let first = String(note[..<sp])
+                if first.trimmingCharacters(in: CharacterSet(charactersIn: "!?")) == san {
+                    shown = first
+                    note = String(note[note.index(after: sp)...])
+                }
+            }
+            let label = before.side == .white ? "\(num). \(shown)" : "\(num)… \(shown)"
             caption.show(text: "\(label) — \(note)", tone: p.isCheckmate ? .good : .neutral,
                          symbol: p.isCheckmate ? "crown.fill" : "\(min(step, 50)).circle.fill")
             if step == moves.count {

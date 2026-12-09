@@ -110,10 +110,21 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     /// Run the move-generator exam and leave the result in Documents/perft.txt for the CI gate to read.
     private func runPerft() {
         DispatchQueue.global(qos: .userInitiated).async {
-            let (_, report) = Perft.run()
-            if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                try? report.write(to: dir.appendingPathComponent("perft.txt"), atomically: true, encoding: .utf8)
-            }
+            let (_, perft) = Perft.run()
+            // Prove the bundled Stockfish boots and answers (reported in the build log, not a gate).
+            // It goes through the engine queue like every other Stockfish call.
+            EngineService.shared.run({ _ -> String in
+                let t0 = Date()
+                guard let r = Stockfish.search(fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", movetime: 300) else {
+                    return "STOCKFISH: NO ANSWER"
+                }
+                return String(format: "STOCKFISH: OK bestmove %@ score %d in %.2fs", r.best, r.score, Date().timeIntervalSince(t0))
+            }, done: { sf in
+                let report = perft + "\n" + sf
+                if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                    try? report.write(to: dir.appendingPathComponent("perft.txt"), atomically: true, encoding: .utf8)
+                }
+            })
         }
     }
 }

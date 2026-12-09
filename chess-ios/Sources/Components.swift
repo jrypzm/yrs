@@ -31,7 +31,11 @@ final class ToolButton: PressControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        icon.frame = CGRect(x: 0, y: 5, width: bounds.width, height: 24)
+        if (title.text ?? "").isEmpty {
+            icon.frame = bounds   // icon-only buttons (lesson playback) sit in the middle
+        } else {
+            icon.frame = CGRect(x: 0, y: 5, width: bounds.width, height: 24)
+        }
         title.frame = CGRect(x: 0, y: 30, width: bounds.width, height: 14)
     }
 }

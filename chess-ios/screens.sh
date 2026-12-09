@@ -61,7 +61,7 @@ measure() {   # label program
     for st in "menu|" "game|game" "mid|mid" "learn|learn" "lesson|lesson" "puzzles|puzzles" "puzzle|puzzle" "me|me" "settings|settings" "review|review"; do
         name=${st%%|*}; demo=${st#*|}
         if [ -n "$demo" ]; then xcrun simctl launch "$UDID" com.yrs.chess -demo "$demo" >/dev/null; else xcrun simctl launch "$UDID" com.yrs.chess >/dev/null; fi
-        sleep 6
+        if [ "$name" = review ]; then sleep 14; else sleep 6; fi   # let the review finish analysing
         xcrun simctl io "$UDID" screenshot "$name.png" >/dev/null
         measure "$name:" yrschess
         xcrun simctl terminate "$UDID" com.yrs.chess

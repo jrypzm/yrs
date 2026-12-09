@@ -6,7 +6,7 @@
 
 import UIKit
 import ImageIO
-import MobileCoreServices
+import UniformTypeIdentifiers
 
 final class ReviewVC: UIViewController, BoardViewDelegate {
 
@@ -405,7 +405,7 @@ enum GIFMaker {
     static func write(_ frames: [(UIImage, Double)], name: String) -> URL? {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: url)
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, kUTTypeGIF, frames.count, nil) else { return nil }
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, frames.count, nil) else { return nil }
         let fileProps = [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFLoopCount as String: 0]] as CFDictionary
         CGImageDestinationSetProperties(dest, fileProps)
         for (img, delay) in frames {
