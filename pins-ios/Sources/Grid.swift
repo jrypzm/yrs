@@ -240,6 +240,12 @@ class GridVC: UICollectionViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(false, animated: animated)
+        if selecting { navigationController?.setToolbarHidden(false, animated: animated) }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if selecting { navigationController?.setToolbarHidden(true, animated: false) }   // don't leave it on the next screen
     }
 
     @objc func reload() {
@@ -418,37 +424,39 @@ class GridVC: UICollectionViewController {
         savedLeft = navigationItem.leftBarButtonItem
         savedTitle = title
         chosenIDs = [pin.id]                            // start on the long-pressed pin; add as many as you like
-        let done = UIBarButtonItem(title: "Done", style: .done, target: self, action: #selector(endSelecting))
-        var items = [done]
-        // Save to Photos works on any grid, signed in or not.
-        let save = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.down"), style: .plain, target: self, action: #selector(bulkSave))
-        save.tintColor = Style.accent
-        bulkSaveItem = save
-        items.append(save)
-        // Save to a board needs an account.
-        if Account.isSignedIn {
-            let board = UIBarButtonItem(image: UIImage(systemName: "rectangle.stack.badge.plus"), style: .plain, target: self, action: #selector(bulkSaveToBoard))
-            board.tintColor = Style.accent
-            bulkBoardItem = board
-            items.append(board)
-        }
-        // Remove / move only apply to your own board feed or saved pins.
-        if pinEditLabel != nil {
-            let remove = UIBarButtonItem(image: UIImage(systemName: "trash"), style: .plain, target: self, action: #selector(bulkUnsave))
-            remove.tintColor = Style.accent
-            bulkRemoveItem = remove
-            items.append(remove)
-            if pinEditAllowsMove {
-                let move = UIBarButtonItem(image: UIImage(systemName: "folder"), style: .plain, target: self, action: #selector(bulkMove))
-                bulkMoveItem = move
-                items.append(move)
-            }
-        }
-        navigationItem.rightBarButtonItems = items
-        // "Select all" (the loaded pins) sits where the back button was, just while selecting.
+        // The top bar carries only Done + Select all; the bulk actions live in a bottom toolbar, so a long
+        // "147 selected" title can never crowd Save to board / Save to Photos off the edge (the old bug).
+        navigationItem.rightBarButtonItems = [UIBarButtonItem(title: "Done", style: .done, target: self, action: #selector(endSelecting))]
         let all = UIBarButtonItem(title: "Select all", style: .plain, target: self, action: #selector(toggleSelectAll))
         selectAllItem = all
         navigationItem.leftBarButtonItem = all
+        // Bottom toolbar: the bulk actions, evenly spread with room to breathe.
+        func flex() -> UIBarButtonItem { UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil) }
+        var bar: [UIBarButtonItem] = [flex()]
+        if pinEditLabel != nil {                        // your own board feed / saved pins
+            let remove = UIBarButtonItem(image: UIImage(systemName: "trash"), style: .plain, target: self, action: #selector(bulkUnsave))
+            remove.tintColor = Style.accent
+            bulkRemoveItem = remove
+            bar += [remove, flex()]
+        }
+        let save = UIBarButtonItem(title: "Save to Photos", style: .plain, target: self, action: #selector(bulkSave))
+        save.tintColor = Style.accent
+        bulkSaveItem = save
+        bar += [save, flex()]
+        if Account.isSignedIn {
+            let board = UIBarButtonItem(title: "Save to board", style: .plain, target: self, action: #selector(bulkSaveToBoard))
+            board.tintColor = Style.accent
+            bulkBoardItem = board
+            bar += [board, flex()]
+        }
+        if pinEditLabel != nil, pinEditAllowsMove {
+            let move = UIBarButtonItem(image: UIImage(systemName: "folder"), style: .plain, target: self, action: #selector(bulkMove))
+            move.tintColor = Style.accent
+            bulkMoveItem = move
+            bar += [move, flex()]
+        }
+        toolbarItems = bar
+        navigationController?.setToolbarHidden(false, animated: true)
         collectionView.reloadData()   // so visible cells pick up selectable + the tick
         updateSelectionUI()
     }
@@ -459,6 +467,8 @@ class GridVC: UICollectionViewController {
         navigationItem.rightBarButtonItems = savedRight.map { [$0] }
         navigationItem.leftBarButtonItem = savedLeft       // bring the back button back
         title = savedTitle
+        toolbarItems = nil
+        navigationController?.setToolbarHidden(true, animated: true)
         bulkMoveItem = nil
         bulkRemoveItem = nil
         bulkSaveItem = nil
