@@ -112,10 +112,12 @@ final class PinCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isSelected: Bool { didSet { refreshSelection() } }
+    /// Ticked in multi-select. Driven by the grid's own id set (not UICollectionView's transient
+    /// selection), so a pick survives the reloadData that paging does — keep selecting as the grid grows.
+    var chosen = false { didSet { refreshSelection() } }
 
     private func refreshSelection() {
-        let on = selectable && isSelected
+        let on = selectable && chosen
         shade.isHidden = !on
         tick.isHidden = !on
     }
@@ -154,6 +156,7 @@ final class PinCell: UICollectionViewCell {
         picture.image = nil
         play.isHidden = true
         selectable = false
+        chosen = false
         refreshSelection()
     }
 }
@@ -190,7 +193,13 @@ class GridVC: UICollectionViewController {
     private var bulkMoveItem: UIBarButtonItem?
     private var bulkRemoveItem: UIBarButtonItem?
     private var bulkSaveItem: UIBarButtonItem?
+    private var bulkBoardItem: UIBarButtonItem?
+    private var selectAllItem: UIBarButtonItem?
+    private var savedLeft: UIBarButtonItem?
     private var bulkSaver: BoardArchive?
+    /// Multi-select tracks chosen pins by id (not the collection view's transient selection), so a pick
+    /// survives the reloadData that paging does — select as many as you like across the whole grid, no cap.
+    private var chosenIDs = Set<String>()
 
     init(_ title: String, fetch: @escaping Fetch) {
         self.fetch = fetch
@@ -263,6 +272,7 @@ class GridVC: UICollectionViewController {
                 s.collectionView.reloadData()
                 s.collectionView.layoutIfNeeded()
                 s.fillScreen()
+                if s.selecting { s.updateSelectionUI() }   // keep the "Select all" label right as pages arrive
             case .failure(let e):
                 if first { s.pins = []; s.collectionView.reloadData() }
                 s.more = false
@@ -301,12 +311,21 @@ class GridVC: UICollectionViewController {
     override func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
         let c = cv.dequeueReusableCell(withReuseIdentifier: "p", for: ip) as! PinCell
         c.selectable = selecting
+        c.chosen = selecting && chosenIDs.contains(pins[ip.item].id)
         c.show(pins[ip.item], width: layout.layoutAttributesForItem(at: ip)?.frame.width ?? 150)
         return c
     }
 
     override func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
-        if selecting { updateSelectionUI(); return }
+        guard pins.indices.contains(ip.item) else { return }
+        if selecting {
+            cv.deselectItem(at: ip, animated: false)       // we track our own selection, so it survives paging
+            let id = pins[ip.item].id
+            if chosenIDs.contains(id) { chosenIDs.remove(id) } else { chosenIDs.insert(id) }
+            (cv.cellForItem(at: ip) as? PinCell)?.chosen = chosenIDs.contains(id)
+            updateSelectionUI()
+            return
+        }
         navigationController?.pushViewController(PinVC(pins[ip.item]), animated: true)
     }
 
@@ -396,8 +415,9 @@ class GridVC: UICollectionViewController {
         guard !selecting else { return }
         selecting = true
         savedRight = navigationItem.rightBarButtonItem
+        savedLeft = navigationItem.leftBarButtonItem
         savedTitle = title
-        collectionView.allowsMultipleSelection = true
+        chosenIDs = [pin.id]                            // start on the long-pressed pin; add as many as you like
         let done = UIBarButtonItem(title: "Done", style: .done, target: self, action: #selector(endSelecting))
         var items = [done]
         // Save to Photos works on any grid, signed in or not.
@@ -405,6 +425,13 @@ class GridVC: UICollectionViewController {
         save.tintColor = Style.accent
         bulkSaveItem = save
         items.append(save)
+        // Save to a board needs an account.
+        if Account.isSignedIn {
+            let board = UIBarButtonItem(image: UIImage(systemName: "rectangle.stack.badge.plus"), style: .plain, target: self, action: #selector(bulkSaveToBoard))
+            board.tintColor = Style.accent
+            bulkBoardItem = board
+            items.append(board)
+        }
         // Remove / move only apply to your own board feed or saved pins.
         if pinEditLabel != nil {
             let remove = UIBarButtonItem(image: UIImage(systemName: "trash"), style: .plain, target: self, action: #selector(bulkUnsave))
@@ -418,37 +445,41 @@ class GridVC: UICollectionViewController {
             }
         }
         navigationItem.rightBarButtonItems = items
-        collectionView.reloadData()   // so visible cells pick up selectable = true
-        if let i = pins.firstIndex(where: { $0.id == pin.id }) {
-            collectionView.selectItem(at: IndexPath(item: i, section: 0), animated: false, scrollPosition: [])
-        }
+        // "Select all" (the loaded pins) sits where the back button was, just while selecting.
+        let all = UIBarButtonItem(title: "Select all", style: .plain, target: self, action: #selector(toggleSelectAll))
+        selectAllItem = all
+        navigationItem.leftBarButtonItem = all
+        collectionView.reloadData()   // so visible cells pick up selectable + the tick
         updateSelectionUI()
     }
 
     @objc private func endSelecting() {
         selecting = false
-        for ip in collectionView.indexPathsForSelectedItems ?? [] { collectionView.deselectItem(at: ip, animated: false) }
-        collectionView.allowsMultipleSelection = false
+        chosenIDs.removeAll()
         navigationItem.rightBarButtonItems = savedRight.map { [$0] }
+        navigationItem.leftBarButtonItem = savedLeft       // bring the back button back
         title = savedTitle
         bulkMoveItem = nil
         bulkRemoveItem = nil
         bulkSaveItem = nil
+        bulkBoardItem = nil
+        selectAllItem = nil
         collectionView.reloadData()
     }
 
     private func updateSelectionUI() {
-        let n = collectionView.indexPathsForSelectedItems?.count ?? 0
+        let n = chosenIDs.count
         title = n == 0 ? "Select pins" : "\(n) selected"
         bulkMoveItem?.isEnabled = n > 0
         bulkRemoveItem?.isEnabled = n > 0
         bulkSaveItem?.isEnabled = n > 0
+        bulkBoardItem?.isEnabled = n > 0
+        let allChosen = !pins.isEmpty && pins.allSatisfy { chosenIDs.contains($0.id) }
+        selectAllItem?.title = allChosen ? "Select none" : "Select all"
     }
 
     private func selectedPins() -> [Pin] {
-        (collectionView.indexPathsForSelectedItems ?? [])
-            .sorted()
-            .compactMap { pins.indices.contains($0.item) ? pins[$0.item] : nil }
+        pins.filter { chosenIDs.contains($0.id) }          // in grid order, however far you've scrolled
     }
 
     @objc private func bulkUnsave() {
@@ -491,6 +522,53 @@ class GridVC: UICollectionViewController {
         })
         bulkSaver = arch
         arch.start()
+    }
+
+    /// Select every pin loaded so far (or clear them, if all are already selected). Scrolling loads more,
+    /// which you can keep adding — there's no limit.
+    @objc private func toggleSelectAll() {
+        let allChosen = !pins.isEmpty && pins.allSatisfy { chosenIDs.contains($0.id) }
+        if allChosen { chosenIDs.removeAll() } else { for p in pins { chosenIDs.insert(p.id) } }
+        for case let c as PinCell in collectionView.visibleCells {
+            if let ip = collectionView.indexPath(for: c), pins.indices.contains(ip.item) {
+                c.chosen = chosenIDs.contains(pins[ip.item].id)
+            }
+        }
+        updateSelectionUI()
+    }
+
+    /// Save the selected pins onto a board you pick. They stay in this grid (it's a repin, not a move).
+    @objc private func bulkSaveToBoard() {
+        let chosen = selectedPins()
+        guard !chosen.isEmpty else { return }
+        let picker = BoardPickerVC(title: "Save \(chosen.count) to…") { [weak self] board in
+            guard let self = self, let board = board else { return }
+            self.runBulkSave(chosen, toBoard: board)
+        }
+        present(UINavigationController(rootViewController: picker), animated: true)
+    }
+
+    private func runBulkSave(_ chosen: [Pin], toBoard board: Board) {
+        let progress = UIAlertController(title: "Saving to \(board.name)", message: "0 of \(chosen.count)", preferredStyle: .alert)
+        var stopped = false
+        progress.addAction(UIAlertAction(title: "Stop", style: .cancel) { _ in stopped = true })
+        present(progress, animated: true)
+        var i = 0, ok = 0, fail = 0
+        func done() {
+            self.endSelecting()
+            self.toast("Saved \(ok) to \(board.name)." + (fail > 0 ? " \(fail) couldn’t be saved." : ""))
+        }
+        func step() {
+            if stopped { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done() }; return }   // Stop already closed the sheet
+            guard i < chosen.count else { progress.dismiss(animated: true) { done() }; return }
+            let pin = chosen[i]; i += 1
+            progress.message = "\(i) of \(chosen.count)"
+            Pinterest.save(pinID: pin.id, boardID: board.id) { err in
+                if err == nil { ok += 1 } else { fail += 1 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { step() }
+            }
+        }
+        step()
     }
 
     /// Run a one-at-a-time action over the chosen pins (gentle on Pinterest), dropping each as it succeeds.
