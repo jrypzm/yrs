@@ -27,17 +27,11 @@ final class PhotoSaver {
     private func retire() { PhotoSaver.live.removeAll { $0 === self } }
 
     /// Show a final message and let go of this saver. Safe from any thread.
+    /// A brief floating toast — nothing to dismiss, so it never interrupts.
     private func tell(_ t: String) {
         DispatchQueue.main.async {
             defer { self.retire() }
-            guard let vc = self.vc else { return }
-            let a = UIAlertController(title: t, message: nil, preferredStyle: .alert)
-            a.addAction(UIAlertAction(title: "OK", style: .default))
-            if let shown = vc.presentedViewController {       // a progress sheet may still be dismissing
-                shown.dismiss(animated: true) { vc.present(a, animated: true) }
-            } else {
-                vc.present(a, animated: true)
-            }
+            self.vc?.flash(t)
         }
     }
 

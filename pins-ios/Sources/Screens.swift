@@ -465,9 +465,7 @@ final class PinVC: GridVC {
     }
 
     private func tell(_ t: String) {
-        let a = UIAlertController(title: t, message: nil, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default))
-        present(a, animated: true)
+        flash(t)   // non-blocking toast, no OK to tap
     }
 }
 
@@ -888,9 +886,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
     }
 
     private func say(_ t: String) {
-        let a = UIAlertController(title: t, message: nil, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default))
-        present(a, animated: true)
+        flash(t)   // non-blocking toast, no OK to tap
     }
 
     override func didReceiveMemoryWarning() {

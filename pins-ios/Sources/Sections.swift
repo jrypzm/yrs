@@ -129,8 +129,6 @@ final class SectionsVC: UITableViewController {
     }
 
     private func say(_ t: String) {
-        let a = UIAlertController(title: t, message: nil, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default))
-        present(a, animated: true)
+        flash(t)   // non-blocking toast, no OK to tap
     }
 }

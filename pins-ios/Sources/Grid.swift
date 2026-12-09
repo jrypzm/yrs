@@ -410,9 +410,7 @@ class GridVC: UICollectionViewController {
     }
 
     private func toast(_ t: String) {
-        let a = UIAlertController(title: t, message: nil, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default))
-        present(a, animated: true)
+        flash(t)   // non-blocking; fades on its own, no OK to tap
     }
 
     // MARK: bulk select — enter from a pin's long-press "Select", then act on many at once
