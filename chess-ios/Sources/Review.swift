@@ -218,12 +218,14 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
 
     private func summaryCounts() -> String {
         var parts: [String] = []
-        for g in [Grade.brilliant, .best, .excellent, .good, .inaccuracy, .mistake, .blunder] {
+        for g in [Grade.brilliant, .great, .book, .best, .excellent, .good, .inaccuracy, .mistake, .blunder] {
             let w = grades.enumerated().filter { $0.offset % 2 == (positions[0].side == .white ? 0 : 1) && $0.element == g }.count
             let b = grades.enumerated().filter { $0.offset % 2 != (positions[0].side == .white ? 0 : 1) && $0.element == g }.count
             if w + b > 0 { parts.append("\(g.label) \(w)/\(b)") }
         }
-        return parts.joined(separator: " · ")
+        guard !parts.isEmpty else { return "" }
+        let names = sideNames()
+        return "Moves (\(names.0) / \(names.1)): " + parts.joined(separator: " · ")
     }
 
     private func isKey(_ i: Int) -> Bool { i < grades.count && (grades[i] == .mistake || grades[i] == .blunder || grades[i] == .brilliant) }
