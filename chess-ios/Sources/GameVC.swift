@@ -319,10 +319,12 @@ final class GameVC: UIViewController, BoardViewDelegate {
         strip.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for k in [Kind.queen, .rook, .bishop, .knight, .pawn] {
             for _ in 0..<(lost[k] ?? 0) {
-                let iv = UIImageView(image: Pieces.image(for: Piece(color: lostColor, kind: k), cell: 17))
+                let iv = UIImageView(image: Pieces.image(for: Piece(color: lostColor, kind: k), cell: 18))
+                iv.contentMode = .scaleAspectFit                       // never distort a piece, even if squeezed
                 iv.translatesAutoresizingMaskIntoConstraints = false
+                iv.setContentHuggingPriority(.required, for: .horizontal)
                 iv.widthAnchor.constraint(equalToConstant: 15).isActive = true
-                iv.heightAnchor.constraint(equalToConstant: 17).isActive = true
+                iv.heightAnchor.constraint(equalToConstant: 18).isActive = true
                 strip.addArrangedSubview(iv)
             }
         }
@@ -331,8 +333,15 @@ final class GameVC: UIViewController, BoardViewDelegate {
             lbl.text = "  +\(advantage)"
             lbl.textColor = Palette.subtext
             lbl.font = .systemFont(ofSize: 13, weight: .semibold)
+            lbl.setContentHuggingPriority(.required, for: .horizontal)
             strip.addArrangedSubview(lbl)
         }
+        // A flexible trailing spacer absorbs the leftover width, so a handful of pieces stay packed at the
+        // leading edge at their true size instead of being stretched across the strip.
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        strip.addArrangedSubview(spacer)
     }
 
     private func updateMoveList() {
