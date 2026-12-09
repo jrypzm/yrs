@@ -119,7 +119,7 @@ final class LearnVC: ScrollPage {
         let p = Position(fen: l.fen)
         var last: (Int, Int)?
         for u in l.moves { if let m = p.move(uci: u) { _ = p.make(m); last = (m.from, m.to) } }
-        let img = BoardRenderer.image(board: p.board, size: 52, whiteBottom: Position(fen: l.fen).side == .white || l.cat != "Checkmate patterns",
+        let img = BoardRenderer.image(board: p.board, size: 52, whiteBottom: Position(fen: l.fen).side == .white,
                                       lastMove: last, cornerRadius: 8)
         thumbs[l.id] = img
         return img
@@ -424,12 +424,38 @@ final class LessonVC: UIViewController, BoardViewDelegate {
         let ok = m.uci == expected || (isLast && probe.isCheckmate)
         boardView.clearAnnotations()
         if !ok {
-            Feedback.illegal.play()
-            boardView.show(probe.board, lastMove: (m.from, m.to), check: nil, animated: true)
-            boardView.setBadges([(m.to, "✗", Grade.blunder.color)])
+            // Not the lesson's move — but it might work just as well. Ask Stockfish before saying "wrong".
+            boardView.show(probe.board, lastMove: (m.from, m.to), check: probe.isCheck ? probe.kingSquare[probe.side.rawValue] : nil, animated: true)
             boardView.interactive = false
-            caption.show(text: "Not quite — \(p.san(m)) doesn't do it. Look again!", tone: .bad,
-                         actions: [("Try again", .primary, { [weak self] in self?.undoWrong() }), ("Hint", .secondary, { [weak self] in self?.undoWrong(); self?.hint() })])
+            caption.show(text: "Checking \(p.san(m))…", tone: .neutral, busy: true)
+            guard let exp = p.move(uci: expected) else { return }
+            let viaExpected = p.copy(); _ = viaExpected.make(exp)
+            let alt = probe.copy()
+            let san = p.san(m), expSan = p.san(exp)
+            EngineService.shared.run({ e -> (Int, Int) in
+                (e.analyse(alt, timeMs: 350).score, e.analyse(viaExpected, timeMs: 350).score)
+            }) { [weak self] scores in
+                guard let self = self, self.trying else { return }
+                // Both scores are from the opponent's side; lower is better for you.
+                let (altScore, expScore) = (-scores.0, -scores.1)
+                let altMate = Coach.mateIn(altScore) ?? 0, expMate = Coach.mateIn(expScore) ?? 0
+                let alsoWorks = expMate > 0 ? (altMate > 0 && altMate <= expMate) : (altScore >= expScore - 60 && (altScore > 150 || expScore <= 150))
+                if alsoWorks {
+                    Feedback.move.play()
+                    self.boardView.setBadges([(m.to, "✓", Grade.excellent.color)])
+                    self.caption.show(text: "\(san) works too! This lesson's idea is \(expSan) — let's see it.", tone: .good, symbol: "checkmark.circle.fill",
+                                      actions: [("Show \(expSan)", .primary, { [weak self] in
+                                          guard let self = self else { return }
+                                          self.undoWrong()
+                                          DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.boardMove(from: exp.from, to: exp.to, wasDrag: false) }
+                                      })])
+                } else {
+                    Feedback.illegal.play()
+                    self.boardView.setBadges([(m.to, "✗", Grade.blunder.color)])
+                    self.caption.show(text: "Not quite — \(san) doesn't do it. Look again!", tone: .bad,
+                                      actions: [("Try again", .primary, { [weak self] in self?.undoWrong() }), ("Hint", .secondary, { [weak self] in self?.undoWrong(); self?.hint() })])
+                }
+            }
             return
         }
         _ = p.make(m)

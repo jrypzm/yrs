@@ -1,0 +1,2002 @@
+[
+ {
+  "id": "back-rank",
+  "cat": "Checkmate patterns",
+  "title": "Back-Rank Mate",
+  "summary": "A rook or queen mates a king trapped by its own pawns",
+  "explain": [
+   "When a castled king still has its pawns on f7, g7 and h7, those pawns become a wall. A rook or queen that reaches the back rank can deliver mate because the king has no square to step to.",
+   "Watch for it whenever the back rank is guarded by only one piece. Doubling rooks, or trading off the single defender, often breaks through.",
+   "To protect yourself, make 'luft': a quiet pawn move such as h3 or g3 gives your king an escape square."
+  ],
+  "fen": "2r3k1/pp3ppp/q7/8/8/8/PP1R1PPP/3R2K1 w - - 0 1",
+  "moves": [
+   "d2d8",
+   "c8d8",
+   "d1d8"
+  ],
+  "notes": [
+   "Rd8+! White offers a rook on the back rank. Black's king is walled in by its own pawns.",
+   "Rxd8 Black has to capture, or the rook simply mates.",
+   "Rxd8# The second rook recaptures with check. The king has no air: checkmate."
+  ],
+  "arrows": [
+   [
+    "d2",
+    "d8"
+   ],
+   [
+    "d1",
+    "d8"
+   ]
+  ],
+  "marks": [
+   "g8"
+  ],
+  "try": {
+   "fen": "4r1k1/pp1q1ppp/8/8/8/8/PP2RPPP/4R1K1 w - - 0 1",
+   "moves": [
+    "e2e8",
+    "d7e8",
+    "e1e8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "backRankMate"
+ },
+ {
+  "id": "smothered",
+  "cat": "Checkmate patterns",
+  "title": "Smothered Mate",
+  "summary": "A lone knight mates a king boxed in by its own men",
+  "explain": [
+   "A smothered mate is delivered by a knight against a king that is completely surrounded by its own pieces, so it cannot move away from the check.",
+   "The classic way to set it up is Philidor's Legacy: knight checks, double check, then a queen sacrifice on g8 forces a rook onto g8 to smother its own king.",
+   "Look for it when the enemy king sits in the corner with pawns on g7 and h7 and a rook nearby."
+  ],
+  "fen": "3qr2k/pp4pp/8/6N1/2Q5/8/PP4PP/5RK1 w - - 0 1",
+  "moves": [
+   "g5f7",
+   "h8g8",
+   "f7h6",
+   "g8h8",
+   "c4g8",
+   "e8g8",
+   "h6f7"
+  ],
+  "notes": [
+   "Nf7+ The knight checks. The king can't take it because the queen on c4 guards f7.",
+   "Kg8 The only move: g7 and h7 are blocked by Black's own pawns.",
+   "Nh6+ Double check! The knight checks, and the queen on c4 now checks along the diagonal too.",
+   "Kh8 The king must move. f8 is covered by the rook on f1, so h8 is the only square.",
+   "Qg8+!! The famous queen sacrifice. The knight guards g8, so the king can't take.",
+   "Rxg8 Black has to capture with the rook, and now the king is walled in by its own pieces.",
+   "Nf7# Smothered mate! The king is surrounded by its own rook and pawns."
+  ],
+  "arrows": [
+   [
+    "g5",
+    "f7"
+   ],
+   [
+    "c4",
+    "g8"
+   ]
+  ],
+  "marks": [
+   "h8"
+  ],
+  "try": {
+   "fen": "r4r1k/pp4pp/2n4N/3Q4/8/8/PP3PPP/6K1 w - - 0 1",
+   "moves": [
+    "d5g8",
+    "f8g8",
+    "h6f7"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "smotheredMate"
+ },
+ {
+  "id": "anastasia",
+  "cat": "Checkmate patterns",
+  "title": "Anastasia's Mate",
+  "summary": "Knight on e7 plus a rook or queen on the h-file",
+  "explain": [
+   "In Anastasia's mate a knight on e7 controls g8 and g6, while a rook or queen gives check along the h-file. The king is trapped between the board edge and its own g7 pawn.",
+   "A typical way in is a knight check on e7 followed by a sacrifice on h7 to drag the king onto the open h-file.",
+   "The pattern is named after the 1803 novel 'Anastasia und das Schachspiel'."
+  ],
+  "fen": "5rk1/pp3ppp/8/5N1Q/8/4R3/qP3PPP/6K1 w - - 0 1",
+  "moves": [
+   "f5e7",
+   "g8h8",
+   "h5h7",
+   "h8h7",
+   "e3h3"
+  ],
+  "notes": [
+   "Ne7+ The knight checks and takes away g8 and g6, the key squares around the corner.",
+   "Kh8 Forced: f8 is blocked by Black's own rook.",
+   "Qxh7+!! A queen sacrifice to drag the king onto the h-file.",
+   "Kxh7 The king has to take.",
+   "Rh3# The rook swings over. The knight covers g6 and g8 and the g7 pawn blocks the rest."
+  ],
+  "arrows": [
+   [
+    "f5",
+    "e7"
+   ],
+   [
+    "h5",
+    "h7"
+   ]
+  ],
+  "marks": [
+   "h7"
+  ],
+  "try": {
+   "fen": "5r1k/pp2Nppp/8/8/4Q3/3R4/PPq2PPP/6K1 w - - 0 1",
+   "moves": [
+    "e4h7",
+    "h8h7",
+    "d3h3"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "anastasiaMate"
+ },
+ {
+  "id": "arabian",
+  "cat": "Checkmate patterns",
+  "title": "Arabian Mate",
+  "summary": "Rook and knight team up in the corner",
+  "explain": [
+   "The Arabian mate is one of the oldest known patterns. A rook checks the king in the corner from the next square, and a knight two squares away guards the rook and covers the last escape square.",
+   "The most common setup is a knight on f6 with the rook arriving on h7 (or g8 against a king on h8).",
+   "When the enemy king is in the corner and your knight reaches f6, ask whether your rook can reach the 7th rank."
+  ],
+  "fen": "r4bk1/1R5p/p7/8/4N3/8/5PPP/6K1 w - - 0 1",
+  "moves": [
+   "e4f6",
+   "g8h8",
+   "b7h7"
+  ],
+  "notes": [
+   "Nf6+ The knight checks and also guards h7 and g8.",
+   "Kh8 The only move: g7 is covered by the rook and f8 is blocked by Black's bishop.",
+   "Rxh7# The rook mates in the corner. The knight protects it and covers g8."
+  ],
+  "arrows": [
+   [
+    "e4",
+    "f6"
+   ],
+   [
+    "b7",
+    "h7"
+   ]
+  ],
+  "marks": [
+   "h8"
+  ],
+  "try": {
+   "fen": "r6k/pp1R4/7p/8/6N1/8/5PPP/6K1 w - - 0 1",
+   "moves": [
+    "g4f6",
+    "a8f8",
+    "d7h7"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "arabianMate"
+ },
+ {
+  "id": "boden",
+  "cat": "Checkmate patterns",
+  "title": "Boden's Mate",
+  "summary": "Two bishops on criss-crossing diagonals",
+  "explain": [
+   "In Boden's mate two bishops attack along crossing diagonals and mate a king that has castled queenside. The king's own pieces on d7, d8 or d1, d2 block its escape.",
+   "The usual trigger is a sacrifice on c6 or c3 that opens the b-pawn's diagonal. Samuel Boden first showed it in Schulder–Boden, London 1853.",
+   "If your opponent castles long, keep an eye on a6 and the long diagonals."
+  ],
+  "fen": "2k1rb1r/ppp3pp/2n2q2/3p1b2/2B2P2/2P1BQ2/PP1N1P1P/2KR3R w - - 0 14",
+  "moves": [
+   "c4d5",
+   "f6c3",
+   "b2c3",
+   "f8a3"
+  ],
+  "notes": [
+   "Bxd5? White grabs a pawn and misses the danger around the king. (Schulder–Boden, London 1853.)",
+   "Qxc3+!! Black throws the queen onto c3 to rip open White's pawn cover.",
+   "bxc3 Forced, and now the a3–c1 diagonal is open.",
+   "Ba3# The f5 bishop covers b1 and c2, own pieces block d1 and d2: Boden's mate."
+  ],
+  "arrows": [
+   [
+    "f6",
+    "c3"
+   ],
+   [
+    "f8",
+    "a3"
+   ]
+  ],
+  "marks": [
+   "c1"
+  ],
+  "try": {
+   "fen": "2kr3r/pp1n1ppp/2n5/8/5B1q/3B1Q2/PPP2PPP/5RK1 w - - 0 1",
+   "moves": [
+    "f3c6",
+    "b7c6",
+    "d3a6"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "bodenMate"
+ },
+ {
+  "id": "epaulette",
+  "cat": "Checkmate patterns",
+  "title": "Epaulette Mate",
+  "summary": "The king's own rooks sit on its shoulders",
+  "explain": [
+   "In the epaulette mate the king stands between two of its own pieces on the back rank, like the shoulder pads (epaulettes) on a uniform. A queen two squares in front gives check and covers the three squares ahead.",
+   "It often appears when a king has walked to g8 with rooks on f8 and h8, or stays on e8 between d8 and f8.",
+   "Spot it by asking: are both side squares of the king blocked by its own pieces?"
+  ],
+  "fen": "5rkr/ppp5/1q2p3/8/8/8/PPP2PPP/3Q2K1 w - - 0 1",
+  "moves": [
+   "d1d3",
+   "b6e3",
+   "d3g6"
+  ],
+  "notes": [
+   "Qd3 The queen eyes g6. Black's king is squeezed between its own rooks on f8 and h8.",
+   "Qe3? Black counterattacks f2 but ignores the threat.",
+   "Qg6# The queen checks from g6 and covers f7, g7 and h7. The rooks block f8 and h8."
+  ],
+  "arrows": [
+   [
+    "d3",
+    "g6"
+   ]
+  ],
+  "marks": [
+   "g8",
+   "f8",
+   "h8"
+  ],
+  "try": {
+   "fen": "5rkr/pp5p/1Q2R1p1/8/5B2/8/PP3PPP/6K1 w - - 0 1",
+   "moves": [
+    "e6g6",
+    "h7g6",
+    "b6g6"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "epauletteMate"
+ },
+ {
+  "id": "dovetail",
+  "cat": "Checkmate patterns",
+  "title": "Dovetail Mate",
+  "summary": "Queen mates diagonally, the king's men block its retreat",
+  "explain": [
+   "In the dovetail (or Cozio's) mate the queen checks from a square diagonally next to the king and is protected. The two squares behind the king are blocked by its own pieces, so the shape looks like a dovetail joint.",
+   "Carlo Cozio published the classic example in 1766: 1.Qh6+ Kg3 2.Qh2#.",
+   "Look for it when the enemy king has wandered up the board and its own pieces sit right behind it."
+  ],
+  "fen": "8/8/1Q6/8/6pk/5q2/8/6K1 w - - 0 1",
+  "moves": [
+   "b6h6",
+   "h4g3",
+   "h6h2"
+  ],
+  "notes": [
+   "Qh6+ The queen checks along the h-file and also covers g5.",
+   "Kg3 The king's only square.",
+   "Qh2# The queen is next to the king, guarded by White's king. Black's queen and pawn block f3 and g4."
+  ],
+  "arrows": [
+   [
+    "b6",
+    "h6"
+   ]
+  ],
+  "marks": [
+   "g3"
+  ],
+  "try": {
+   "fen": "4r3/pp2kp2/4p3/1Q6/3R4/8/PP3PPP/2B3K1 w - - 0 1",
+   "moves": [
+    "b5c5",
+    "e7f6",
+    "c5g5"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "dovetailMate"
+ },
+ {
+  "id": "hook",
+  "cat": "Checkmate patterns",
+  "title": "Hook Mate",
+  "summary": "Rook, knight and pawn link up like a chain",
+  "explain": [
+   "In the hook mate a rook checks the king from the next square. The rook is protected by a knight, and the knight is protected by a pawn, so the three pieces form a hook.",
+   "One of the king's own pawns usually blocks the last escape square.",
+   "It is a handy pattern in the middlegame when you have a strong pawn deep in the enemy position supporting a knight."
+  ],
+  "fen": "1R6/pp2kp2/8/3PP3/6N1/8/5PPP/6K1 w - - 0 1",
+  "moves": [
+   "g4f6",
+   "a7a6",
+   "b8e8"
+  ],
+  "notes": [
+   "Nf6 The knight lands on f6, protected by e5, covering d7 and e8. The king has no moves left.",
+   "a6 Black has no defence and can only push a pawn.",
+   "Re8# The rook checks next to the king, guarded by the knight, which is guarded by the pawn."
+  ],
+  "arrows": [
+   [
+    "g4",
+    "f6"
+   ],
+   [
+    "b8",
+    "e8"
+   ]
+  ],
+  "marks": [
+   "e7"
+  ],
+  "try": {
+   "fen": "4k3/pR1r1ppp/2N4b/3P4/8/p1Q5/P4PPP/6K1 w - - 0 1",
+   "moves": [
+    "b7b8",
+    "d7d8",
+    "b8d8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "hookMate"
+ },
+ {
+  "id": "kill-box",
+  "cat": "Checkmate patterns",
+  "title": "Kill-Box Mate",
+  "summary": "Rook next to the king, queen guarding it diagonally",
+  "explain": [
+   "In the kill-box mate a rook checks from the square next to the king and is protected by the queen from a diagonal. Rook and queen together seal a 3x3 box around the king.",
+   "A common version is a queen on h6 and a rook landing on f8 against a king on g8 with no g7 pawn.",
+   "Whenever your queen reaches h6 near a weakened king, see if a rook can land on the back rank next to it."
+  ],
+  "fen": "r4rk1/pp5p/6pQ/8/8/8/PP3RPP/5RK1 w - - 0 1",
+  "moves": [
+   "f2f8",
+   "a8f8",
+   "f1f8"
+  ],
+  "notes": [
+   "Rxf8+ White trades on f8. The queen on h6 is watching f8 through g7.",
+   "Rxf8 Black recaptures. The king can't, because f8 is guarded.",
+   "Rxf8# The rook checks next to the king and the queen guards it: no square in the box is free."
+  ],
+  "arrows": [
+   [
+    "h6",
+    "f8"
+   ]
+  ],
+  "marks": [
+   "g8"
+  ],
+  "try": {
+   "fen": "4kr2/pp6/8/p7/1pQ5/8/P1Rb1PPP/6K1 w - - 0 1",
+   "moves": [
+    "c4e6",
+    "e8d8",
+    "c2c8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "killBoxMate"
+ },
+ {
+  "id": "vukovic",
+  "cat": "Checkmate patterns",
+  "title": "Vuković's Mate",
+  "summary": "Rook mates on the edge, knight guards the side squares",
+  "explain": [
+   "In Vuković's mate a rook checks the king on the edge from the next square. A third piece (often the king or a pawn) protects the rook, and a knight covers the remaining escape squares.",
+   "It is named after Vladimir Vuković, who wrote a famous book on attacking the king.",
+   "It shows up a lot in endgames where your king helps the rook."
+  ],
+  "fen": "4k3/R7/5K2/6N1/7p/8/8/8 w - - 0 1",
+  "moves": [
+   "g5e6",
+   "h4h3",
+   "a7e7"
+  ],
+  "notes": [
+   "Ne6 The knight takes d8 and f8 away. Black's king is stuck on e8.",
+   "h3 Black can only push the pawn.",
+   "Re7# The rook checks next to the king, protected by White's king. The knight covers d8 and f8."
+  ],
+  "arrows": [
+   [
+    "g5",
+    "e6"
+   ],
+   [
+    "a7",
+    "e7"
+   ]
+  ],
+  "marks": [
+   "e8"
+  ],
+  "try": {
+   "fen": "6kr/p6R/p5P1/4p2N/8/8/P4PPP/6K1 w - - 0 1",
+   "moves": [
+    "h5f6",
+    "g8f8",
+    "h7f7"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "vukovicMate"
+ },
+ {
+  "id": "greco",
+  "cat": "Checkmate patterns",
+  "title": "Greco's Mate",
+  "summary": "Bishop seals g8, queen or rook mates on the h-file",
+  "explain": [
+   "In Greco's mate a bishop on the a2–g8 diagonal takes away g8, the king's own g7 pawn blocks another square, and a queen or rook delivers mate on the h-file.",
+   "It often follows a sacrifice on h7 that opens the h-file. Gioachino Greco recorded such attacks in the 1600s.",
+   "If your bishop points at g8 and the h-file can be opened, look for this mate."
+  ],
+  "fen": "5r1k/ppp1q1pp/8/8/2B5/8/PPP1Q3/2K4R w - - 0 1",
+  "moves": [
+   "h1h7",
+   "h8h7",
+   "e2h5"
+  ],
+  "notes": [
+   "Rxh7+! The rook rips open the h-file. g8 is covered by the c4 bishop, so the king must take.",
+   "Kxh7 Forced.",
+   "Qh5# The queen mates on the h-file. The bishop guards g8 and Black's g7 pawn blocks g7."
+  ],
+  "arrows": [
+   [
+    "c4",
+    "g8"
+   ],
+   [
+    "h1",
+    "h7"
+   ]
+  ],
+  "marks": [
+   "h7"
+  ],
+  "try": {
+   "fen": "7k/pp4p1/4B3/3Rn3/2p3r1/6Q1/P4PPP/6K1 w - - 0 1",
+   "moves": [
+    "g3h3",
+    "g4h4",
+    "h3h4"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "opera",
+  "cat": "Checkmate patterns",
+  "title": "Opera Mate",
+  "summary": "Morphy's famous finish: rook mates, bishop protects",
+  "explain": [
+   "In the Opera mate a rook checks the king on the back rank and is protected by a bishop from far away. An enemy pawn (usually f7) blocks the last escape square.",
+   "It is named after Paul Morphy's game against the Duke of Brunswick and Count Isouard, played in a box at the Paris Opera in 1858.",
+   "Morphy won by developing fast and using pins to tear open the uncastled king."
+  ],
+  "fen": "3rkb1r/p2nqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR3R w k - 3 13",
+  "moves": [
+   "d1d7",
+   "d8d7",
+   "h1d1",
+   "e7e6",
+   "b5d7",
+   "f6d7",
+   "b3b8",
+   "d7b8",
+   "d1d8"
+  ],
+  "notes": [
+   "Rxd7! Morphy gives up a rook to keep the pinned pieces under fire. (Paris Opera, 1858.)",
+   "Rxd7 Black takes back.",
+   "Rd1 The other rook joins, piling up on the pinned rook on d7.",
+   "Qe6 Black unpins by offering a queen trade.",
+   "Bxd7+ White removes a defender with check.",
+   "Nxd7 Forced.",
+   "Qb8+!! The queen sacrifice drags the knight away from guarding d8.",
+   "Nxb8 The only move.",
+   "Rd8# The rook mates, protected by the g5 bishop. The f7 pawn blocks the king."
+  ],
+  "arrows": [
+   [
+    "d1",
+    "d7"
+   ]
+  ],
+  "marks": [
+   "e8"
+  ],
+  "try": {
+   "fen": "2r1k3/pp3p2/8/2n1p3/7B/3Q4/P2R1PPP/6K1 w - - 0 1",
+   "moves": [
+    "d3d8",
+    "c8d8",
+    "d2d8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "double-bishop",
+  "cat": "Checkmate patterns",
+  "title": "Double Bishop Mate",
+  "summary": "Two bishops on neighbouring diagonals",
+  "explain": [
+   "Two bishops standing on neighbouring diagonals can mate a king in the corner: one gives check, the other covers the escape square next to it.",
+   "Often the long diagonal is blocked by a knight or pawn, so a sacrifice is needed to open it, as in the demo.",
+   "A bishop pair aimed at a castled king is a serious attacking weapon."
+  ],
+  "fen": "4r2k/pp4pp/5n2/q7/2BQ4/8/PB3PPP/6K1 w - - 0 1",
+  "moves": [
+   "d4f6",
+   "g7f6",
+   "b2f6"
+  ],
+  "notes": [
+   "Qxf6!! The queen takes the knight that blocks the long diagonal.",
+   "gxf6 Black grabs the queen, but this opens g7.",
+   "Bxf6# The b2 bishop checks along the diagonal and the c4 bishop covers g8. h7 is blocked."
+  ],
+  "arrows": [
+   [
+    "b2",
+    "h8"
+   ],
+   [
+    "c4",
+    "g8"
+   ]
+  ],
+  "marks": [
+   "h8"
+  ],
+  "try": {
+   "fen": "4n2k/p2Q3p/8/6B1/4r3/pB6/P4PPP/6K1 w - - 0 1",
+   "moves": [
+    "d7e8",
+    "e4e8",
+    "g5f6"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "doubleBishopMate"
+ },
+ {
+  "id": "damiano",
+  "cat": "Checkmate patterns",
+  "title": "Damiano's Mate",
+  "summary": "Queen mates on h7, supported by a pawn on g6",
+  "explain": [
+   "In Damiano's mate a pawn on g6 supports the queen on h7 and also covers f7. The king's own pieces block the rest.",
+   "Pedro Damiano published the idea in 1512: sacrifice on h8 to open the h-file, then bring the queen to h7.",
+   "A pawn deep on g6 near a castled king is often a sign that a mate like this is close."
+  ],
+  "fen": "4qrk1/ppp3p1/6P1/8/8/3Q4/PPP5/1K5R w - - 0 1",
+  "moves": [
+   "h1h8",
+   "g8h8",
+   "d3h3",
+   "h8g8",
+   "h3h7"
+  ],
+  "notes": [
+   "Rh8+! The rook sacrifices itself to clear the h-file with tempo.",
+   "Kxh8 Forced: f7 is covered by the g6 pawn.",
+   "Qh3+ The queen takes over the open h-file with check.",
+   "Kg8 The king runs back. h7 is guarded by the pawn.",
+   "Qh7# The queen mates on h7, protected by the g6 pawn, which also covers f7."
+  ],
+  "arrows": [
+   [
+    "h1",
+    "h8"
+   ],
+   [
+    "d3",
+    "h3"
+   ]
+  ],
+  "marks": [
+   "g8"
+  ],
+  "try": {
+   "fen": "6k1/pp4p1/6PQ/1nbR4/7p/7r/P4PPP/6K1 w - - 0 1",
+   "moves": [
+    "d5d8",
+    "c5f8",
+    "h6h7"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "lolli",
+  "cat": "Checkmate patterns",
+  "title": "Lolli's Mate",
+  "summary": "Queen and pawn break into a fianchetto",
+  "explain": [
+   "Lolli's mate attacks a king behind a fianchetto (pawns on f7, g6, h7). A pawn on f6 guards g7, and the queen mates on g7.",
+   "The queen usually gets there via h6. Once pawn and queen are in place there is often no defence.",
+   "Giambattista Lolli described the pattern in 1763. If you can get a pawn to f6 against a fianchetto, look for it."
+  ],
+  "fen": "5rk1/pp3p1p/5Pp1/8/8/q7/PP1Q1PPP/6K1 w - - 0 1",
+  "moves": [
+   "d2h6",
+   "a3b2",
+   "h6g7"
+  ],
+  "notes": [
+   "Qh6! The queen slips next to the weak dark squares. The f6 pawn already guards g7.",
+   "Qxb2 Black grabs a pawn. There is no good defence to Qg7 anyway.",
+   "Qg7# The queen mates on g7, protected by the f6 pawn."
+  ],
+  "arrows": [
+   [
+    "d2",
+    "h6"
+   ],
+   [
+    "f6",
+    "g7"
+   ]
+  ],
+  "marks": [
+   "g8"
+  ],
+  "try": {
+   "fen": "6k1/pp1b1p1p/2p2Pp1/8/7Q/3r4/P1n2PPP/5RK1 w - - 0 1",
+   "moves": [
+    "h4h6",
+    "d7e8",
+    "h6g7"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "kq-k",
+  "cat": "Basic checkmates",
+  "title": "King and Queen vs King",
+  "summary": "Shrink the box, then bring your king",
+  "explain": [
+   "With king and queen you can always force mate. Keep the queen a knight's jump from the enemy king: this shrinks its box every move without giving check.",
+   "Once the king is stuck on the edge with two squares left, stop moving the queen and walk your king over to help.",
+   "Beware stalemate! Always check that the enemy king still has a legal move after your queen move."
+  ],
+  "fen": "8/8/8/4k3/8/8/8/3QK3 w - - 0 1",
+  "moves": [
+   "d1d3",
+   "e5e6",
+   "d3d4",
+   "e6f5",
+   "d4e3",
+   "f5g4",
+   "e3f2",
+   "g4g5",
+   "f2f3",
+   "g5g6",
+   "f3f4",
+   "g6g7",
+   "f4f5",
+   "g7h6",
+   "f5g4",
+   "h6h7",
+   "g4g5",
+   "h7h8",
+   "e1f2",
+   "h8h7",
+   "f2f3",
+   "h7h8",
+   "f3f4",
+   "h8h7",
+   "f4f5",
+   "h7h8",
+   "f5f6",
+   "h8h7",
+   "g5g7"
+  ],
+  "notes": [
+   "Qd3 The queen sits a knight's jump from the king. Black is boxed in on the e–h files.",
+   "Ke6 Black stays as central as it can.",
+   "Qd4 Another knight's jump. Ranks 1–4 and the d-file are now off-limits.",
+   "Kf5 Black heads for the side.",
+   "Qe3 Shadow the king again: the e-file is closed.",
+   "Kg4 The king keeps running.",
+   "Qf2 The f-file is cut. Black is trapped on the g- and h-files.",
+   "Kg5 Black climbs back up.",
+   "Qf3 Push the box up a rank.",
+   "Kg6 Black tries to stay off the edge.",
+   "Qf4 The box is now just the g- and h-files, ranks 5–8.",
+   "Kg7 The king is running out of room.",
+   "Qf5 Only a few squares remain.",
+   "Kh6 Black is pushed to the edge.",
+   "Qg4 The king is stuck on the h-file.",
+   "Kh7 Only the h-file squares are left.",
+   "Qg5 Two squares left: h7 and h8. Stop here — the queen can't mate alone.",
+   "Kh8 Black has just h7 and h8.",
+   "Kf2 Now march the king up. Careful: Qg6 now would be stalemate!",
+   "Kh7 Black can only shuffle between h7 and h8.",
+   "Kf3 The king keeps coming.",
+   "Kh8 Back and forth.",
+   "Kf4 Keep coming: the target square is f6.",
+   "Kh7 Black can only wait.",
+   "Kf5 One more step.",
+   "Kh8 Still shuffling.",
+   "Kf6 The king arrives and guards g7.",
+   "Kh7 The only move.",
+   "Qg7# The queen mates on g7, protected by the king."
+  ],
+  "arrows": [
+   [
+    "d1",
+    "d3"
+   ]
+  ],
+  "marks": [
+   "h7"
+  ],
+  "try": {
+   "fen": "3k4/8/5K2/8/2Q5/8/8/8 w - - 0 1",
+   "moves": [
+    "f6e6",
+    "d8e8",
+    "c4c8"
+   ],
+   "prompt": "White to move — mate in 2 (don't stalemate!)"
+  },
+  "theme": ""
+ },
+ {
+  "id": "kr-k",
+  "cat": "Basic checkmates",
+  "title": "King and Rook vs King",
+  "summary": "The box method: rook cuts, king pushes",
+  "explain": [
+   "A rook can't mate alone, so the king must help. Use the rook to cut the enemy king off on one side of a line, then bring your king closer.",
+   "When the two kings face each other with one square between them (opposition), give a rook check: the enemy king must step back a rank.",
+   "If the kings aren't facing each other, make a waiting rook move along its line and try again. Never leave your rook where the king can take it."
+  ],
+  "fen": "8/8/8/4k3/7R/2K5/8/8 w - - 0 1",
+  "moves": [
+   "c3d3",
+   "e5d5",
+   "h4h5",
+   "d5e6",
+   "d3d4",
+   "e6d6",
+   "h5h6",
+   "d6e7",
+   "d4d5",
+   "e7d7",
+   "h6h7",
+   "d7e8",
+   "d5d6",
+   "e8d8",
+   "h7h8"
+  ],
+  "notes": [
+   "Kd3 The rook keeps Black above the 4th rank. White's king steps closer.",
+   "Kd5 Black blocks the way: the kings now face each other.",
+   "Rh5+ With the kings in opposition, a rook check pushes the king back a rank.",
+   "Ke6 Black stays as close to the centre as it can.",
+   "Kd4 White's king follows.",
+   "Kd6 Again the kings face each other.",
+   "Rh6+ Check, and the box shrinks again.",
+   "Ke7 The king is pushed back.",
+   "Kd5 Follow with the king.",
+   "Kd7 Opposition once more.",
+   "Rh7+ The king is pushed to the back rank.",
+   "Ke8 Black reaches the back rank.",
+   "Kd6 Close in.",
+   "Kd8 Black faces the king again.",
+   "Rh8# Rook check on the edge with the kings in opposition: checkmate."
+  ],
+  "arrows": [
+   [
+    "h4",
+    "a4"
+   ]
+  ],
+  "marks": [
+   "d8"
+  ],
+  "try": {
+   "fen": "7k/R7/5K2/8/8/8/8/8 w - - 0 1",
+   "moves": [
+    "f6g6",
+    "h8g8",
+    "a7a8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "two-rooks",
+  "cat": "Basic checkmates",
+  "title": "Two Rooks Ladder",
+  "summary": "Rooks take turns checking up the board",
+  "explain": [
+   "Two rooks (or queen and rook) mate without help from the king. One rook cuts the king off along a rank, the other checks one rank further. Then they swap jobs, climbing like a ladder.",
+   "If the enemy king comes close to one of your rooks, move that rook to the far side of the board, staying on the same rank.",
+   "Keep the rooks on different files so they never get in each other's way."
+  ],
+  "fen": "8/8/8/8/6k1/8/1R6/R3K3 w - - 0 1",
+  "moves": [
+   "a1a4",
+   "g4f5",
+   "b2b5",
+   "f5e6",
+   "a4a6",
+   "e6d7",
+   "b5b7",
+   "d7c8",
+   "b7h7",
+   "c8d8",
+   "a6a8"
+  ],
+  "notes": [
+   "Ra4+ The first rook checks and cuts the king off from the bottom of the board.",
+   "Kf5 The king must go up.",
+   "Rb5+ The second rook checks one rank higher; the first rook still guards the 4th rank.",
+   "Ke6 The king climbs again.",
+   "Ra6+ The rooks take turns: up another rank.",
+   "Kd7 The king heads toward the b7 square to bother the rooks.",
+   "Rb7+ Check on the 7th rank.",
+   "Kc8 Now the king attacks the rook on b7.",
+   "Rh7 Move the rook to the far side but keep it on the 7th rank.",
+   "Kd8 The king steps away from the rook.",
+   "Ra8# The other rook mates on the back rank."
+  ],
+  "arrows": [
+   [
+    "a1",
+    "a4"
+   ],
+   [
+    "b2",
+    "b5"
+   ]
+  ],
+  "marks": [
+   "d8"
+  ],
+  "try": {
+   "fen": "8/3k4/R7/2K5/8/4R3/8/8 w - - 0 1",
+   "moves": [
+    "a6a8",
+    "d7c7",
+    "e3e7"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "two-bishops",
+  "cat": "Basic checkmates",
+  "title": "Two Bishops Mate",
+  "summary": "Drive the king to a corner, then mate",
+  "explain": [
+   "Two bishops can force mate, but only in a corner. The bishops work side by side on neighbouring diagonals to build a wall, while your king takes away squares from the front.",
+   "In the final phase the king stands a knight's move or a diagonal step from the corner. One bishop covers the escape square, the other gives the mating check.",
+   "Watch out for stalemate: the cornered king often has just one or two squares left."
+  ],
+  "fen": "k7/8/2K1B3/8/8/8/5B2/8 w - - 0 1",
+  "moves": [
+   "c6b6",
+   "a8b8",
+   "f2g3",
+   "b8a8",
+   "e6d5"
+  ],
+  "notes": [
+   "Kb6 The king takes a7 and b7 away.",
+   "Kb8 Black shuffles between a8 and b8.",
+   "Bg3+ The dark-squared bishop checks and forces the king into the corner.",
+   "Ka8 The only square.",
+   "Bd5# The light-squared bishop gives the final check along the long diagonal."
+  ],
+  "arrows": [
+   [
+    "f2",
+    "g3"
+   ],
+   [
+    "e6",
+    "d5"
+   ]
+  ],
+  "marks": [
+   "a8"
+  ],
+  "try": {
+   "fen": "5B1k/8/6K1/8/8/5B2/8/8 w - - 0 1",
+   "moves": [
+    "f8g7",
+    "h8g8",
+    "f3d5"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "bishop-knight",
+  "cat": "Basic checkmates",
+  "title": "Bishop and Knight Mate",
+  "summary": "Advanced: mate in the bishop's corner",
+  "explain": [
+   "This is an advanced ending. With bishop and knight you can only force mate in a corner of the same colour as your bishop, and it can take up to 33 moves.",
+   "Here we only show the final phase: the king is already in the right corner and the pieces work together for the last checks.",
+   "Learn the basic mates first, then study the 'W manoeuvre' that drives the king from the wrong corner to the right one."
+  ],
+  "fen": "k2N4/8/1K6/1B6/8/8/8/8 w - - 0 1",
+  "moves": [
+   "b5a6",
+   "a8b8",
+   "d8c6",
+   "b8a8",
+   "a6b7"
+  ],
+  "notes": [
+   "Ba6 A quiet move: the bishop takes away b7 and c8.",
+   "Kb8 The king's only move.",
+   "Nc6+ The knight checks and drives the king back into the corner.",
+   "Ka8 Forced.",
+   "Bb7# The bishop mates, protected by the king. The knight covers b8."
+  ],
+  "arrows": [
+   [
+    "b5",
+    "a6"
+   ]
+  ],
+  "marks": [
+   "a8"
+  ],
+  "try": {
+   "fen": "8/6B1/8/5N2/8/7K/8/7k w - - 0 1",
+   "moves": [
+    "f5g3",
+    "h1g1",
+    "g7d4"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "fork",
+  "cat": "Tactics",
+  "title": "The Fork",
+  "summary": "One piece attacks two targets at once",
+  "explain": [
+   "A fork is a single move that attacks two (or more) enemy pieces at the same time. Your opponent can usually save only one of them.",
+   "Knights are famous forkers because their jumps are hard to see coming, but pawns, bishops, rooks, queens and even kings can fork too.",
+   "The strongest forks include a check, so the opponent has no time to save the other piece."
+  ],
+  "fen": "r3k2r/pp3ppp/8/1N6/8/8/PPP2PPP/4K2R w Kk - 0 1",
+  "moves": [
+   "b5c7",
+   "e8e7",
+   "c7a8"
+  ],
+  "notes": [
+   "Nc7+ The knight checks the king and attacks the rook on a8 at the same time.",
+   "Ke7 Black must deal with the check first.",
+   "Nxa8 White collects the rook."
+  ],
+  "arrows": [
+   [
+    "c7",
+    "e8"
+   ],
+   [
+    "c7",
+    "a8"
+   ]
+  ],
+  "marks": [
+   "a8"
+  ],
+  "try": {
+   "fen": "2q3k1/pp3ppp/8/3N4/8/8/PPP2PPP/6K1 w - - 0 1",
+   "moves": [
+    "d5e7",
+    "g8h8",
+    "e7c8"
+   ],
+   "prompt": "White to move — win the queen"
+  },
+  "theme": "fork"
+ },
+ {
+  "id": "pin",
+  "cat": "Tactics",
+  "title": "The Pin",
+  "summary": "Absolute vs relative pins",
+  "explain": [
+   "A pin attacks a piece that can't move without exposing something more valuable behind it. Bishops, rooks and queens make pins.",
+   "In an absolute pin the piece behind is the king, so moving the pinned piece is illegal. In a relative pin the piece behind is, say, the queen: moving is legal but costs material.",
+   "Pile up on a pinned piece, or attack it with a pawn: it can't run away."
+  ],
+  "fen": "4k3/ppp1b2p/8/5P2/8/8/PPP3PP/4R1K1 w - - 0 1",
+  "moves": [
+   "f5f6",
+   "e8f7",
+   "f6e7"
+  ],
+  "notes": [
+   "f6! The e7 bishop is pinned to the king by the e1 rook, so it can't legally move. Now a pawn attacks it.",
+   "Kf7 Black steps off the e-file, but the bishop is still attacked.",
+   "fxe7 The pawn wins the bishop, and the rook stops the king taking back."
+  ],
+  "arrows": [
+   [
+    "e1",
+    "e8"
+   ]
+  ],
+  "marks": [
+   "e7"
+  ],
+  "try": {
+   "fen": "r2q1rk1/ppp2ppp/5n2/6B1/4P3/2N5/PPP1QPPP/R3R1K1 w - - 0 1",
+   "moves": [
+    "e4e5",
+    "f6d5",
+    "g5d8"
+   ],
+   "prompt": "White to move — the knight is pinned to the queen. Attack it and win material"
+  },
+  "theme": "pin"
+ },
+ {
+  "id": "skewer",
+  "cat": "Tactics",
+  "title": "The Skewer",
+  "summary": "Attack a big piece, win the one behind it",
+  "explain": [
+   "A skewer is a pin in reverse: a valuable piece is attacked, and when it moves out of the way, the piece behind it is captured.",
+   "The most common skewer is a check along a line: the king must move and the queen or rook behind it is lost.",
+   "Kings and queens on the same line as your rook or bishop are an invitation to skewer."
+  ],
+  "fen": "8/p4ppp/2k4q/8/8/8/5PPP/R5K1 w - - 0 1",
+  "moves": [
+   "a1a6",
+   "c6b5",
+   "a6h6"
+  ],
+  "notes": [
+   "Ra6+ The rook checks along the 6th rank. Behind the king sits the queen on h6.",
+   "Kb5 The king must step off the rank.",
+   "Rxh6 The rook takes the queen. Even after gxh6, White has won queen for rook."
+  ],
+  "arrows": [
+   [
+    "a1",
+    "a6"
+   ],
+   [
+    "a6",
+    "h6"
+   ]
+  ],
+  "marks": [
+   "h6"
+  ],
+  "try": {
+   "fen": "7r/8/8/4k3/8/8/5PPP/2B3K1 w - - 0 1",
+   "moves": [
+    "c1b2",
+    "e5e6",
+    "b2h8"
+   ],
+   "prompt": "White to move — win the rook"
+  },
+  "theme": "skewer"
+ },
+ {
+  "id": "discovered",
+  "cat": "Tactics",
+  "title": "Discovered Attack",
+  "summary": "Move one piece, unleash another",
+  "explain": [
+   "A discovered attack happens when one piece moves out of the way and uncovers an attack by the piece behind it. Now two pieces threaten something at once.",
+   "It is strongest when the uncovered piece gives check (a discovered check): the moving piece is then free to grab anything it attacks.",
+   "Look for your bishops, rooks and queen lined up behind your own pieces."
+  ],
+  "fen": "r2q3k/pp3p1p/8/4N3/8/8/PB3PPP/6K1 w - - 0 1",
+  "moves": [
+   "e5c6",
+   "h8g8",
+   "c6d8",
+   "a8d8"
+  ],
+  "notes": [
+   "Nc6+! The knight jumps away with a discovered check from b2, and now attacks the queen.",
+   "Kg8 Black must answer the check and has no time to save the queen.",
+   "Nxd8 White wins the queen.",
+   "Rxd8 Black only gets a knight back."
+  ],
+  "arrows": [
+   [
+    "b2",
+    "h8"
+   ],
+   [
+    "e5",
+    "c6"
+   ]
+  ],
+  "marks": [
+   "d8"
+  ],
+  "try": {
+   "fen": "5rk1/pp2qppp/8/8/4B3/8/PP3PPP/4R1K1 w - - 0 1",
+   "moves": [
+    "e4h7",
+    "g8h7",
+    "e1e7"
+   ],
+   "prompt": "White to move — win the queen"
+  },
+  "theme": "discoveredAttack"
+ },
+ {
+  "id": "double-check",
+  "cat": "Tactics",
+  "title": "Double Check",
+  "summary": "Two checks at once: only the king can move",
+  "explain": [
+   "A double check is a discovered check where the moving piece also gives check. The defender can't block or capture both checking pieces, so the king must move.",
+   "If the king has no safe square, a double check is mate, even when one of the checking pieces is hanging.",
+   "Réti–Tartakower (Vienna 1910) is the famous example: a queen sacrifice followed by a double check and mate."
+  ],
+  "fen": "rnb1kb1r/pp3ppp/2p5/4q3/4n3/3Q4/PPPB1PPP/2KR1BNR w kq - 0 9",
+  "moves": [
+   "d3d8",
+   "e8d8",
+   "d2g5",
+   "d8c7",
+   "g5d8"
+  ],
+  "notes": [
+   "Qd8+!! Réti sacrifices the queen; the d1 rook supports it. (Réti–Tartakower, Vienna 1910.)",
+   "Kxd8 Forced.",
+   "Bg5+ Double check: the bishop checks and the rook on d1 checks too. Only a king move helps.",
+   "Kc7 Black's best try (Ke8 allows Rd8#).",
+   "Bd8# The bishop mates, protected by the rook."
+  ],
+  "arrows": [
+   [
+    "d3",
+    "d8"
+   ]
+  ],
+  "marks": [
+   "c7"
+  ],
+  "try": {
+   "fen": "4k3/pp1p1pb1/2prN3/8/2R4B/8/Pn2QPPP/6K1 w - - 0 1",
+   "moves": [
+    "e6c7",
+    "e8f8",
+    "e2e8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "doubleCheck"
+ },
+ {
+  "id": "deflection",
+  "cat": "Tactics",
+  "title": "Deflection",
+  "summary": "Lure a defender away from its job",
+  "explain": [
+   "Deflection forces or tempts a defending piece away from the square or piece it is guarding. Once it leaves, the thing it protected falls.",
+   "The classic case is a single piece guarding your opponent's back rank. Attack it, or offer it something to take, and the mate comes through.",
+   "Ask of every enemy defender: what is it guarding, and can I make it move?"
+  ],
+  "fen": "6k1/pp1q1ppp/8/8/8/3B4/PPr2PPP/4R1K1 w - - 0 1",
+  "moves": [
+   "d3f5",
+   "d7f5",
+   "e1e8"
+  ],
+  "notes": [
+   "Bf5! The bishop attacks the queen, which is the only guard of e8.",
+   "Qxf5 Black takes the bait, and the queen leaves the back rank.",
+   "Re8# The defender was deflected, so the rook mates on e8."
+  ],
+  "arrows": [
+   [
+    "d3",
+    "f5"
+   ],
+   [
+    "e1",
+    "e8"
+   ]
+  ],
+  "marks": [
+   "g8"
+  ],
+  "try": {
+   "fen": "5qkr/pp3ppp/8/3B4/8/1Q6/P4PPP/2R3K1 w - - 0 1",
+   "moves": [
+    "d5f7",
+    "f8f7",
+    "c1c8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "deflection"
+ },
+ {
+  "id": "attraction",
+  "cat": "Tactics",
+  "title": "Decoy (Attraction)",
+  "summary": "Lure a piece onto a fatal square",
+  "explain": [
+   "A decoy (also called attraction) uses a sacrifice to drag an enemy piece, often the king, onto a particular square where it can be forked, mated or skewered.",
+   "It is the opposite of deflection: instead of pulling a piece away from somewhere, you pull it to somewhere.",
+   "Typical signs: a fork or mate that would work if only the king stood one square over."
+  ],
+  "fen": "6k1/pp3pp1/3q4/4N3/8/8/PP3PP1/1K5R w - - 0 1",
+  "moves": [
+   "h1h8",
+   "g8h8",
+   "e5f7",
+   "h8g8",
+   "f7d6"
+  ],
+  "notes": [
+   "Rh8+! The rook sacrifice lures the king to h8.",
+   "Kxh8 Forced: f8 and h7 are covered by the rook.",
+   "Nxf7+ Now the king on h8 and the queen on d6 are forked.",
+   "Kg8 Black must move the king.",
+   "Nxd6 White wins the queen. Rook for queen and pawn is a great deal."
+  ],
+  "arrows": [
+   [
+    "h1",
+    "h8"
+   ],
+   [
+    "e5",
+    "f7"
+   ]
+  ],
+  "marks": [
+   "d6"
+  ],
+  "try": {
+   "fen": "6kr/pp3pp1/2B5/4R1nN/1Q6/8/P4PPP/6K1 w - - 0 1",
+   "moves": [
+    "b4f8",
+    "g8f8",
+    "e5e8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "attraction"
+ },
+ {
+  "id": "overloading",
+  "cat": "Tactics",
+  "title": "Overloading",
+  "summary": "One defender, two jobs: too much work",
+  "explain": [
+   "A piece is overloaded when it has to guard two things at once. Make it deal with one job and the other one falls.",
+   "Count the defenders: if a single piece is the only guard of two squares or pieces, attack one of them.",
+   "Captures with check are the best way to exploit an overloaded piece, because the opponent has no time to fix things."
+  ],
+  "fen": "2r3k1/pp1q1ppp/8/8/2Q5/8/PP3PPP/4R1K1 w - - 0 1",
+  "moves": [
+   "c4c8",
+   "d7c8",
+   "e1e8"
+  ],
+  "notes": [
+   "Qxc8+! The black queen guards both the c8 rook and the e8 square. It can't do both.",
+   "Qxc8 Black recaptures, and e8 is left unguarded.",
+   "Re8# The overloaded queen gave up its other job: back-rank mate."
+  ],
+  "arrows": [
+   [
+    "c4",
+    "c8"
+   ],
+   [
+    "d7",
+    "e8"
+   ]
+  ],
+  "marks": [
+   "e8"
+  ],
+  "try": {
+   "fen": "3qr1k1/pp3ppp/8/8/3b4/8/PP3QPP/4R1K1 w - - 0 1",
+   "moves": [
+    "e1e8",
+    "d8e8",
+    "f2d4"
+   ],
+   "prompt": "White to move — the queen guards e8 and d4. Win a piece"
+  },
+  "theme": ""
+ },
+ {
+  "id": "zwischenzug",
+  "cat": "Tactics",
+  "title": "Zwischenzug (In-Between Move)",
+  "summary": "Don't recapture on autopilot",
+  "explain": [
+   "A zwischenzug (German for 'in-between move') is a surprise move played before the expected one, usually before taking back a piece.",
+   "Checks and big threats make the best in-between moves, because your opponent has to respond and the recapture is still there next move.",
+   "Before you automatically recapture, always ask: is there a check or capture I can play first?"
+  ],
+  "fen": "r2qr1k1/ppp2ppp/8/8/2B5/8/PPP2PPP/3Q1RK1 b - - 0 1",
+  "moves": [
+   "d8d1",
+   "c4f7",
+   "g8f7",
+   "f1d1"
+  ],
+  "notes": [
+   "Qxd1 Black offers to trade queens. The 'obvious' reply is to take back at once.",
+   "Bxf7+! An in-between move: first grab a pawn with check.",
+   "Kxf7 Black must answer the check, and the queen on d1 is still hanging.",
+   "Rxd1 Now White takes back the queen, a clean pawn up with Black's king exposed."
+  ],
+  "arrows": [
+   [
+    "c4",
+    "f7"
+   ]
+  ],
+  "marks": [
+   "f7"
+  ],
+  "try": {
+   "fen": "4r1k1/ppp2pp1/7p/8/8/7P/PPP2PPK/R2qR3 w - - 0 1",
+   "moves": [
+    "e1e8",
+    "g8h7",
+    "a1d1"
+   ],
+   "prompt": "Black just traded queens with ...Qxd1. White to move — find the in-between move"
+  },
+  "theme": "intermezzo"
+ },
+ {
+  "id": "x-ray",
+  "cat": "Tactics",
+  "title": "X-Ray",
+  "summary": "Attacking or defending through a piece",
+  "explain": [
+   "An x-ray is an attack or defence that goes through another piece. A rook behind an enemy rook on the same file still 'sees' the square beyond it.",
+   "When the piece in between moves away or is exchanged, the hidden attack comes to life.",
+   "X-rays are common in rook and queen battles on open files and on the long diagonals."
+  ],
+  "fen": "3r2k1/5ppp/8/Q2r4/8/8/1q3PPP/3R2K1 w - - 0 1",
+  "moves": [
+   "a5d8",
+   "d5d8",
+   "d1d8"
+  ],
+  "notes": [
+   "Qxd8+! The d1 rook 'sees' through the black rook on d5 and backs up the queen.",
+   "Rxd8 Black recaptures with the d5 rook, which clears the d-file.",
+   "Rxd8# The d1 rook takes on d8 with back-rank mate."
+  ],
+  "arrows": [
+   [
+    "d1",
+    "d8"
+   ],
+   [
+    "a5",
+    "d8"
+   ]
+  ],
+  "marks": [
+   "g8"
+  ],
+  "try": {
+   "fen": "5nk1/pp3pb1/6p1/8/7Q/8/PB3P2/1K5R w - - 0 1",
+   "moves": [
+    "h4h8",
+    "g7h8",
+    "h1h8"
+   ],
+   "prompt": "White to move — mate in 2"
+  },
+  "theme": "xRayAttack"
+ },
+ {
+  "id": "scholars-mate",
+  "cat": "Opening traps",
+  "title": "Scholar's Mate",
+  "summary": "The four-move mate on f7, and how to stop it",
+  "explain": [
+   "Scholar's mate aims the queen and the c4 bishop at f7, the weakest square in Black's camp because only the king guards it.",
+   "It is easy to stop: block with ...g6, or guard f7 with ...Qe7 or ...Qf6, and keep developing. An early queen can then be chased with tempo.",
+   "If it works against you once, you will never forget to watch f7 (and f2) again."
+  ],
+  "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "moves": [
+   "e2e4",
+   "e7e5",
+   "f1c4",
+   "b8c6",
+   "d1h5",
+   "g8f6",
+   "h5f7"
+  ],
+  "notes": [
+   "e4 Opens lines for the queen and the bishop.",
+   "e5 A normal reply.",
+   "Bc4 The bishop aims at f7.",
+   "Nc6 Natural, but Black isn't watching f7.",
+   "Qh5 Now two attackers hit f7, which only the king defends.",
+   "Nf6?? Black attacks the queen and misses the threat. ...g6 or ...Qe7 was needed.",
+   "Qxf7# Queen takes on f7, protected by the bishop: Scholar's mate."
+  ],
+  "arrows": [
+   [
+    "c4",
+    "f7"
+   ],
+   [
+    "h5",
+    "f7"
+   ]
+  ],
+  "marks": [
+   "e8"
+  ],
+  "try": {
+   "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+   "moves": [
+    "g7g6",
+    "h5f3",
+    "g8f6"
+   ],
+   "prompt": "Black to move — block the mate threat with a pawn that hits the queen, then guard f7 again"
+  },
+  "theme": ""
+ },
+ {
+  "id": "fools-mate",
+  "cat": "Opening traps",
+  "title": "Fool's Mate",
+  "summary": "The fastest checkmate in chess",
+  "explain": [
+   "Fool's mate is the shortest possible game: Black mates on move two after White weakens the e1–h4 diagonal by moving the f- and g-pawns.",
+   "It almost never happens in real games, but it teaches a key lesson: pawns in front of your king are its shelter. Moving them early opens diagonals and files to your king.",
+   "In the opening, move the centre pawns and develop pieces first."
+  ],
+  "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "moves": [
+   "f2f3",
+   "e7e5",
+   "g2g4",
+   "d8h4"
+  ],
+  "notes": [
+   "f3? This weakens the king and blocks the knight's best square.",
+   "e5 Black opens the d8–h4 diagonal for the queen.",
+   "g4?? A second pawn moves away from the king. The diagonal is now wide open.",
+   "Qh4# The queen checks along e1–h4 and nothing can block or capture it."
+  ],
+  "arrows": [
+   [
+    "d8",
+    "h4"
+   ]
+  ],
+  "marks": [
+   "e1"
+  ],
+  "try": {
+   "fen": "rnbqkbnr/pppp1ppp/8/4p3/5PP1/8/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+   "moves": [
+    "d8h4"
+   ],
+   "prompt": "Black to move — mate in 1"
+  },
+  "theme": ""
+ },
+ {
+  "id": "legals-mate",
+  "cat": "Opening traps",
+  "title": "Légal's Mate",
+  "summary": "Give up the queen, mate with minor pieces",
+  "explain": [
+   "In Légal's trap White ignores a pin on the f3 knight and gives up the queen. If Black grabs it, the minor pieces deliver mate.",
+   "The trap works because Black's development is behind and the king is stuck in the centre. Named after the 18th-century master Kermur Sire de Légal.",
+   "Lesson: a pin is only real if the piece behind it is more valuable than what you can win by breaking it."
+  ],
+  "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "moves": [
+   "e2e4",
+   "e7e5",
+   "g1f3",
+   "d7d6",
+   "f1c4",
+   "c8g4",
+   "b1c3",
+   "g7g6",
+   "f3e5",
+   "g4d1",
+   "c4f7",
+   "e8e7",
+   "c3d5"
+  ],
+  "notes": [
+   "e4 Centre pawn.",
+   "e5 Black answers in the centre.",
+   "Nf3 Develop and attack e5.",
+   "d6 Philidor's Defence: solid but passive.",
+   "Bc4 The bishop aims at f7.",
+   "Bg4 Black pins the f3 knight to the queen.",
+   "Nc3 White keeps developing.",
+   "g6? A slow move: Black falls behind in development.",
+   "Nxe5! White breaks the pin and offers the queen.",
+   "Bxd1?? Black grabs the queen. (...dxe5 was necessary.)",
+   "Bxf7+ The bishop checks and takes away e6.",
+   "Ke7 Forced.",
+   "Nd5# Three minor pieces cover every square: Légal's mate."
+  ],
+  "arrows": [
+   [
+    "f3",
+    "e5"
+   ]
+  ],
+  "marks": [
+   "e7"
+  ],
+  "try": {
+   "fen": "r2qkbnr/ppp2ppp/2np4/4N3/2B1P3/2N4P/PPPP1PP1/R1BbK2R w KQkq - 0 7",
+   "moves": [
+    "c4f7",
+    "e8e7",
+    "c3d5"
+   ],
+   "prompt": "Black just took the queen. White to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "fishing-pole",
+  "cat": "Opening traps",
+  "title": "Fishing Pole Trap",
+  "summary": "A knight on g4 as bait for the h-file",
+  "explain": [
+   "In the Fishing Pole, Black puts a knight on g4 against White's castled king and supports it with ...h5. If White takes the knight with h3xg4, the h-file opens for Black's rook and queen.",
+   "The bait only works if White grabs it. White should just ignore the knight and keep developing.",
+   "Before you take a 'free' piece near your king, check which lines the capture opens."
+  ],
+  "fen": "r1bqkb1r/pppp1ppp/2n5/1B2p3/4P1n1/5N2/PPPP1PPP/RNBQ1RK1 w kq - 6 5",
+  "moves": [
+   "h2h3",
+   "h7h5",
+   "h3g4",
+   "h5g4",
+   "f3e1",
+   "d8h4",
+   "f2f3",
+   "g4g3",
+   "d2d4",
+   "h4h2"
+  ],
+  "notes": [
+   "h3 White attacks the knight.",
+   "h5! Black leaves it there as bait.",
+   "hxg4? Taking opens the h-file.",
+   "hxg4 Now the h8 rook sees all the way down the file.",
+   "Ne1 The knight retreats, but this blocks f1.",
+   "Qh4 The queen joins the h-file. The threat is Qh2 or Qh1 mate.",
+   "f3 White tries to make room.",
+   "g3! The pawn takes away f2 and supports h2.",
+   "d4 White has no defence.",
+   "Qh2# Mate on the h-file, protected by the g3 pawn."
+  ],
+  "arrows": [
+   [
+    "h8",
+    "h1"
+   ]
+  ],
+  "marks": [
+   "g1"
+  ],
+  "try": {
+   "fen": "r1b1kb1r/pppp1pp1/2n5/1B2N3/4P1pq/5P2/PPPP2P1/RNBQ1RK1 b kq - 0 8",
+   "moves": [
+    "g4g3",
+    "e5g4",
+    "h4h1"
+   ],
+   "prompt": "Black to move — mate in 2"
+  },
+  "theme": ""
+ },
+ {
+  "id": "opening-principles",
+  "cat": "Opening traps",
+  "title": "Opening Principles",
+  "summary": "Centre, develop, castle",
+  "explain": [
+   "Good openings follow three simple rules: fight for the centre with pawns and pieces, develop your knights and bishops quickly, and castle to make your king safe.",
+   "Try not to move the same piece twice or bring the queen out early. Every move should help a new piece join the game.",
+   "The Italian Game shown here follows all three rules for both sides."
+  ],
+  "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "moves": [
+   "e2e4",
+   "e7e5",
+   "g1f3",
+   "b8c6",
+   "f1c4",
+   "f8c5",
+   "c2c3",
+   "g8f6",
+   "d2d3",
+   "d7d6",
+   "e1g1",
+   "e8g8"
+  ],
+  "notes": [
+   "e4 Grab the centre and open lines for the bishop and queen.",
+   "e5 Black claims its share of the centre.",
+   "Nf3 Develop a knight toward the centre with an attack on e5.",
+   "Nc6 Black develops and defends e5.",
+   "Bc4 The bishop aims at f7, Black's weak spot.",
+   "Bc5 Black mirrors, eyeing f2.",
+   "c3 Prepares d4 to build a big centre.",
+   "Nf6 Develops and attacks e4.",
+   "d3 Defends e4 and opens the c1 bishop.",
+   "d6 Black does the same.",
+   "O-O Castle: the king is safe and the rook joins the game.",
+   "O-O Both sides have finished the basics."
+  ],
+  "arrows": [
+   [
+    "e2",
+    "e4"
+   ],
+   [
+    "g1",
+    "f3"
+   ],
+   [
+    "f1",
+    "c4"
+   ]
+  ],
+  "marks": [
+   "d4",
+   "e4",
+   "d5",
+   "e5"
+  ],
+  "try": {
+   "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+   "moves": [
+    "g1f3",
+    "b8c6",
+    "f1c4",
+    "f8c5",
+    "e1g1"
+   ],
+   "prompt": "White to move — develop a knight with tempo, then a bishop, then castle"
+  },
+  "theme": "opening"
+ },
+ {
+  "id": "opposition",
+  "cat": "Endgame essentials",
+  "title": "The Opposition",
+  "summary": "Win the king battle in pawn endgames",
+  "explain": [
+   "Two kings are in opposition when they stand on the same file (or rank) with one square between them. The side NOT to move 'has the opposition' because the other king must give way.",
+   "In king and pawn endgames, put your king in front of your pawn and take the opposition. The enemy king steps aside and yours walks forward.",
+   "A king on the 6th rank in front of its pawn wins no matter who moves (except with a rook's pawn)."
+  ],
+  "fen": "8/4k3/8/8/4PK2/8/8/8 w - - 0 1",
+  "moves": [
+   "f4e5",
+   "e7d7",
+   "e5f6",
+   "d7e8",
+   "e4e5",
+   "e8f8",
+   "e5e6",
+   "f8e8",
+   "e6e7",
+   "e8d7",
+   "f6f7",
+   "d7d6",
+   "e7e8q"
+  ],
+  "notes": [
+   "Ke5! The king goes in front of the pawn and takes the opposition. Black must give way.",
+   "Kd7 Black steps aside.",
+   "Kf6 White's king walks forward to the 6th rank. Now the win is certain.",
+   "Ke8 Black waits on the back rank.",
+   "e5 Only now does the pawn move.",
+   "Kf8 Black takes the opposition, but it's too late.",
+   "e6 The pawn advances, shielded by the king.",
+   "Ke8 Black blocks the pawn.",
+   "e7 The king on f6 guards the pawn's path.",
+   "Kd7 The king must step aside.",
+   "Kf7 The king controls e8.",
+   "Kd6 Nothing can stop the pawn.",
+   "e8=Q A new queen. White wins."
+  ],
+  "arrows": [
+   [
+    "f4",
+    "e5"
+   ]
+  ],
+  "marks": [
+   "e5",
+   "e7"
+  ],
+  "try": {
+   "fen": "8/8/4k3/8/8/3KP3/8/8 w - - 0 1",
+   "moves": [
+    "d3e4",
+    "e6d6",
+    "e4f5",
+    "d6e7",
+    "f5e5"
+   ],
+   "prompt": "White to move — take the opposition (Ke4), outflank (Kf5), then take it again"
+  },
+  "theme": "pawnEndgame"
+ },
+ {
+  "id": "square",
+  "cat": "Endgame essentials",
+  "title": "Rule of the Square",
+  "summary": "Can the king catch the passed pawn?",
+  "explain": [
+   "To see if a king can catch a passed pawn, draw a square from the pawn to its promotion rank. If the king can step into that square on its move, it catches the pawn.",
+   "If the pawn moves first, count the square from where the pawn will be after it moves. Remember a pawn on its starting rank can jump two squares.",
+   "This quick count saves you from calculating long king races."
+  ],
+  "fen": "8/8/8/4k3/P7/8/8/7K w - - 0 1",
+  "moves": [
+   "a4a5",
+   "e5d6",
+   "a5a6",
+   "d6c7",
+   "a6a7",
+   "c7b7",
+   "a7a8q",
+   "b7a8"
+  ],
+  "notes": [
+   "a5 The pawn runs. Its square is now a5–d5–d8–a8.",
+   "Kd6 The king steps into the square, so it will catch the pawn.",
+   "a6 The pawn keeps running.",
+   "Kc7 Still inside the shrinking square.",
+   "a7 One step from queening.",
+   "Kb7 The king reaches the corner zone.",
+   "a8=Q+ The pawn promotes...",
+   "Kxa8 ...but the king takes it. Draw."
+  ],
+  "arrows": [
+   [
+    "a4",
+    "a8"
+   ]
+  ],
+  "marks": [
+   "a5",
+   "d5",
+   "d8",
+   "a8"
+  ],
+  "try": {
+   "fen": "8/8/8/6k1/1P6/8/8/7K w - - 0 1",
+   "moves": [
+    "b4b5",
+    "g5f6",
+    "b5b6",
+    "f6e7",
+    "b6b7",
+    "e7d8",
+    "b7b8q"
+   ],
+   "prompt": "White to move — Black's king can't step into the square. Race the pawn home"
+  },
+  "theme": "pawnEndgame"
+ },
+ {
+  "id": "lucena",
+  "cat": "Endgame essentials",
+  "title": "Lucena Position: Building a Bridge",
+  "summary": "Win rook endgames with a rook 'bridge'",
+  "explain": [
+   "In the Lucena position the attacking king stands on the queening square in front of its pawn on the 7th, and the defending king is cut off. The problem: the king can't get out without endless checks.",
+   "The winning method is 'building a bridge': first check the enemy king one file further away, then put your rook on the 4th rank. Later the rook blocks the checks.",
+   "It's one of the most important rook endgames to know by heart."
+  ],
+  "fen": "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1",
+  "moves": [
+   "c1d1",
+   "d8e7",
+   "d1d4",
+   "a2a1",
+   "b8c7",
+   "a1c1",
+   "c7b6",
+   "c1b1",
+   "b6c6",
+   "b1c1",
+   "c6b5",
+   "c1b1",
+   "d4b4"
+  ],
+  "notes": [
+   "Rd1+ First drive the black king one more file away.",
+   "Ke7 The king is now two files from the pawn.",
+   "Rd4! The key move: the rook goes to the 4th rank to build the bridge.",
+   "Ra1 Black waits.",
+   "Kc7 The king steps out from in front of the pawn.",
+   "Rc1+ Black starts checking.",
+   "Kb6 The king walks toward the rook.",
+   "Rb1+ Another check.",
+   "Kc6 The king keeps zig-zagging toward the rook.",
+   "Rc1+ Black runs out of useful checks.",
+   "Kb5 Now the king is next to the 4th rank.",
+   "Rb1+ One last check...",
+   "Rb4 ...and the rook blocks it: the bridge is built. The pawn will queen."
+  ],
+  "arrows": [
+   [
+    "c1",
+    "d1"
+   ],
+   [
+    "d1",
+    "d4"
+   ]
+  ],
+  "marks": [
+   "b4"
+  ],
+  "try": {
+   "fen": "4k1K1/6P1/8/8/8/8/7r/5R2 w - - 0 1",
+   "moves": [
+    "f1e1",
+    "e8d7",
+    "e1e4",
+    "h2h1",
+    "g8f7",
+    "h1f1",
+    "f7g6",
+    "f1g1",
+    "g6f6",
+    "g1f1",
+    "f6g5",
+    "f1g1",
+    "e4g4"
+   ],
+   "prompt": "White to move — cut the king off with a check, then build a bridge on the 4th rank"
+  },
+  "theme": "rookEndgame"
+ },
+ {
+  "id": "philidor",
+  "cat": "Endgame essentials",
+  "title": "Philidor Position: Third-Rank Defence",
+  "summary": "Hold a rook endgame a pawn down",
+  "explain": [
+   "When you defend against rook and pawn with your king in front of the pawn, keep your rook on your 3rd rank. This stops the enemy king from coming forward.",
+   "As soon as the pawn steps onto your 3rd rank, the enemy king has no shelter left: swing your rook to the far end and check from behind.",
+   "François-André Danican Philidor showed this drawing method in 1777."
+  ],
+  "fen": "8/8/8/8/4pk2/R7/7r/4K3 b - - 0 1",
+  "moves": [
+   "h2b2",
+   "a3c3",
+   "b2a2",
+   "c3b3",
+   "e4e3",
+   "b3b8",
+   "f4f3",
+   "b8f8",
+   "f3e4",
+   "f8e8",
+   "e4f4",
+   "e8f8",
+   "f4e5",
+   "f8e8"
+  ],
+  "notes": [
+   "Rb2 Black tries to make progress.",
+   "Rc3 White's rook stays on the 3rd rank so Black's king can't come forward.",
+   "Ra2 Black keeps waiting.",
+   "Rb3 Still waiting on the 3rd rank.",
+   "e3 To make progress Black must push the pawn, but now it no longer shelters the king.",
+   "Rb8! At once the rook goes to the far end to check from behind.",
+   "Kf3 Black threatens mate.",
+   "Rf8+ The checks begin.",
+   "Ke4 The king tries to escape the checks.",
+   "Re8+ The rook keeps checking from behind.",
+   "Kf4 Back again.",
+   "Rf8+ Check from behind once more.",
+   "Ke5 The king walks away from its pawn.",
+   "Re8+ The black king can't hide. Draw."
+  ],
+  "arrows": [
+   [
+    "a3",
+    "b3"
+   ]
+  ],
+  "marks": [
+   "e1"
+  ],
+  "try": {
+   "fen": "4k3/7R/r3P3/5K2/8/8/8/8 b - - 0 1",
+   "moves": [
+    "a6a1",
+    "f5f6",
+    "a1f1",
+    "f6e5",
+    "f1e1",
+    "e5d6",
+    "e1d1"
+   ],
+   "prompt": "Black to move — the pawn has reached the 6th. Swing the rook to the back and check from behind"
+  },
+  "theme": "rookEndgame"
+ }
+]
