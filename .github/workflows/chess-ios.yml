@@ -1,0 +1,56 @@
+name: yrs. chess iPhone
+
+on:
+  push:
+    paths:
+      - "chess-ios/**"
+      - ".github/workflows/chess-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chess-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the .ipa and a simulator app (tee everything to build.log)
+        shell: bash
+        run: |
+          set -o pipefail
+          sh chess-ios/build.sh --simulator 2>&1 | tee chess-ios/build.log
+      - name: Run the perft gate + take screenshots on a simulated iPhone, measure it
+        shell: bash
+        run: |
+          set -o pipefail
+          sh chess-ios/screens.sh 2>&1 | tee -a chess-ios/build.log
+      - name: Publish the build log (always — so a failure is readable from the release)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view chess-ios >/dev/null 2>&1 || gh release create chess-ios --latest=false --title "yrs. chess for iPhone" --notes "yrs. chess for iPhone."
+          gh release upload chess-ios chess-ios/build.log --clobber
+      - name: Keep the screenshots with the run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yrs-chess-ios
+          path: |
+            chess-ios/build/yrs-chess.ipa
+            chess-ios/build/*.png
+            chess-ios/build/usage*.txt
+            chess-ios/build.log
+      - name: Publish to the "chess-ios" release (only if the build succeeded)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload chess-ios chess-ios/build/yrs-chess.ipa chess-ios/build/*.png chess-ios/build/usage.txt --clobber
+          gh release edit chess-ios --notes "yrs. chess, a light offline chess app for iPhone, iOS 15 and later (iPhone 6s too). Pass-and-play and a built-in bot (Easy/Medium/Hard/Extreme). Built from ${{ github.sha }}. Install the .ipa with Sideloadly, AltStore or TrollStore."
