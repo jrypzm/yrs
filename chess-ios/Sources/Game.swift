@@ -10,6 +10,7 @@ final class Game {
     }
 
     let position: Position
+    let startFEN: String
     var mode: Mode
     private(set) var history: [Undo] = []
     private(set) var sans: [String] = []
@@ -17,6 +18,7 @@ final class Game {
 
     init(mode: Mode, fen: String = Position.startFEN) {
         self.position = Position(fen: fen)
+        self.startFEN = fen
         self.mode = mode
     }
 
@@ -60,6 +62,18 @@ final class Game {
     }
 
     func result() -> Position.Result { position.result() }
+
+    /// A fresh copy of the position after the first `ply` moves (0 = the start).
+    func position(atPly ply: Int) -> Position {
+        let p = Position(fen: startFEN)
+        for u in history.prefix(max(0, min(ply, history.count))) { _ = p.make(u.move) }
+        return p
+    }
+
+    /// The move that led to the position at `ply` (nil at the start).
+    func move(atPly ply: Int) -> Move? { ply > 0 && ply <= history.count ? history[ply - 1].move : nil }
+
+    var moves: [Move] { history.map { $0.move } }
 
     var humanToMove: Bool {
         switch mode {

@@ -14,14 +14,21 @@ final class Engine {
     }
 
     private struct Config { let maxDepth: Int; let timeMs: Int; let noise: Int; let randomChance: Double; let useBook: Bool }
+    // Search budgets are kept short on purpose: the bot's "thinking" pause is mostly a calm, human-feeling
+    // wait added by the game screen (1–2.5 s), not a long CPU burn. Extreme still searches as deep as it can
+    // in ~1.9 s, so even the strongest bot answers in about two seconds on an iPhone 6s.
     private func config(_ level: Level) -> Config {
         switch level {
-        case .easy:    return Config(maxDepth: 2,  timeMs: 300,  noise: 130, randomChance: 0.22, useBook: false)
-        case .medium:  return Config(maxDepth: 4,  timeMs: 700,  noise: 55,  randomChance: 0.0,  useBook: true)
-        case .hard:    return Config(maxDepth: 7,  timeMs: 1400, noise: 15,  randomChance: 0.0,  useBook: true)
-        case .extreme: return Config(maxDepth: 14, timeMs: 3200, noise: 0,   randomChance: 0.0,  useBook: true)
+        case .easy:    return Config(maxDepth: 2,  timeMs: 250,  noise: 130, randomChance: 0.18, useBook: false)
+        case .medium:  return Config(maxDepth: 4,  timeMs: 550,  noise: 55,  randomChance: 0.0,  useBook: true)
+        case .hard:    return Config(maxDepth: 8,  timeMs: 1200, noise: 12,  randomChance: 0.0,  useBook: true)
+        case .extreme: return Config(maxDepth: 30, timeMs: 1900, noise: 0,   randomChance: 0.0,  useBook: true)
         }
     }
+
+    /// What a search found: the best move, its score for the side to move (centipawns; ±(MATE − plies)
+    /// for a forced mate) and how deep it got.
+    struct Analysis { var move: Move?; var score: Int; var depth: Int }
 
     // Transposition table.
     private struct TTEntry { var key: UInt64 = 0; var move: UInt16 = 0; var depth: Int16 = 0; var score: Int16 = 0; var flag: UInt8 = 0 }
@@ -54,20 +61,30 @@ final class Engine {
         if legal.count == 1 { return legal[0] }
 
         let cfg = config(level)
-        noiseAmp = cfg.noise
-        salt = UInt64.random(in: UInt64.min...UInt64.max)
-
         if cfg.useBook, let bm = Book.move(for: pos, among: legal) { return bm }
         if cfg.randomChance > 0, Double.random(in: 0..<1) < cfg.randomChance { return legal.randomElement() }
+        return root(pos, legal: legal, maxDepth: cfg.maxDepth, timeMs: cfg.timeMs, noise: cfg.noise).move
+    }
 
-        deadline = DispatchTime.now() + .milliseconds(cfg.timeMs)
+    /// An honest, full-strength look at a position (no noise, no book) for the coach, hints and reviews.
+    func analyse(_ position: Position, timeMs: Int, maxDepth: Int = 30) -> Analysis {
+        let pos = position.copy()
+        let legal = pos.legalMoves()
+        if legal.isEmpty { return Analysis(move: nil, score: pos.isCheck ? -Engine.MATE : 0, depth: 0) }
+        return root(pos, legal: legal, maxDepth: maxDepth, timeMs: timeMs, noise: 0)
+    }
+
+    private func root(_ pos: Position, legal: [Move], maxDepth: Int, timeMs: Int, noise: Int) -> Analysis {
+        noiseAmp = noise
+        salt = UInt64.random(in: UInt64.min...UInt64.max)
+        deadline = DispatchTime.now() + .milliseconds(timeMs)
         aborted = false
         nodes = 0
         for i in 0..<killers.count { killers[i] = [0, 0] }
 
-        var best = legal[0]
+        var best = legal[0], bestScore = 0, reached = 0
         var ordered = legal
-        iterate: for depth in 1...cfg.maxDepth {
+        iterate: for depth in 1...max(1, maxDepth) {
             var alpha = -Engine.INF
             let beta = Engine.INF
             var localBest: Move? = nil
@@ -84,15 +101,12 @@ final class Engine {
             }
             results.sort { $0.1 > $1.1 }
             ordered = results.map { $0.0 }
-            if let lb = localBest { best = lb }
-            if localBestScore > Engine.MATE_THRESHOLD { break }       // found a forced mate
+            if let lb = localBest { best = lb; bestScore = localBestScore; reached = depth }
+            if abs(localBestScore) > Engine.MATE_THRESHOLD { break }       // found a forced mate
             if DispatchTime.now() >= deadline { break }
         }
-        return best
+        return Analysis(move: best, score: bestScore, depth: reached)
     }
-
-    /// A quick "what's a good move here?" for the Hint button — a short, solid search.
-    func hint(for position: Position) -> Move? { bestMove(for: position, level: .hard) }
 
     // MARK: - Search
 

@@ -1,6 +1,14 @@
-// The board you see and touch. Squares, coordinates and highlights are drawn in draw(rect:);
-// pieces are lightweight image views on top, so they animate and drag smoothly. It reports the
-// moves you attempt to its delegate (the game screen), which decides what's legal and performs them.
+// The board you see and touch — built so it never stutters on an iPhone 6s.
+//
+//  • The 64 squares and coordinates are rendered ONCE into a bitmap (again only when the size, theme or
+//    orientation changes). A move never repaints the board.
+//  • Highlights, legal-move dots, check glow, arrows and badges are tiny Core Animation layers that are
+//    just moved around — no drawing on the CPU.
+//  • Every piece is one persistent image view. A move slides the piece that moved and fades out a
+//    captured one; nothing is torn down and rebuilt. Any change of position (a move, an undo, a jump in a
+//    lesson or review) is diffed, and the pieces that moved glide to their new squares.
+//
+// It reports the moves you attempt to its delegate, which decides what's legal.
 
 import UIKit
 
@@ -10,43 +18,81 @@ protocol BoardViewDelegate: AnyObject {
     func boardMove(from: Int, to: Int, wasDrag: Bool)
 }
 
+struct Arrow {
+    let from: Int, to: Int, color: UIColor
+    static let green = Palette.rgb(0x5FAE3A)
+    static let red = Palette.rgb(0xE0483E)
+    static let blue = Palette.rgb(0x3E8EE0)
+    static let gold = Palette.rgb(0xF0A81C)
+}
+
 final class BoardView: UIView {
 
     weak var delegate: BoardViewDelegate?
+    var interactive = true
+    private(set) var board: [Piece?] = Array(repeating: nil, count: 64)
+    var whiteBottom = true { didSet { if oldValue != whiteBottom { renderSquares(); relayoutEverything() } } }
+    var theme = Settings.shared.theme { didSet { renderedKey = ""; renderSquares(); applyThemeColors() } }
+    var showCoords = Settings.shared.coordsOn { didSet { renderSquares() } }
+    var showDots = Settings.shared.legalDots
 
-    var snapshot: [Piece?] = Array(repeating: nil, count: 64)
-    var whiteBottom = true { didSet { rebuildPieceViews(); setNeedsDisplay() } }
-    var theme = Settings.shared.theme { didSet { setNeedsDisplay() } }
-    var showCoords = Settings.shared.coordsOn { didSet { setNeedsDisplay() } }
-
-    private var lastMove: (from: Int, to: Int)?
-    private var checkSquare: Int?
-    private var selected: Int?
-    private var legalTargets: Set<Int> = []
+    // Layers, bottom to top: squares · highlights · check · marks · dots — pieces — arrows · badges.
+    private let underlay = UIView()
+    private let piecesView = UIView()
+    private let overlay = UIView()
+    private let squaresLayer = CALayer()
+    private let lastFromL = CALayer(), lastToL = CALayer(), selectL = CALayer()
+    private let checkL = CAGradientLayer()
+    private var markLayers: [CALayer] = []
+    private let dotsL = CAShapeLayer(), ringsL = CAShapeLayer()
+    private var arrowLayers: [CALayer] = []
+    private var badgeViews: [UIView] = []
 
     private var pieceViews: [Int: UIImageView] = [:]
-    private var cell: CGFloat = 0
+    private(set) var cell: CGFloat = 0
+    private var renderedKey = ""
+
+    private var lastMove: (Int, Int)?
+    private var checkSquare: Int?
+    private var selected: Int?
+    private var targets: Set<Int> = []
+    private var marks: [Int: UIColor] = [:]
+    private var arrows: [Arrow] = []
+    private var badges: [(Int, String, UIColor)] = []
+
+    private var animator: UIViewPropertyAnimator?
 
     // Drag state
     private var draggingFrom: Int?
     private var dragOrigin: CGPoint = .zero
     private var didDrag = false
+    private var tapWasReselect = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
         isMultipleTouchEnabled = false
         clipsToBounds = true
-        layer.cornerRadius = 8
-        layer.cornerCurve = .continuous
-        layer.borderWidth = 1
-        layer.borderColor = UIColor(white: 0, alpha: 0.22).cgColor
+        for v in [underlay, piecesView, overlay] { v.isUserInteractionEnabled = false; addSubview(v) }
+        underlay.layer.addSublayer(squaresLayer)
+        for l in [lastFromL, lastToL, selectL] { l.isHidden = true; underlay.layer.addSublayer(l) }
+        checkL.type = .radial
+        checkL.startPoint = CGPoint(x: 0.5, y: 0.5); checkL.endPoint = CGPoint(x: 1, y: 1)
+        checkL.colors = [Palette.rgb(0xFF2A1A, 1).cgColor, Palette.rgb(0xF01E14, 0.75).cgColor, Palette.rgb(0xE01010, 0).cgColor]
+        checkL.locations = [0, 0.35, 1]
+        checkL.isHidden = true
+        underlay.layer.addSublayer(checkL)
+        dotsL.fillColor = UIColor(white: 0, alpha: 0.2).cgColor
+        ringsL.fillColor = UIColor.clear.cgColor
+        ringsL.strokeColor = UIColor(white: 0, alpha: 0.22).cgColor
+        underlay.layer.addSublayer(dotsL); underlay.layer.addSublayer(ringsL)
+        applyThemeColors()
     }
     required init?(coder: NSCoder) { fatalError() }
 
     // MARK: Geometry
 
-    private func squareFrame(_ sq: Int) -> CGRect {
+    func squareFrame(_ sq: Int) -> CGRect {
         let f = fileOf(sq), r = rankOf(sq)
         let col = whiteBottom ? f : 7 - f
         let row = whiteBottom ? 7 - r : r
@@ -55,231 +101,473 @@ final class BoardView: UIView {
 
     private func squareAt(_ p: CGPoint) -> Int? {
         guard cell > 0 else { return nil }
-        let col = Int(p.x / cell), row = Int(p.y / cell)
+        let col = Int(floor(p.x / cell)), row = Int(floor(p.y / cell))
         guard col >= 0, col < 8, row >= 0, row < 8 else { return nil }
-        let f = whiteBottom ? col : 7 - col
-        let r = whiteBottom ? 7 - row : row
-        return squareOf(file: f, rank: r)
+        return squareOf(file: whiteBottom ? col : 7 - col, rank: whiteBottom ? 7 - row : row)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let newCell = bounds.width / 8
-        if abs(newCell - cell) > 0.5 { cell = newCell; rebuildPieceViews() }
-        else { cell = newCell; for (sq, v) in pieceViews { v.frame = squareFrame(sq) } }
-        setNeedsDisplay()
-    }
-
-    // MARK: Updating
-
-    /// Show a board. If `animating` is set (a tap or bot move), the moving piece slides; otherwise it just appears.
-    func update(board: [Piece?], lastMove: (Int, Int)?, check: Int?, animating: Move?, completion: (() -> Void)? = nil) {
-        self.lastMove = lastMove
-        self.checkSquare = check
-        selected = nil
-        legalTargets = []
-        setNeedsDisplay()
-
-        if let m = animating, let mover = pieceViews[m.from], cell > 0 {
-            animate(move: m, newBoard: board, mover: mover, completion: completion)
-        } else {
-            snapshot = board
-            rebuildPieceViews()
-            completion?()
+        let side = min(bounds.width, bounds.height)     // always square, even if the frame isn't
+        let newCell = side / 8
+        let area = CGRect(x: 0, y: 0, width: side, height: side)
+        for v in [underlay, piecesView, overlay] { v.frame = area }
+        noAnim { squaresLayer.frame = area }
+        if abs(newCell - cell) > 0.01 {
+            cell = newCell
+            if cell > 0 { Pieces.preload(cell: cell) }
+            renderSquares()
+            relayoutEverything()
         }
     }
 
-    func setSelection(_ square: Int?, targets: [Int]) {
-        selected = square
-        legalTargets = Set(targets)
-        setNeedsDisplay()
+    // MARK: Public API
+
+    /// Show a position. With `animated`, pieces that moved glide to their new squares (any change: a move,
+    /// an undo, a jump), captured pieces fade, new ones fade in.
+    func show(_ newBoard: [Piece?], lastMove lm: (Int, Int)?, check: Int?, animated: Bool,
+              duration: TimeInterval? = nil, completion: (() -> Void)? = nil) {
+        lastMove = lm
+        checkSquare = check
+        selected = nil; targets = []
+        noAnim { layoutHighlights(); layoutDots() }
+        setPieces(newBoard, animated: animated && cell > 0, duration: duration ?? Settings.shared.moveDuration, completion: completion)
     }
 
-    private func animate(move m: Move, newBoard: [Piece?], mover: UIImageView, completion: (() -> Void)?) {
-        // Which square (if any) loses a piece.
-        var capturedSquare = -1
-        if m.flag == .enPassant { capturedSquare = squareOf(file: fileOf(m.to), rank: rankOf(m.from)) }
-        else if snapshot[m.to] != nil { capturedSquare = m.to }
-        let capturedView = capturedSquare >= 0 ? pieceViews[capturedSquare] : nil
-
-        // Castling rook, if any.
-        var rookView: UIImageView?
-        var rookTarget: CGRect = .zero
-        if m.flag == .castle {
-            let (rf, rt): (Int, Int)
-            switch m.to { case 6: (rf, rt) = (7, 5); case 2: (rf, rt) = (0, 3); case 62: (rf, rt) = (63, 61); default: (rf, rt) = (56, 59) }
-            rookView = pieceViews[rf]; rookTarget = squareFrame(rt)
-        }
-
-        bringSubviewToFront(mover)
-        UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut], animations: {
-            mover.frame = self.squareFrame(m.to)
-            rookView?.frame = rookTarget
-            capturedView?.alpha = 0
-        }, completion: { _ in
-            self.snapshot = newBoard
-            self.rebuildPieceViews()
-            completion?()
-        })
+    func setSelection(_ square: Int?, targets t: [Int]) {
+        selected = square; targets = Set(t)
+        noAnim { layoutHighlights(); layoutDots() }
     }
 
-    private func rebuildPieceViews() {
-        for (_, v) in pieceViews { v.removeFromSuperview() }
-        pieceViews.removeAll(keepingCapacity: true)
-        guard cell > 0 else { return }
-        for sq in 0..<64 {
-            guard let p = snapshot[sq] else { continue }
-            let iv = UIImageView(image: Pieces.image(for: p, cell: cell))
-            iv.frame = squareFrame(sq)
-            iv.isUserInteractionEnabled = false
-            addSubview(iv)
-            pieceViews[sq] = iv
-        }
+    func setMarks(_ m: [Int: UIColor]) { marks = m; noAnim { layoutMarks() } }
+
+    func setArrows(_ a: [Arrow], animated: Bool = true) {
+        arrows = a
+        noAnim { layoutArrows() }
+        if animated { for l in arrowLayers { fadeIn(l) } }
     }
 
-    // MARK: Drawing
+    /// A small round badge in the corner of a square (✓, ✗, !!, ?? …).
+    func setBadges(_ b: [(Int, String, UIColor)]) { badges = b; layoutBadges() }
 
-    override func draw(_ rect: CGRect) {
-        guard cell > 0, let ctx = UIGraphicsGetCurrentContext() else { return }
+    func clearAnnotations() { setMarks([:]); setArrows([]); setBadges([]) }
 
-        for sq in 0..<64 {
-            let frame = squareFrame(sq)
-            let isLight = (fileOf(sq) + rankOf(sq)) % 2 == 1
-            (isLight ? theme.light : theme.dark).setFill()
-            ctx.fill(frame)
-            if let lm = lastMove, lm.from == sq || lm.to == sq { theme.lastMove.setFill(); ctx.fill(frame) }
-            if selected == sq { theme.select.setFill(); ctx.fill(frame) }
-            if checkSquare == sq {
-                Palette.danger.withAlphaComponent(0.55).setFill()
-                ctx.fillEllipse(in: frame.insetBy(dx: cell * 0.06, dy: cell * 0.06))
-            }
+    /// Finish any in-flight piece animation immediately.
+    func finishAnimations() {
+        if let a = animator, a.state == .active { a.stopAnimation(false); a.finishAnimation(at: .end) }
+        animator = nil
+    }
+
+    // MARK: Pieces
+
+    private func setPieces(_ newBoard: [Piece?], animated: Bool, duration: TimeInterval, completion: (() -> Void)?) {
+        finishAnimations()
+        let old = board
+        board = newBoard
+        guard cell > 0 else { completion?(); return }
+
+        var vacated = Set<Int>(), filled: [Int] = []
+        for sq in 0..<64 where old[sq] != newBoard[sq] {
+            if old[sq] != nil { vacated.insert(sq) }
+            if newBoard[sq] != nil { filled.append(sq) }
         }
+        if vacated.isEmpty && filled.isEmpty { completion?(); return }
 
-        if showCoords { drawCoordinates(ctx) }
+        var next = pieceViews
+        for sq in vacated { next[sq] = nil }
+        var moves: [(UIImageView, Int)] = []
+        var appear: [UIImageView] = []
+        var promoted: [(UIImageView, Piece)] = []
 
-        // Legal-move hints: a dot on an empty target, a ring on a capture.
-        for t in legalTargets {
-            let frame = squareFrame(t)
-            if snapshot[t] != nil {
-                UIColor(white: 0.0, alpha: 0.28).setStroke()
-                let ring = UIBezierPath(ovalIn: frame.insetBy(dx: cell * 0.06, dy: cell * 0.06))
-                ring.lineWidth = cell * 0.08
-                ring.stroke()
+        func dist(_ a: Int, _ b: Int) -> Int { abs(fileOf(a) - fileOf(b)) + abs(rankOf(a) - rankOf(b)) }
+        var unmatched: [Int] = []
+        // Pair each newly filled square with the nearest vacated square that held the same piece.
+        for t in filled {
+            let p = newBoard[t]!
+            if let src = vacated.filter({ old[$0] == p }).min(by: { dist($0, t) < dist($1, t) }), let v = pieceViews[src] {
+                vacated.remove(src); next[t] = v; moves.append((v, t))
+            } else { unmatched.append(t) }
+        }
+        // A promotion: the pawn slides, then becomes the new piece.
+        for t in unmatched {
+            let p = newBoard[t]!
+            if let src = vacated.first(where: { old[$0]?.kind == .pawn && old[$0]?.color == p.color && abs(rankOf($0) - rankOf(t)) == 1 }),
+               let v = pieceViews[src] {
+                vacated.remove(src); next[t] = v; moves.append((v, t)); promoted.append((v, p))
             } else {
-                UIColor(white: 0.0, alpha: 0.22).setFill()
-                let r = cell * 0.16
-                let dot = CGRect(x: frame.midX - r, y: frame.midY - r, width: r * 2, height: r * 2)
-                ctx.fillEllipse(in: dot)
+                let v = makePieceView(p, at: t)
+                v.alpha = animated ? 0 : 1
+                next[t] = v; appear.append(v)
             }
         }
+        let fading = vacated.compactMap { pieceViews[$0] }
+        pieceViews = next
+        for (v, _) in moves { piecesView.bringSubviewToFront(v) }
+
+        guard animated else {
+            for (v, t) in moves { v.transform = .identity; v.frame = squareFrame(t) }
+            for (v, p) in promoted { v.image = Pieces.image(for: p, cell: cell) }
+            for v in fading { v.removeFromSuperview() }
+            completion?()
+            return
+        }
+
+        let a = UIViewPropertyAnimator(duration: duration, controlPoint1: CGPoint(x: 0.22, y: 0.7), controlPoint2: CGPoint(x: 0.28, y: 1))
+        a.addAnimations {
+            for (v, t) in moves { v.transform = .identity; v.frame = self.squareFrame(t) }
+            for v in appear { v.alpha = 1 }
+        }
+        // Captured pieces fade a beat later, as the attacker arrives.
+        if !fading.isEmpty { a.addAnimations({ for v in fading { v.alpha = 0 } }, delayFactor: 0.35) }
+        a.addCompletion { [weak self] _ in
+            for v in fading { v.removeFromSuperview() }
+            if let self = self { for (v, p) in promoted { v.image = Pieces.image(for: p, cell: self.cell) } }
+            completion?()
+        }
+        animator = a
+        a.startAnimation()
     }
 
-    private func drawCoordinates(_ ctx: CGContext) {
-        let files = "abcdefgh", ranks = "12345678"
-        let fontSize = cell * 0.22
-        let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
-        for i in 0..<8 {
-            // file letters along the bottom edge
-            let fileChar = String(files[files.index(files.startIndex, offsetBy: whiteBottom ? i : 7 - i)])
-            let bottomSq = squareOf(file: whiteBottom ? i : 7 - i, rank: whiteBottom ? 0 : 7)
-            let bf = squareFrame(bottomSq)
-            let lightBottom = (fileOf(bottomSq) + rankOf(bottomSq)) % 2 == 1
-            draw(fileChar, at: CGPoint(x: bf.maxX - fontSize * 0.75, y: bf.maxY - fontSize * 1.15), font: font,
-                 color: (lightBottom ? theme.dark : theme.light).withAlphaComponent(0.8))
-            // rank numbers along the left edge
-            let rankChar = String(ranks[ranks.index(ranks.startIndex, offsetBy: whiteBottom ? 7 - i : i)])
-            let leftSq = squareOf(file: whiteBottom ? 0 : 7, rank: whiteBottom ? 7 - i : i)
-            let lf = squareFrame(leftSq)
-            let lightLeft = (fileOf(leftSq) + rankOf(leftSq)) % 2 == 1
-            draw(rankChar, at: CGPoint(x: lf.minX + fontSize * 0.25, y: lf.minY + fontSize * 0.15), font: font,
-                 color: (lightLeft ? theme.dark : theme.light).withAlphaComponent(0.8))
+    private func makePieceView(_ p: Piece, at sq: Int) -> UIImageView {
+        let v = UIImageView(image: Pieces.image(for: p, cell: cell))
+        v.frame = squareFrame(sq)
+        piecesView.addSubview(v)
+        return v
+    }
+
+    private func relayoutEverything() {
+        finishAnimations()
+        guard cell > 0 else { return }
+        // Rebuild piece views at the new size (rare: first layout, flipping the board).
+        for (_, v) in pieceViews { v.removeFromSuperview() }
+        pieceViews.removeAll()
+        for sq in 0..<64 { if let p = board[sq] { pieceViews[sq] = makePieceView(p, at: sq) } }
+        noAnim { layoutHighlights(); layoutDots(); layoutMarks(); layoutArrows() }
+        layoutBadges()
+    }
+
+    // MARK: Squares bitmap
+
+    private func renderSquares() {
+        guard cell > 0 else { return }
+        let side = cell * 8
+        let key = "\(side)-\(theme.name)-\(whiteBottom)-\(showCoords)"
+        if key == renderedKey { return }
+        renderedKey = key
+        let img = BoardRenderer.squares(size: side, theme: theme, whiteBottom: whiteBottom, coords: showCoords)
+        noAnim {
+            squaresLayer.contents = img.cgImage
+            squaresLayer.contentsScale = img.scale
         }
     }
 
-    private func draw(_ s: String, at p: CGPoint, font: UIFont, color: UIColor) {
-        (s as NSString).draw(at: p, withAttributes: [.font: font, .foregroundColor: color])
+    private func applyThemeColors() {
+        noAnim {
+            lastFromL.backgroundColor = theme.highlight.cgColor
+            lastToL.backgroundColor = theme.highlight.cgColor
+            selectL.backgroundColor = theme.select.cgColor
+        }
+    }
+
+    // MARK: Highlights / dots / marks / arrows / badges
+
+    private func layoutHighlights() {
+        if let (f, t) = lastMove, cell > 0 {
+            lastFromL.frame = squareFrame(f); lastToL.frame = squareFrame(t)
+            lastFromL.isHidden = false; lastToL.isHidden = false
+        } else { lastFromL.isHidden = true; lastToL.isHidden = true }
+        if let s = selected, cell > 0 { selectL.frame = squareFrame(s); selectL.isHidden = false } else { selectL.isHidden = true }
+        if let c = checkSquare, cell > 0 { checkL.frame = squareFrame(c); checkL.isHidden = false }
+        else { checkL.isHidden = true }
+    }
+
+    private func layoutDots() {
+        guard cell > 0, showDots else { dotsL.path = nil; ringsL.path = nil; return }
+        let dots = UIBezierPath(), rings = UIBezierPath()
+        let selPawn = selected.flatMap { board[$0] }?.kind == .pawn
+        for t in targets {
+            let f = squareFrame(t)
+            let isCapture = board[t] != nil || (selPawn && selected.map { fileOf($0) != fileOf(t) } == true)
+            if isCapture {
+                rings.append(UIBezierPath(ovalIn: f.insetBy(dx: cell * 0.07, dy: cell * 0.07)))
+            } else {
+                let r = cell * 0.15
+                dots.append(UIBezierPath(ovalIn: CGRect(x: f.midX - r, y: f.midY - r, width: 2 * r, height: 2 * r)))
+            }
+        }
+        ringsL.lineWidth = cell * 0.085
+        dotsL.path = dots.cgPath; ringsL.path = rings.cgPath
+    }
+
+    private func layoutMarks() {
+        for l in markLayers { l.removeFromSuperlayer() }
+        markLayers.removeAll()
+        guard cell > 0 else { return }
+        for (sq, c) in marks {
+            let l = CALayer()
+            l.backgroundColor = c.cgColor
+            l.frame = squareFrame(sq)
+            underlay.layer.insertSublayer(l, below: dotsL)
+            markLayers.append(l)
+        }
+    }
+
+    private func layoutArrows() {
+        for l in arrowLayers { l.removeFromSuperlayer() }
+        arrowLayers.removeAll()
+        guard cell > 0 else { return }
+        for a in arrows where a.from != a.to {
+            let g = BoardRenderer.arrowLayer(a, frameOf: { self.squareFrame($0) }, cell: cell)
+            overlay.layer.addSublayer(g)
+            arrowLayers.append(g)
+        }
+    }
+
+    private func layoutBadges() {
+        for v in badgeViews { v.removeFromSuperview() }
+        badgeViews.removeAll()
+        guard cell > 0 else { return }
+        let d = max(18, cell * 0.44)
+        for (sq, text, color) in badges {
+            let f = squareFrame(sq)
+            let b = UILabel()
+            b.text = text
+            b.textAlignment = .center
+            b.font = .sf(d * 0.5, .heavy)
+            b.adjustsFontSizeToFitWidth = true
+            b.textColor = .white
+            b.backgroundColor = color
+            b.layer.cornerRadius = d / 2
+            b.layer.masksToBounds = true
+            b.layer.borderWidth = 1.5
+            b.layer.borderColor = UIColor.white.withAlphaComponent(0.9).cgColor
+            var x = f.maxX - d * 0.78, y = f.minY - d * 0.22
+            x = min(x, cell * 8 - d - 1); y = max(y, 1)
+            b.frame = CGRect(x: x, y: y, width: d, height: d)
+            overlay.addSubview(b)
+            badgeViews.append(b)
+            b.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
+            UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.55, initialSpringVelocity: 0.8, options: []) { b.transform = .identity }
+        }
+    }
+
+    private func fadeIn(_ l: CALayer) {
+        let a = CABasicAnimation(keyPath: "opacity")
+        a.fromValue = 0; a.toValue = l.opacity; a.duration = 0.2
+        l.add(a, forKey: "fade")
+    }
+
+    private func noAnim(_ body: () -> Void) {
+        CATransaction.begin(); CATransaction.setDisableActions(true); body(); CATransaction.commit()
     }
 
     // MARK: Touches
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first, cell > 0, let sq = squareAt(t.location(in: self)) else { return }
-        // If a piece is already picked and this is one of its legal targets → move (tap-to-move).
-        if let sel = selected, legalTargets.contains(sq) {
+        guard interactive, let t = touches.first, cell > 0, let sq = squareAt(t.location(in: self)) else { return }
+        finishAnimations()
+        if let sel = selected, targets.contains(sq) {         // tap-to-move onto a target
             commit(from: sel, to: sq, wasDrag: false)
             return
         }
         if delegate?.boardCanSelect(sq) == true {
+            tapWasReselect = (selected == sq)
             select(sq)
             draggingFrom = sq
             dragOrigin = t.location(in: self)
             didDrag = false
             if let v = pieceViews[sq] { lift(v) }
         } else {
-            deselect()
+            setSelection(nil, targets: [])
         }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first, let from = draggingFrom, let v = pieceViews[from] else { return }
         let p = t.location(in: self)
-        if !didDrag, hypot(p.x - dragOrigin.x, p.y - dragOrigin.y) > cell * 0.18 { didDrag = true }
+        if !didDrag, hypot(p.x - dragOrigin.x, p.y - dragOrigin.y) > cell * 0.2 { didDrag = true }
         if didDrag {
-            CATransaction.begin(); CATransaction.setDisableActions(true)
-            v.center = p
-            CATransaction.commit()
+            noAnim { v.center = CGPoint(x: p.x, y: p.y - cell * 0.25) }   // a little above the finger, so you can see it
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first, let from = draggingFrom else { return }
         draggingFrom = nil
-        let target = squareAt(t.location(in: self))
-        if let v = pieceViews[from] { drop(v) }
+        let v = pieceViews[from]
         if didDrag {
-            if let to = target, to != from, legalTargets.contains(to) {
+            let p = t.location(in: self)
+            let target = squareAt(CGPoint(x: p.x, y: p.y - cell * 0.25))
+            if let to = target, to != from, targets.contains(to) {
                 commit(from: from, to: to, wasDrag: true)
-            } else {
-                // snap back and keep the selection visible
-                if let v = pieceViews[from] { UIView.animate(withDuration: 0.12) { v.frame = self.squareFrame(from) } }
+                return
             }
+            // Not a legal drop: glide back and keep it selected.
+            if let v = v {
+                UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+                    v.transform = .identity; v.frame = self.squareFrame(from)
+                }
+            }
+        } else {
+            if let v = v { drop(v) }
+            if tapWasReselect { setSelection(nil, targets: []) }       // tapping a selected piece again deselects it
         }
-        // a plain tap (no drag) leaves the piece selected with its dots showing
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if let from = draggingFrom, let v = pieceViews[from] { drop(v); v.frame = squareFrame(from) }
+        if let from = draggingFrom, let v = pieceViews[from] { v.transform = .identity; v.frame = squareFrame(from) }
         draggingFrom = nil
     }
 
     private func select(_ sq: Int) {
-        selected = sq
-        legalTargets = Set(delegate?.boardTargets(from: sq) ?? [])
-        setNeedsDisplay()
-    }
-
-    private func deselect() {
-        selected = nil
-        legalTargets = []
-        setNeedsDisplay()
+        setSelection(sq, targets: delegate?.boardTargets(from: sq) ?? [])
     }
 
     private func commit(from: Int, to: Int, wasDrag: Bool) {
-        deselect()
+        setSelection(nil, targets: [])
         delegate?.boardMove(from: from, to: to, wasDrag: wasDrag)
     }
 
     private func lift(_ v: UIImageView) {
-        bringSubviewToFront(v)
-        v.layer.shadowColor = UIColor.black.cgColor
-        v.layer.shadowOpacity = 0.35
-        v.layer.shadowRadius = cell * 0.08
-        v.layer.shadowOffset = CGSize(width: 0, height: cell * 0.03)
-        UIView.animate(withDuration: 0.1) { v.transform = CGAffineTransform(scaleX: 1.12, y: 1.12) }
+        piecesView.bringSubviewToFront(v)
+        UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            v.transform = CGAffineTransform(scaleX: 1.12, y: 1.12)
+        }
     }
 
     private func drop(_ v: UIImageView) {
-        v.layer.shadowOpacity = 0
-        UIView.animate(withDuration: 0.1) { v.transform = .identity }
+        UIView.animate(withDuration: 0.14, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { v.transform = .identity }
+    }
+}
+
+// MARK: - Static rendering (board squares, thumbnails, GIF frames, arrows)
+
+enum BoardRenderer {
+
+    /// The 64 squares plus coordinates, as one bitmap.
+    static func squares(size: CGFloat, theme: BoardTheme, whiteBottom: Bool, coords: Bool) -> UIImage {
+        let fmt = UIGraphicsImageRendererFormat.preferred(); fmt.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: fmt).image { ctx in
+            drawSquares(ctx.cgContext, size: size, theme: theme, whiteBottom: whiteBottom, coords: coords)
+        }
+    }
+
+    static func frame(_ sq: Int, cell: CGFloat, whiteBottom: Bool) -> CGRect {
+        let col = whiteBottom ? fileOf(sq) : 7 - fileOf(sq)
+        let row = whiteBottom ? 7 - rankOf(sq) : rankOf(sq)
+        return CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell, width: cell, height: cell)
+    }
+
+    static func drawSquares(_ c: CGContext, size: CGFloat, theme: BoardTheme, whiteBottom: Bool, coords: Bool) {
+        let cell = size / 8
+        theme.light.setFill(); c.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        theme.dark.setFill()
+        for sq in 0..<64 where (fileOf(sq) + rankOf(sq)) % 2 == 0 {
+            c.fill(frame(sq, cell: cell, whiteBottom: whiteBottom))
+        }
+        guard coords, cell >= 24 else { return }
+        let font = UIFont.sf(max(8, cell * 0.2), .bold)
+        let pad = cell * 0.07
+        let files = Array("abcdefgh")
+        for i in 0..<8 {
+            // files along the bottom edge (bottom-right corner of each square)
+            let fileSq = squareOf(file: whiteBottom ? i : 7 - i, rank: whiteBottom ? 0 : 7)
+            let ff = frame(fileSq, cell: cell, whiteBottom: whiteBottom)
+            let fileText = String(files[fileOf(fileSq)]) as NSString
+            let fs = fileText.size(withAttributes: [.font: font])
+            fileText.draw(at: CGPoint(x: ff.maxX - fs.width - pad, y: ff.maxY - fs.height - pad * 0.4),
+                          withAttributes: [.font: font, .foregroundColor: coordColor(fileSq, theme)])
+            // ranks along the left edge (top-left corner)
+            let rankSq = squareOf(file: whiteBottom ? 0 : 7, rank: whiteBottom ? 7 - i : i)
+            let rf = frame(rankSq, cell: cell, whiteBottom: whiteBottom)
+            ("\(rankOf(rankSq) + 1)" as NSString).draw(at: CGPoint(x: rf.minX + pad, y: rf.minY + pad * 0.4),
+                                                       withAttributes: [.font: font, .foregroundColor: coordColor(rankSq, theme)])
+        }
+    }
+
+    private static func coordColor(_ sq: Int, _ t: BoardTheme) -> UIColor {
+        ((fileOf(sq) + rankOf(sq)) % 2 == 1) ? t.dark : t.light
+    }
+
+    /// A finished picture of a position — for thumbnails, the home screen and GIF frames.
+    /// `moving` draws one piece part-way between two squares (for in-between GIF frames).
+    static func image(board: [Piece?], size: CGFloat, theme: BoardTheme = Settings.shared.theme, whiteBottom: Bool = true,
+                      lastMove: (Int, Int)? = nil, arrows: [Arrow] = [], marks: [Int: UIColor] = [:],
+                      coords: Bool = false, moving: (piece: Piece, from: Int, to: Int, t: CGFloat)? = nil,
+                      scale: CGFloat = 0, cornerRadius: CGFloat = 0) -> UIImage {
+        let fmt = UIGraphicsImageRendererFormat.preferred()
+        if scale > 0 { fmt.scale = scale }
+        fmt.opaque = cornerRadius == 0
+        return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: fmt).image { ctx in
+            let c = ctx.cgContext
+            if cornerRadius > 0 {
+                UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: size, height: size), cornerRadius: cornerRadius).addClip()
+            }
+            drawSquares(c, size: size, theme: theme, whiteBottom: whiteBottom, coords: coords)
+            let cell = size / 8
+            if let (f, t) = lastMove {
+                theme.highlight.setFill()
+                c.fill(frame(f, cell: cell, whiteBottom: whiteBottom)); c.fill(frame(t, cell: cell, whiteBottom: whiteBottom))
+            }
+            for (sq, col) in marks { col.setFill(); c.fill(frame(sq, cell: cell, whiteBottom: whiteBottom)) }
+            for sq in 0..<64 {
+                guard let p = board[sq] else { continue }
+                if let m = moving, m.to == sq { continue }
+                Pieces.draw(p, in: frame(sq, cell: cell, whiteBottom: whiteBottom))
+            }
+            if let m = moving {
+                let a = frame(m.from, cell: cell, whiteBottom: whiteBottom), b = frame(m.to, cell: cell, whiteBottom: whiteBottom)
+                let e = 1 - pow(1 - m.t, 3)      // ease-out
+                let r = CGRect(x: a.minX + (b.minX - a.minX) * e, y: a.minY + (b.minY - a.minY) * e, width: cell, height: cell)
+                Pieces.draw(m.piece, in: r)
+            }
+            for a in arrows where a.from != a.to {
+                let l = arrowLayer(a, frameOf: { frame($0, cell: cell, whiteBottom: whiteBottom) }, cell: cell)
+                c.saveGState(); l.render(in: c); c.restoreGState()
+            }
+        }
+    }
+
+    /// An arrow (straight, or an "L" for a knight jump) as a layer group.
+    static func arrowLayer(_ a: Arrow, frameOf: (Int) -> CGRect, cell: CGFloat) -> CALayer {
+        let g = CALayer()
+        g.opacity = 0.82
+        let s = frameOf(a.from), e = frameOf(a.to)
+        let p0 = CGPoint(x: s.midX, y: s.midY), p2 = CGPoint(x: e.midX, y: e.midY)
+        let df = abs(fileOf(a.from) - fileOf(a.to)), dr = abs(rankOf(a.from) - rankOf(a.to))
+        var pts = [p0]
+        if (df == 1 && dr == 2) || (df == 2 && dr == 1) {
+            // knight: go the long way first, then turn
+            let corner = dr == 2 ? CGPoint(x: p0.x, y: p2.y) : CGPoint(x: p2.x, y: p0.y)
+            pts.append(corner)
+        }
+        pts.append(p2)
+        let w = cell * 0.17, headLen = cell * 0.42, headW = cell * 0.46
+        let last = pts[pts.count - 2]
+        let dx = p2.x - last.x, dy = p2.y - last.y
+        let len = max(1, hypot(dx, dy))
+        let ux = dx / len, uy = dy / len
+        let tip = CGPoint(x: p2.x - ux * cell * 0.12, y: p2.y - uy * cell * 0.12)
+        let base = CGPoint(x: tip.x - ux * headLen, y: tip.y - uy * headLen)
+        // start a little off the centre of the origin square
+        let fx = pts[1].x - p0.x, fy = pts[1].y - p0.y, fl = max(1, hypot(fx, fy))
+        pts[0] = CGPoint(x: p0.x + fx / fl * cell * 0.18, y: p0.y + fy / fl * cell * 0.18)
+        pts[pts.count - 1] = base
+
+        let shaft = CAShapeLayer()
+        let sp = UIBezierPath(); sp.move(to: pts[0]); for p in pts.dropFirst() { sp.addLine(to: p) }
+        shaft.path = sp.cgPath
+        shaft.strokeColor = a.color.cgColor; shaft.fillColor = UIColor.clear.cgColor
+        shaft.lineWidth = w; shaft.lineJoin = .miter; shaft.lineCap = .butt
+        let head = CAShapeLayer()
+        let hp = UIBezierPath()
+        hp.move(to: tip)
+        hp.addLine(to: CGPoint(x: base.x - uy * headW / 2, y: base.y + ux * headW / 2))
+        hp.addLine(to: CGPoint(x: base.x + uy * headW / 2, y: base.y - ux * headW / 2))
+        hp.close()
+        head.path = hp.cgPath; head.fillColor = a.color.cgColor
+        g.addSublayer(shaft); g.addSublayer(head)
+        g.frame = CGRect(x: 0, y: 0, width: cell * 8, height: cell * 8)
+        return g
     }
 }

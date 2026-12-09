@@ -1,6 +1,10 @@
-// yrs. chess: a light, offline chess app for iPhone. Native UIKit, no libraries, no ads, no accounts,
-// nothing leaves the phone. Pass-and-play on one device, or a built-in bot (Easy → Extreme) that runs
-// entirely on your phone. Tuned to fit and run smoothly on an iPhone 6s.
+// yrs. chess: an offline chess app for iPhone, tuned for the iPhone 6s. Native UIKit, no libraries, no
+// ads, no accounts, nothing leaves the phone.
+//
+// Four tabs: Play (bots with four personalities, pass & play, resume), Learn (checkmate patterns, basic
+// mates, tactics, traps and endgames with animated diagrams and "your turn" exercises), Puzzles (3,800+
+// Lichess puzzles offline: rated, streak, daily, by theme, spaced-repetition practice) and Me (stats,
+// recent games with Game Review, settings).
 
 import UIKit
 
@@ -9,44 +13,95 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let w = UIWindow(frame: UIScreen.main.bounds)
+        w.overrideUserInterfaceStyle = .dark
+        window = w
+        rebuild(tab: 0, pushSettings: false)
+        w.makeKeyAndVisible()
+        demo()
+        return true
+    }
+
+    /// Build (or rebuild, after the appearance changes) every screen with the current palette.
+    func rebuild(tab: Int, pushSettings: Bool) {
+        styleBars()
+        let tabs = UITabBarController()
+        func nav(_ vc: UIViewController, _ title: String, _ symbol: String) -> UINavigationController {
+            let n = UINavigationController(rootViewController: vc)
+            n.navigationBar.prefersLargeTitles = true
+            n.tabBarItem = UITabBarItem(title: title, image: .sym(symbol, 17, .medium), selectedImage: .sym(symbol, 17, .bold))
+            return n
+        }
+        tabs.viewControllers = [
+            nav(PlayVC(), "Play", "checkerboard.rectangle"),
+            nav(LearnVC(), "Learn", "graduationcap.fill"),
+            nav(PuzzlesVC(), "Puzzles", "puzzlepiece.fill"),
+            nav(MeVC(), "Me", "person.crop.circle.fill"),
+        ]
+        tabs.selectedIndex = tab
+        window?.backgroundColor = Palette.bg
+        window?.tintColor = Palette.accent
+        window?.rootViewController = tabs
+        if pushSettings, let n = tabs.selectedViewController as? UINavigationController {
+            n.pushViewController(SettingsVC(), animated: false)
+        }
+    }
+
+    private func styleBars() {
         let bar = UINavigationBarAppearance()
         bar.configureWithOpaqueBackground()
         bar.backgroundColor = Palette.bg
         bar.shadowColor = .clear
-        bar.titleTextAttributes = [.foregroundColor: UIColor.white, .font: UIFont.rounded(17, .semibold)]
+        bar.titleTextAttributes = [.foregroundColor: Palette.text, .font: UIFont.sf(17, .semibold)]
+        bar.largeTitleTextAttributes = [.foregroundColor: Palette.text, .font: UIFont.sf(32, .bold)]
         UINavigationBar.appearance().standardAppearance = bar
         UINavigationBar.appearance().scrollEdgeAppearance = bar
+        UINavigationBar.appearance().compactAppearance = bar
         UINavigationBar.appearance().tintColor = Palette.accent
 
-        let nav = UINavigationController(rootViewController: HomeVC())
-        let w = UIWindow(frame: UIScreen.main.bounds)
-        w.backgroundColor = Palette.bg
-        w.overrideUserInterfaceStyle = .dark
-        w.tintColor = Palette.accent
-        w.rootViewController = nav
-        w.makeKeyAndVisible()
-        window = w
-
-        demo(nav)
-        return true
+        let tab = UITabBarAppearance()
+        tab.configureWithOpaqueBackground()
+        tab.backgroundColor = Settings.shared.amoled ? .black : Palette.card
+        tab.shadowColor = Palette.stroke
+        for item in [tab.stackedLayoutAppearance, tab.inlineLayoutAppearance, tab.compactInlineLayoutAppearance] {
+            item.normal.iconColor = Palette.tertiary
+            item.normal.titleTextAttributes = [.foregroundColor: Palette.tertiary, .font: UIFont.sf(10, .medium)]
+            item.selected.iconColor = Palette.accent
+            item.selected.titleTextAttributes = [.foregroundColor: Palette.accent, .font: UIFont.sf(10, .semibold)]
+        }
+        UITabBar.appearance().standardAppearance = tab
+        if #available(iOS 15.0, *) { UITabBar.appearance().scrollEdgeAppearance = tab }
     }
 
-    /// Only for the build's screenshots and the perft correctness gate: `-demo perft|game|mid`.
-    private func demo(_ nav: UINavigationController) {
-        guard let d = UserDefaults.standard.string(forKey: "demo") else { return }
+    // MARK: Build-machine demos: screenshots and the perft correctness gate (`-demo <name>`)
+
+    private func demo() {
+        guard let d = UserDefaults.standard.string(forKey: "demo"),
+              let tabs = window?.rootViewController as? UITabBarController else { return }
+        func push(_ vc: UIViewController, tab: Int = 0) {
+            tabs.selectedIndex = tab
+            (tabs.selectedViewController as? UINavigationController)?.pushViewController(vc, animated: false)
+        }
+        func played(_ ucis: [String]) -> Game {
+            let g = Game(mode: .bot(level: .hard, humanWhite: true))
+            for u in ucis { if let m = g.position.move(uci: u) { _ = g.play(m) } }
+            return g
+        }
+        let ruy = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7"]
         switch d {
-        case "perft":
-            runPerft()
-        case "game":
-            nav.pushViewController(GameVC(game: Game(mode: .passPlay), whiteBottom: true), animated: false)
-        case "mid":
-            let g = Game(mode: .passPlay)
-            for uci in ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5c6", "d7c6", "e1g1"] {
-                if let m = g.position.legalMoves().first(where: { $0.uci == uci }) { _ = g.play(m) }
-            }
-            nav.pushViewController(GameVC(game: g, whiteBottom: true), animated: false)
-        default:
-            break
+        case "perft": runPerft()
+        case "game": push(GameVC(game: Game(mode: .bot(level: .hard, humanWhite: true)), whiteBottom: true, coach: true))
+        case "mid": push(GameVC(game: played(ruy), whiteBottom: true, coach: true))
+        case "learn": tabs.selectedIndex = 1
+        case "lesson": if let l = Lessons.all.first { push(LessonVC(lesson: l), tab: 1) }
+        case "puzzles": tabs.selectedIndex = 2
+        case "puzzle": push(PuzzleVC(mode: .rated), tab: 2)
+        case "me": tabs.selectedIndex = 3
+        case "settings": push(SettingsVC(), tab: 3)
+        case "review":
+            let g = played(ruy + ["f1e1", "b7b5", "a4b3", "d7d6", "c2c3", "e8g8", "h2h3", "c6a5", "b3c2", "c7c5"])
+            push(ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: true))
+        default: break
         }
     }
 
@@ -59,6 +114,4 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
     }
-
-    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {}
 }

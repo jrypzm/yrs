@@ -24,6 +24,7 @@ app() {   # sdk target dir [sources name id]
     plutil -convert binary1 "$a/Info.plist"
     cp Icons/*.png "$a/"
     cp Pieces/*.png "$a/"
+    for f in Data/*.tsv Data/*.json; do if [ -f "$f" ]; then cp "$f" "$a/"; fi; done
     printf 'APPL????' > "$a/PkgInfo"
     # signed ad hoc: sideloading tools sign it again with your Apple ID; TrollStore takes it as is
     codesign -f -s - --timestamp=none "$a"

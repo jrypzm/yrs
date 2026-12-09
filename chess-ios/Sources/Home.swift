@@ -1,388 +1,471 @@
-// The front of the app: a board hero for brand, then tap-target cards to start a game, resume one, or
-// set up the bot. Plus Settings and Stats. Designed to feel calm and premium on a small screen.
+// The Play tab (home), the bot setup, the Me tab (stats, recent games) and Settings.
 
 import UIKit
 
-// MARK: - A tappable option card (icon chip · title · subtitle · chevron)
+// MARK: - Play (home)
 
-final class MenuCard: UIControl {
-    private let chip = UIView()
-    private let icon = UIImageView()
-    private let titleL = UILabel()
-    private let subL = UILabel()
-    private let chevron = UIImageView()
-
-    init(icon name: String, title: String, subtitle: String, tint: UIColor = Palette.accent) {
-        super.init(frame: .zero)
-        backgroundColor = Palette.card
-        layer.cornerRadius = 18
-        layer.cornerCurve = .continuous
-
-        chip.backgroundColor = tint.withAlphaComponent(0.16)
-        chip.layer.cornerRadius = 13
-        chip.layer.cornerCurve = .continuous
-        chip.isUserInteractionEnabled = false
-        icon.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
-        icon.tintColor = tint
-        icon.contentMode = .center
-
-        titleL.text = title; titleL.font = .rounded(18, .semibold); titleL.textColor = Palette.text
-        subL.text = subtitle; subL.font = .rounded(13, .regular); subL.textColor = Palette.subtext
-
-        chevron.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold))
-        chevron.tintColor = Palette.subtext.withAlphaComponent(0.6)
-        chevron.contentMode = .center
-
-        for v in [chip, titleL, subL, chevron] { addSubview(v); v.isUserInteractionEnabled = false }
-        chip.addSubview(icon)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 74) }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let h = bounds.height, s: CGFloat = 46
-        chip.frame = CGRect(x: 16, y: (h - s) / 2, width: s, height: s)
-        icon.frame = chip.bounds
-        chevron.frame = CGRect(x: bounds.width - 30, y: (h - 20) / 2, width: 14, height: 20)
-        let tx = chip.frame.maxX + 14
-        let tw = max(0, chevron.frame.minX - 8 - tx)
-        titleL.frame = CGRect(x: tx, y: h / 2 - 21, width: tw, height: 22)
-        subL.frame = CGRect(x: tx, y: h / 2 + 1, width: tw, height: 18)
-    }
-
-    override var isHighlighted: Bool {
-        didSet {
-            UIView.animate(withDuration: 0.12) {
-                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.98, y: 0.98) : .identity
-                self.alpha = self.isHighlighted ? 0.85 : 1
-            }
-        }
-    }
-}
-
-// MARK: - Home
-
-final class HomeVC: UIViewController {
-
-    private let hero = BoardView()
-    private let heroShadow = UIView()
-    private let stack = UIStackView()
-    private var resumeCard: MenuCard?
+final class PlayVC: ScrollPage {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Palette.bg
-        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(openSettings))
-        navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "chart.bar"), style: .plain, target: self, action: #selector(openStats))
-
-        // Hero board (decorative, non-interactive). The board itself stays corner-clipped; a container
-        // behind it casts the shadow, and a wrap keeps it centred and square inside the fill-aligned stack.
-        hero.isUserInteractionEnabled = false
-        hero.showCoords = false
-        hero.whiteBottom = true
-        hero.theme = Settings.shared.theme
-
-        heroShadow.layer.shadowColor = UIColor.black.cgColor
-        heroShadow.layer.shadowOpacity = 0.4
-        heroShadow.layer.shadowRadius = 16
-        heroShadow.layer.shadowOffset = CGSize(width: 0, height: 10)
-        heroShadow.addSubview(hero)
-        hero.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            hero.topAnchor.constraint(equalTo: heroShadow.topAnchor),
-            hero.bottomAnchor.constraint(equalTo: heroShadow.bottomAnchor),
-            hero.leadingAnchor.constraint(equalTo: heroShadow.leadingAnchor),
-            hero.trailingAnchor.constraint(equalTo: heroShadow.trailingAnchor),
-        ])
-
-        let heroWrap = UIView()
-        heroWrap.addSubview(heroShadow)
-        heroShadow.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            heroShadow.topAnchor.constraint(equalTo: heroWrap.topAnchor),
-            heroShadow.bottomAnchor.constraint(equalTo: heroWrap.bottomAnchor),
-            heroShadow.centerXAnchor.constraint(equalTo: heroWrap.centerXAnchor),
-            heroShadow.widthAnchor.constraint(equalToConstant: 224),
-            heroShadow.heightAnchor.constraint(equalToConstant: 224),
-        ])
-
-        let title = UILabel()
-        title.text = "yrs. chess"
-        title.font = .rounded(33, .bold)
-        title.textColor = Palette.text
-        title.textAlignment = .center
-
-        let subtitle = UILabel()
-        subtitle.text = "offline · no ads · no accounts"
-        subtitle.font = .rounded(14, .medium)
-        subtitle.textColor = Palette.subtext
-        subtitle.textAlignment = .center
-
-        let header = UIStackView(arrangedSubviews: [title, subtitle])
-        header.axis = .vertical; header.spacing = 3
-
-        let bot = MenuCard(icon: "cpu", title: "Play the Bot", subtitle: "Easy · Medium · Hard · Extreme")
-        bot.addTarget(self, action: #selector(playBot), for: .touchUpInside)
-        let friend = MenuCard(icon: "person.2.fill", title: "Play a Friend", subtitle: "Pass and play on one phone", tint: UIColor(red: 0.42, green: 0.63, blue: 0.86, alpha: 1))
-        friend.addTarget(self, action: #selector(passPlay), for: .touchUpInside)
-
-        stack.axis = .vertical
-        stack.alignment = .fill
-        stack.spacing = 12
-        stack.addArrangedSubview(heroWrap)
-        stack.setCustomSpacing(26, after: heroWrap)
-        stack.addArrangedSubview(header)
-        stack.setCustomSpacing(30, after: header)
-        stack.addArrangedSubview(bot)
-        stack.addArrangedSubview(friend)
-
-        view.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 26),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -26),
-        ])
-
-        hero.update(board: Position().board, lastMove: nil, check: nil, animating: nil)
+        navigationItem.title = "yrs. chess"
+        navigationController?.navigationBar.prefersLargeTitles = true
+        navigationItem.largeTitleDisplayMode = .always
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        hero.theme = Settings.shared.theme
-        hero.update(board: Position().board, lastMove: nil, check: nil, animating: nil)
-        refreshResume()
+        build()
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        if heroShadow.bounds.width > 0 {
-            heroShadow.layer.shadowPath = UIBezierPath(roundedRect: heroShadow.bounds, cornerRadius: 8).cgPath
+    private func build() {
+        clearRows()
+        // Hero: your game in progress, or today's puzzle.
+        if let saved = Store.load() {
+            let (g, wb) = Game.restore(saved)
+            var who = "Pass & play"
+            if let l = g.botLevel { who = "vs \(l.botName) · \(l.label)" }
+            let turn = g.humanToMove ? (g.botLevel == nil ? "\(g.sideToMove == .white ? "White" : "Black") to move" : "Your move") : "Bot to move"
+            let last = g.history.last.map { ($0.move.from, $0.move.to) }
+            let img = BoardRenderer.image(board: g.position.board, size: 150, whiteBottom: wb, lastMove: last, cornerRadius: 10)
+            let hero = HeroCard(image: img, kicker: "CONTINUE", title: who, lines: ["Move \(g.moveCount / 2 + 1)", turn],
+                                button: "Resume", tint: Palette.accent) { [weak self] in
+                self?.open(GameVC(game: g, whiteBottom: wb, coach: saved.coach ?? Settings.shared.coachOn))
+            }
+            add(hero, height: 182, gap: 4)
+        } else if let p = PuzzleBank.daily() {
+            let pos = Position(fen: p.fen)
+            var last: (Int, Int)?
+            if let m = pos.move(uci: p.moves.first ?? "") { _ = pos.make(m); last = (m.from, m.to) }
+            let solved = Store.puzzles().dailySolved == Store.today()
+            let img = BoardRenderer.image(board: pos.board, size: 150, whiteBottom: pos.side == .white, lastMove: last, cornerRadius: 10)
+            let hero = HeroCard(image: img, kicker: "DAILY PUZZLE", title: solved ? "Solved today ✓" : "\(pos.side == .white ? "White" : "Black") to play",
+                                lines: ["Rated \(p.rating)", solved ? "New one tomorrow" : "Can you find it?"],
+                                button: solved ? "Again" : "Solve", tint: Palette.blue) { [weak self] in
+                self?.open(PuzzleVC(mode: .daily))
+            }
+            add(hero, height: 182, gap: 4)
         }
+
+        add(RowCard(symbol: "cpu", title: "Play the Bot", subtitle: "Four bots, from beginner to full strength", tint: Palette.accent) { [weak self] in
+            self?.open(BotSetupVC()) }, height: 76, gap: 16)
+        add(RowCard(symbol: "person.2.fill", title: "Play a Friend", subtitle: "Pass and play on one phone", tint: Palette.blue) { [weak self] in
+            self?.open(GameVC(game: Game(mode: .passPlay), whiteBottom: true, coach: false)) }, height: 76)
+        let done = Store.lessonsDone()
+        if let next = Lessons.all.first(where: { !done.contains($0.id) }) {
+            add(RowCard(symbol: "graduationcap.fill", title: "Next lesson", subtitle: next.title, tint: Palette.gold) { [weak self] in
+                self?.open(LessonVC(lesson: next)) }, height: 76)
+        }
+        if Store.hasSavedGame {
+            add(RowCard(symbol: "calendar", title: "Daily puzzle", subtitle: "A new puzzle every day", tint: Palette.purple) { [weak self] in
+                self?.open(PuzzleVC(mode: .daily)) }, height: 76)
+        }
+
+        let games = Store.games().prefix(3)
+        if !games.isEmpty {
+            add(sectionLabel("Recent games"), height: 18, gap: 24)
+            for g in games { add(GameRow(g) { [weak self] in self?.open(GameRow.review(g)) }, height: 64, gap: 8) }
+        }
+        view.setNeedsLayout()
     }
 
-    private func refreshResume() {
-        resumeCard?.removeFromSuperview()
-        resumeCard = nil
-        guard Store.hasSavedGame else { return }
-        let card = MenuCard(icon: "arrow.uturn.left.circle.fill", title: "Resume game", subtitle: "Pick up where you left off",
-                            tint: UIColor(red: 0.85, green: 0.70, blue: 0.35, alpha: 1))
-        card.addTarget(self, action: #selector(resume), for: .touchUpInside)
-        stack.addArrangedSubview(card)
-        resumeCard = card
+    private func open(_ vc: UIViewController) { navigationController?.pushViewController(vc, animated: true) }
+}
+
+final class HeroCard: PressControl {
+    private let iv = UIImageView()
+    private let kickerL = UILabel(), titleL = UILabel(), linesL = UILabel()
+    private let pill: Pill
+    private let action: () -> Void
+
+    init(image: UIImage, kicker: String, title: String, lines: [String], button: String, tint: UIColor, action: @escaping () -> Void) {
+        self.action = action
+        pill = Pill(button, symbol: "play.fill", style: .primary)
+        super.init(frame: .zero)
+        backgroundColor = Palette.card
+        roundCorners(22)
+        layer.borderWidth = 1; layer.borderColor = Palette.stroke.cgColor
+        iv.image = image
+        kickerL.text = kicker; kickerL.font = .sf(12, .bold); kickerL.textColor = tint
+        titleL.text = title; titleL.font = .sf(19, .bold); titleL.textColor = Palette.text; titleL.numberOfLines = 2
+        titleL.adjustsFontSizeToFitWidth = true; titleL.minimumScaleFactor = 0.8
+        linesL.text = lines.joined(separator: "\n"); linesL.numberOfLines = 3; linesL.font = .sf(14, .regular); linesL.textColor = Palette.subtext
+        pill.apply(.tinted(tint))
+        pill.setAction(action)
+        for v in [iv, kickerL, titleL, linesL] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
+        addSubview(pill)
+        addTarget(self, action: #selector(fire), for: .touchUpInside)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func fire() { action() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let h = bounds.height
+        iv.frame = CGRect(x: 16, y: (h - 150) / 2, width: 150, height: 150)
+        let x: CGFloat = 182, w = bounds.width - x - 14
+        kickerL.frame = CGRect(x: x, y: 20, width: w, height: 16)
+        let th = min(50, titleL.sizeThatFits(CGSize(width: w, height: 60)).height)
+        titleL.frame = CGRect(x: x, y: 40, width: w, height: th)
+        linesL.frame = CGRect(x: x, y: titleL.frame.maxY + 4, width: w, height: 40)
+        pill.frame = CGRect(x: x, y: h - 20 - 40, width: w, height: 40)
+    }
+}
+
+final class GameRow: PressControl {
+    private let action: () -> Void
+    init(_ g: GameRecord, action: @escaping () -> Void) {
+        self.action = action
+        super.init(frame: .zero)
+        backgroundColor = Palette.card
+        roundCorners(16)
+        let won: Bool? = {
+            if g.result == "1/2-1/2" { return nil }
+            if g.mode == "pass" { return g.result == "1-0" }
+            return (g.result == "1-0") == g.humanWhite
+        }()
+        let (sym, tint): (String, UIColor) = won == nil ? ("equal.circle.fill", Palette.subtext) : (won! ? ("crown.fill", Palette.gold) : ("flag.fill", Palette.danger))
+        let icon = UIImageView(image: .sym(sym, 17, .bold)); icon.tintColor = tint; icon.contentMode = .center
+        icon.frame = CGRect(x: 12, y: 14, width: 36, height: 36)
+        icon.backgroundColor = tint.withAlphaComponent(0.15); icon.layer.cornerRadius = 10
+        let t = UILabel(); t.font = .sf(15, .semibold); t.textColor = Palette.text
+        let level = Engine.Level(rawValue: g.level ?? "")
+        t.text = g.mode == "pass" ? "Pass & play · \(g.result)" : "vs \(level?.botName ?? "Bot") · \(won == nil ? "Draw" : won! ? "Win" : "Loss")"
+        let s = UILabel(); s.font = .sf(13, .regular); s.textColor = Palette.subtext
+        let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .none
+        s.text = "\(g.moves.count / 2 + g.moves.count % 2) moves · \(df.string(from: g.date))"
+        let r = UILabel(); r.text = "Review"; r.font = .sf(14, .semibold); r.textColor = Palette.accent; r.textAlignment = .right
+        for v in [icon, t, s, r] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
+        self.t = t; self.s = s; self.r = r
+        addTarget(self, action: #selector(fire), for: .touchUpInside)
+    }
+    private var t: UILabel!, s: UILabel!, r: UILabel!
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func fire() { action() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        t.frame = CGRect(x: 60, y: 12, width: bounds.width - 140, height: 20)
+        s.frame = CGRect(x: 60, y: 33, width: bounds.width - 140, height: 18)
+        r.frame = CGRect(x: bounds.width - 84, y: 0, width: 70, height: bounds.height)
     }
 
-    // MARK: Actions
-
-    @objc private func passPlay() { push(GameVC(game: Game(mode: .passPlay), whiteBottom: true)) }
-    @objc private func playBot() { push(BotSetupVC()) }
-    @objc private func resume() {
-        guard let saved = Store.load() else { refreshResume(); return }
-        let (game, whiteBottom) = Game.restore(saved)
-        push(GameVC(game: game, whiteBottom: whiteBottom))
+    static func review(_ g: GameRecord) -> ReviewVC {
+        let p = Position()
+        var moves: [Move] = []
+        for u in g.moves { guard let m = p.move(uci: u) else { break }; moves.append(m); _ = p.make(m) }
+        return ReviewVC(startFEN: Position.startFEN, moves: moves, humanWhite: g.mode == "pass" ? nil : g.humanWhite)
     }
-    @objc private func openSettings() { push(SettingsVC()) }
-    @objc private func openStats() { push(StatsVC()) }
-
-    private func push(_ vc: UIViewController) { navigationController?.pushViewController(vc, animated: true) }
 }
 
 // MARK: - Bot setup
 
-final class BotSetupVC: UIViewController {
-
-    private let difficulty = UISegmentedControl(items: Engine.Level.allCases.map { $0.label })
-    private let colorPick = UISegmentedControl(items: ["White", "Black", "Random"])
-    private let blurb = UILabel()
-
-    private let blurbs: [Engine.Level: String] = [
-        .easy: "Plays fast and a little loose — a relaxed game, or good for learning.",
-        .medium: "A steady club-ish opponent that punishes the big mistakes.",
-        .hard: "Looks several moves ahead and rarely blunders.",
-        .extreme: "Searches as deep as your phone allows. Bring your best.",
-    ]
+final class BotSetupVC: ScrollPage {
+    private var level: Engine.Level = Engine.Level(rawValue: UserDefaults.standard.string(forKey: "lastLevel") ?? "") ?? .medium
+    private var colorChoice = UserDefaults.standard.integer(forKey: "lastColor")      // 0 white, 1 random, 2 black
+    private var coach = Settings.shared.coachOn
+    private var botCards: [BotCard] = []
+    private var colorButtons: [PressControl] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Palette.bg
-        title = "Play the Bot"
+        navigationItem.title = "Play the Bot"
+        navigationItem.largeTitleDisplayMode = .never
+        hidesBottomBarWhenPushed = false
 
-        difficulty.selectedSegmentIndex = 1
-        colorPick.selectedSegmentIndex = 0
-        for s in [difficulty, colorPick] {
-            s.selectedSegmentTintColor = Palette.accent
-            s.backgroundColor = Palette.card
-            s.setTitleTextAttributes([.foregroundColor: Palette.subtext, .font: UIFont.rounded(13, .semibold)], for: .normal)
-            s.setTitleTextAttributes([.foregroundColor: UIColor.black, .font: UIFont.rounded(13, .bold)], for: .selected)
+        add(sectionLabel("Choose your opponent"), height: 18, gap: 8)
+        for l in Engine.Level.allCases {
+            let c = BotCard(l)
+            c.addAction(UIAction { [weak self] _ in self?.level = l; self?.refresh() }, for: .touchUpInside)
+            botCards.append(c)
+            add(c, height: 70, gap: 8)
         }
-        difficulty.addAction(UIAction { [weak self] _ in self?.updateBlurb() }, for: .valueChanged)
 
-        blurb.font = .rounded(14, .regular)
-        blurb.textColor = Palette.subtext
-        blurb.numberOfLines = 0
-        updateBlurb()
+        add(sectionLabel("You play"), height: 18, gap: 22)
+        let row = UIView()
+        let choices: [(String, Piece?)] = [("White", Piece(color: .white, kind: .king)), ("Random", nil), ("Black", Piece(color: .black, kind: .king))]
+        for (i, (title, piece)) in choices.enumerated() {
+            let b = PressControl()
+            b.backgroundColor = Palette.card
+            b.roundCorners(14)
+            let iv = UIImageView()
+            iv.contentMode = .scaleAspectFit
+            if let p = piece { iv.image = Pieces.image(for: p, cell: 34) } else { iv.image = .sym("shuffle", 20, .bold); iv.tintColor = Palette.text; iv.contentMode = .center }
+            let l = UILabel(); l.text = title; l.font = .sf(13, .semibold); l.textColor = Palette.text; l.textAlignment = .center
+            iv.tag = 1; l.tag = 2
+            b.addSubview(iv); b.addSubview(l)
+            iv.isUserInteractionEnabled = false; l.isUserInteractionEnabled = false
+            b.addAction(UIAction { [weak self] _ in self?.colorChoice = i; self?.refresh() }, for: .touchUpInside)
+            row.addSubview(b)
+            colorButtons.append(b)
+        }
+        add(EqualRow(row), height: 78, gap: 8)
 
-        var startCfg = UIButton.Configuration.filled()
-        startCfg.title = "Start game"
-        startCfg.baseBackgroundColor = Palette.accent
-        startCfg.baseForegroundColor = .black
-        startCfg.cornerStyle = .large
-        startCfg.contentInsets = NSDirectionalEdgeInsets(top: 15, leading: 18, bottom: 15, trailing: 18)
-        startCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var o = $0; o.font = .rounded(18, .bold); return o }
-        let start = UIButton(configuration: startCfg)
-        start.addAction(UIAction { [weak self] _ in self?.start() }, for: .touchUpInside)
+        add(sectionLabel("Coach"), height: 18, gap: 22)
+        let coachRow = ToggleRow(title: "Coach mode", subtitle: "Warns you about blunders, grades your moves, gives hints", symbol: "graduationcap.fill",
+                                 tint: Palette.gold, isOn: coach) { [weak self] on in self?.coach = on }
+        add(coachRow, height: 74, gap: 8)
 
-        let stack = UIStackView(arrangedSubviews: [
-            sectionLabel("DIFFICULTY"), difficulty, blurb,
-            sectionLabel("YOU PLAY"), colorPick, start,
-        ])
-        stack.axis = .vertical
-        stack.spacing = 12
-        stack.setCustomSpacing(28, after: blurb)
-        stack.setCustomSpacing(30, after: colorPick)
-        view.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 28),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
-        ])
-        for c in [difficulty, colorPick] { c.heightAnchor.constraint(equalToConstant: 42).isActive = true }
+        let play = Pill("Play", symbol: "play.fill", style: .primary) { [weak self] in self?.start() }
+        play.label.font = .sf(18, .bold)
+        add(play, height: 54, gap: 22)
+        refresh()
     }
 
-    private func sectionLabel(_ t: String) -> UILabel {
-        let l = UILabel(); l.text = t
-        l.font = .rounded(12, .bold); l.textColor = Palette.subtext
-        return l
-    }
-
-    private func updateBlurb() {
-        blurb.text = blurbs[Engine.Level.allCases[difficulty.selectedSegmentIndex]]
+    private func refresh() {
+        for c in botCards { c.selectedState = c.level == level }
+        for (i, b) in colorButtons.enumerated() {
+            b.layer.borderWidth = i == colorChoice ? 2 : 0
+            b.layer.borderColor = Palette.accent.cgColor
+        }
     }
 
     private func start() {
-        let level = Engine.Level.allCases[difficulty.selectedSegmentIndex]
-        let humanWhite: Bool
-        switch colorPick.selectedSegmentIndex {
-        case 1: humanWhite = false
-        case 2: humanWhite = Bool.random()
-        default: humanWhite = true
+        UserDefaults.standard.set(level.rawValue, forKey: "lastLevel")
+        UserDefaults.standard.set(colorChoice, forKey: "lastColor")
+        let white = colorChoice == 0 ? true : colorChoice == 2 ? false : Bool.random()
+        let vc = GameVC(game: Game(mode: .bot(level: level, humanWhite: white)), whiteBottom: white, coach: coach)
+        if var stack = navigationController?.viewControllers { stack.removeLast(); stack.append(vc); navigationController?.setViewControllers(stack, animated: true) }
+    }
+}
+
+/// Lays out its container's subviews as equal columns.
+final class EqualRow: UIView {
+    private let inner: UIView
+    init(_ inner: UIView) { self.inner = inner; super.init(frame: .zero); addSubview(inner) }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        inner.frame = bounds
+        let subs = inner.subviews, gap: CGFloat = 10
+        let w = (bounds.width - gap * CGFloat(subs.count - 1)) / CGFloat(max(1, subs.count))
+        for (i, s) in subs.enumerated() {
+            s.frame = CGRect(x: CGFloat(i) * (w + gap), y: 0, width: w, height: bounds.height)
+            s.viewWithTag(1)?.frame = CGRect(x: 0, y: 10, width: w, height: 36)
+            s.viewWithTag(2)?.frame = CGRect(x: 0, y: 50, width: w, height: 18)
         }
-        let game = Game(mode: .bot(level: level, humanWhite: humanWhite))
-        let vc = GameVC(game: game, whiteBottom: humanWhite)
-        if var s = navigationController?.viewControllers { s.removeLast(); s.append(vc); navigationController?.setViewControllers(s, animated: true) }
+    }
+}
+
+final class BotCard: PressControl {
+    let level: Engine.Level
+    private let check = UIImageView(image: .sym("checkmark.circle.fill", 20, .bold))
+    var selectedState = false {
+        didSet {
+            check.isHidden = !selectedState
+            layer.borderWidth = selectedState ? 2 : 0
+            layer.borderColor = level.tint.cgColor
+        }
+    }
+    init(_ l: Engine.Level) {
+        level = l
+        super.init(frame: .zero)
+        backgroundColor = Palette.card
+        roundCorners(18)
+        let chip = UIView(); chip.backgroundColor = l.tint.withAlphaComponent(0.18); chip.roundCorners(12)
+        chip.frame = CGRect(x: 14, y: 13, width: 44, height: 44)
+        let icon = UIImageView(image: .sym(l.symbol, 19, .bold)); icon.tintColor = l.tint; icon.contentMode = .center; icon.frame = chip.bounds
+        chip.addSubview(icon)
+        let t = UILabel(); t.text = l.botName; t.font = .sf(17, .bold); t.textColor = Palette.text
+        t.frame = CGRect(x: 70, y: 14, width: 200, height: 22)
+        let s = UILabel(); s.text = l.blurb; s.font = .sf(13, .regular); s.textColor = Palette.subtext
+        s.frame = CGRect(x: 70, y: 36, width: 240, height: 18)
+        check.tintColor = l.tint
+        for v in [chip, t, s, check] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
+        selectedState = false
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() { super.layoutSubviews(); check.frame = CGRect(x: bounds.width - 40, y: (bounds.height - 24) / 2, width: 24, height: 24) }
+}
+
+// MARK: - Me (stats, recent games)
+
+final class MeVC: ScrollPage {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.title = "Me"
+        navigationController?.navigationBar.prefersLargeTitles = true
+        navigationItem.largeTitleDisplayMode = .always
+        navigationItem.rightBarButtonItem = UIBarButtonItem(image: .sym("gearshape", 17), style: .plain, target: self, action: #selector(settings))
+    }
+    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); build() }
+
+    @objc private func settings() { navigationController?.pushViewController(SettingsVC(), animated: true) }
+
+    private func build() {
+        clearRows()
+        let s = Store.stats(), p = Store.puzzles()
+        var w = 0, l = 0, d = 0
+        for (_, row) in s.bot { w += row[0]; l += row[1]; d += row[2] }
+        let total = w + l + d
+        let rate = total > 0 ? "\(Int((Double(w) / Double(total) * 100).rounded()))%" : "–"
+        add(TileRow([
+            StatTile("\(total + s.passPlay)", "Games", symbol: "checkerboard.rectangle", tint: Palette.accent),
+            StatTile(rate, "Win rate", symbol: "crown.fill", tint: Palette.gold),
+            StatTile("\(Int(p.rating.rounded()))", "Puzzles", symbol: "puzzlepiece.fill", tint: Palette.blue),
+        ]), height: 88, gap: 4)
+        add(TileRow([
+            StatTile("\(Store.lessonsDone().count)/\(Lessons.all.count)", "Lessons", symbol: "graduationcap.fill", tint: Palette.purple),
+            StatTile("\(p.dayStreak)", "Day streak", symbol: "flame.fill", tint: Palette.orange),
+            StatTile("\(p.solved.count)", "Solved", symbol: "checkmark.seal.fill", tint: Palette.teal),
+        ]), height: 88, gap: 10)
+
+        add(sectionLabel("Against the bots"), height: 18, gap: 24)
+        for lv in Engine.Level.allCases {
+            let r = s.bot[lv.rawValue] ?? [0, 0, 0]
+            let row = RowCard(symbol: lv.symbol, title: lv.botName, subtitle: "\(r[0]) won · \(r[1]) lost · \(r[2]) drawn", tint: lv.tint)
+            row.chevron.isHidden = true
+            row.isUserInteractionEnabled = false
+            add(row, height: 64, gap: 8)
+        }
+        let games = Store.games()
+        if !games.isEmpty {
+            add(sectionLabel("Recent games"), height: 18, gap: 24)
+            for g in games.prefix(10) { add(GameRow(g) { [weak self] in self?.navigationController?.pushViewController(GameRow.review(g), animated: true) }, height: 64, gap: 8) }
+        }
+        add(RowCard(symbol: "gearshape.fill", title: "Settings", subtitle: "Appearance, board, bot speed, coach", tint: Palette.subtext) { [weak self] in
+            self?.settings() }, height: 70, gap: 24)
+        view.setNeedsLayout()
     }
 }
 
 // MARK: - Settings
 
-final class SettingsVC: UIViewController {
-    private let themePick = UISegmentedControl(items: BoardTheme.all.map { $0.name })
-
+final class SettingsVC: ScrollPage {
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Palette.bg
-        title = "Settings"
-
+        navigationItem.title = "Settings"
+        navigationItem.largeTitleDisplayMode = .never
         let s = Settings.shared
-        let sound = toggleRow("Sound effects", s.soundOn) { s.soundOn = $0 }
-        let haptics = toggleRow("Haptics (buzz on moves)", s.hapticsOn) { s.hapticsOn = $0 }
-        let coords = toggleRow("Board coordinates", s.coordsOn) { s.coordsOn = $0 }
 
-        themePick.selectedSegmentIndex = s.themeIndex
-        themePick.selectedSegmentTintColor = Palette.accent
-        themePick.backgroundColor = Palette.card
-        themePick.setTitleTextAttributes([.foregroundColor: Palette.subtext, .font: UIFont.rounded(13, .semibold)], for: .normal)
-        themePick.setTitleTextAttributes([.foregroundColor: UIColor.black, .font: UIFont.rounded(13, .bold)], for: .selected)
-        themePick.addAction(UIAction { [weak self] _ in guard let self = self else { return }; Settings.shared.themeIndex = self.themePick.selectedSegmentIndex }, for: .valueChanged)
+        add(sectionLabel("Appearance"), height: 18, gap: 8)
+        add(ToggleRow(title: "AMOLED black", subtitle: "Pure black background", symbol: "moon.fill", tint: Palette.purple, isOn: s.amoled) { on in
+            s.amoled = on
+            (UIApplication.shared.delegate as? AppDelegate)?.rebuild(tab: 3, pushSettings: true)
+        }, height: 70)
+        add(ThemePicker(), height: 112, gap: 8)
+        add(ToggleRow(title: "Coordinates", subtitle: "a–h and 1–8 on the board edge", symbol: "textformat.abc", tint: Palette.blue, isOn: s.coordsOn) { s.coordsOn = $0 }, height: 70)
+        add(ToggleRow(title: "Legal-move dots", subtitle: "Show where a piece can go", symbol: "circle.grid.3x3.fill", tint: Palette.teal, isOn: s.legalDots) { s.legalDots = $0 }, height: 70)
 
-        let note = UILabel()
-        note.text = "On an iPhone 6s the normal haptics API does nothing, so moves buzz through the Taptic Engine directly."
-        note.font = .rounded(12, .regular); note.textColor = Palette.subtext; note.numberOfLines = 0
+        add(sectionLabel("Gameplay"), height: 18, gap: 24)
+        add(SegRow(title: "Bot speed", symbol: "hourglass", tint: Palette.gold, options: ["Relaxed", "Normal", "Fast"], selected: s.botSpeed) { s.botSpeed = $0 }, height: 96)
+        add(SegRow(title: "Piece glide", symbol: "wind", tint: Palette.blue, options: ["Calm", "Normal", "Snappy"], selected: s.animSpeed) { s.animSpeed = $0 }, height: 96)
+        add(ToggleRow(title: "Coach on by default", subtitle: "Blunder warnings, move grades, hints", symbol: "graduationcap.fill", tint: Palette.gold, isOn: s.coachOn) { s.coachOn = $0 }, height: 70)
 
-        let stack = UIStackView(arrangedSubviews: [sound, haptics, coords, sectionLabel("BOARD THEME"), themePick, note])
-        stack.axis = .vertical; stack.spacing = 14
-        stack.setCustomSpacing(28, after: coords)
-        view.addSubview(stack)
-        themePick.heightAnchor.constraint(equalToConstant: 42).isActive = true
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 28),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
-        ])
-    }
+        add(sectionLabel("Feedback"), height: 18, gap: 24)
+        add(ToggleRow(title: "Sounds", subtitle: "Soft clicks on moves", symbol: "speaker.wave.2.fill", tint: Palette.accent, isOn: s.soundOn) { s.soundOn = $0 }, height: 70)
+        add(ToggleRow(title: "Haptics", subtitle: "Taptic taps (works on iPhone 6s)", symbol: "iphone.radiowaves.left.and.right", tint: Palette.accent, isOn: s.hapticsOn) { s.hapticsOn = $0 }, height: 70)
 
-    private func sectionLabel(_ t: String) -> UILabel {
-        let l = UILabel(); l.text = t; l.font = .rounded(12, .bold); l.textColor = Palette.subtext
-        return l
-    }
-
-    private func toggleRow(_ title: String, _ on: Bool, _ change: @escaping (Bool) -> Void) -> UIView {
-        let row = UIView()
-        row.backgroundColor = Palette.card
-        row.layer.cornerRadius = 14
-        row.layer.cornerCurve = .continuous
-        let label = UILabel(); label.text = title; label.textColor = Palette.text; label.font = .rounded(16, .medium)
-        let sw = UISwitch(); sw.isOn = on; sw.onTintColor = Palette.accent
-        sw.addAction(UIAction { _ in change(sw.isOn) }, for: .valueChanged)
-        for v in [label, sw] { v.translatesAutoresizingMaskIntoConstraints = false; row.addSubview(v) }
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16),
-            label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            sw.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
-            sw.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            row.heightAnchor.constraint(equalToConstant: 54),
-        ])
-        return row
+        add(sectionLabel("About"), height: 18, gap: 24)
+        let about = UILabel()
+        about.numberOfLines = 0
+        about.font = .sf(13, .regular)
+        about.textColor = Palette.subtext
+        about.text = "yrs. chess — offline, no ads, no accounts.\nPieces: Cburnett set by Colin M. L. Burnett (BSD).\nPuzzles & opening names: Lichess open database (CC0).\nMove grades follow chess.com's expected-points model; accuracy and winning chances use Lichess's public formulas."
+        add(about, height: 110, gap: 8)
     }
 }
 
-// MARK: - Stats
-
-final class StatsVC: UIViewController {
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = Palette.bg
-        title = "Stats"
-
-        let stats = Store.stats()
-        let stack = UIStackView()
-        stack.axis = .vertical; stack.spacing = 10
-
-        stack.addArrangedSubview(statCard(title: "Pass & Play", line: "\(stats.passPlay) game\(stats.passPlay == 1 ? "" : "s") played"))
-        for level in Engine.Level.allCases {
-            let r = stats.bot[level.rawValue] ?? [0, 0, 0]
-            stack.addArrangedSubview(statCard(title: "vs \(level.label) bot", line: "\(r[0]) won · \(r[1]) lost · \(r[2]) drawn"))
-        }
-
-        view.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
-        ])
+final class ToggleRow: UIView {
+    private let sw = UISwitch()
+    private let onChange: (Bool) -> Void
+    init(title: String, subtitle: String, symbol: String, tint: UIColor, isOn: Bool, onChange: @escaping (Bool) -> Void) {
+        self.onChange = onChange
+        super.init(frame: .zero)
+        backgroundColor = Palette.card
+        roundCorners(16)
+        let chip = UIView(); chip.backgroundColor = tint.withAlphaComponent(0.16); chip.roundCorners(10)
+        let icon = UIImageView(image: .sym(symbol, 15, .bold)); icon.tintColor = tint; icon.contentMode = .center
+        chip.addSubview(icon)
+        let t = UILabel(); t.text = title; t.font = .sf(16, .semibold); t.textColor = Palette.text
+        let s = UILabel(); s.text = subtitle; s.font = .sf(13, .regular); s.textColor = Palette.subtext; s.numberOfLines = 2
+        sw.isOn = isOn
+        sw.onTintColor = Palette.accent
+        sw.addTarget(self, action: #selector(changed), for: .valueChanged)
+        for v in [chip, t, s, sw] as [UIView] { addSubview(v) }
+        self.chip = chip; self.icon = icon; self.t = t; self.s = s
     }
+    private var chip: UIView!, icon: UIImageView!, t: UILabel!, s: UILabel!
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func changed() { onChange(sw.isOn) }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let h = bounds.height
+        chip.frame = CGRect(x: 14, y: (h - 36) / 2, width: 36, height: 36); icon.frame = chip.bounds
+        let w = bounds.width - 62 - 70
+        t.frame = CGRect(x: 62, y: h / 2 - 20, width: w, height: 20)
+        s.frame = CGRect(x: 62, y: h / 2 + 1, width: w, height: 32)
+        s.sizeToFit(); s.frame.size.width = min(s.frame.width, w)
+        sw.frame.origin = CGPoint(x: bounds.width - sw.bounds.width - 14, y: (h - sw.bounds.height) / 2)
+    }
+}
 
-    private func statCard(title: String, line: String) -> UIView {
-        let card = UIView()
-        card.backgroundColor = Palette.card
-        card.layer.cornerRadius = 14
-        card.layer.cornerCurve = .continuous
-        let t = UILabel(); t.text = title; t.font = .rounded(16, .semibold); t.textColor = Palette.text
-        let l = UILabel(); l.text = line; l.font = .rounded(14, .regular); l.textColor = Palette.subtext
-        let s = UIStackView(arrangedSubviews: [t, l]); s.axis = .vertical; s.spacing = 2
-        card.addSubview(s)
-        s.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            s.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
-            s.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
-            s.topAnchor.constraint(equalTo: card.topAnchor, constant: 13),
-            s.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -13),
-        ])
-        return card
+final class SegRow: UIView {
+    private let seg: UISegmentedControl
+    private let onChange: (Int) -> Void
+    init(title: String, symbol: String, tint: UIColor, options: [String], selected: Int, onChange: @escaping (Int) -> Void) {
+        seg = UISegmentedControl(items: options)
+        self.onChange = onChange
+        super.init(frame: .zero)
+        backgroundColor = Palette.card
+        roundCorners(16)
+        let icon = UIImageView(image: .sym(symbol, 15, .bold)); icon.tintColor = tint; icon.contentMode = .center
+        icon.frame = CGRect(x: 14, y: 12, width: 24, height: 24)
+        let t = UILabel(); t.text = title; t.font = .sf(16, .semibold); t.textColor = Palette.text
+        t.frame = CGRect(x: 46, y: 12, width: 220, height: 24)
+        seg.selectedSegmentIndex = selected
+        seg.selectedSegmentTintColor = Palette.accent
+        seg.backgroundColor = Palette.card2
+        seg.setTitleTextAttributes([.font: UIFont.sf(13, .semibold), .foregroundColor: Palette.subtext], for: .normal)
+        seg.setTitleTextAttributes([.font: UIFont.sf(13, .semibold), .foregroundColor: UIColor.white], for: .selected)
+        seg.addTarget(self, action: #selector(changed), for: .valueChanged)
+        for v in [icon, t, seg] as [UIView] { addSubview(v) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func changed() { onChange(seg.selectedSegmentIndex) }
+    override func layoutSubviews() { super.layoutSubviews(); seg.frame = CGRect(x: 14, y: 46, width: bounds.width - 28, height: 36) }
+}
+
+final class ThemePicker: UIView {
+    private var buttons: [PressControl] = []
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = Palette.card
+        roundCorners(16)
+        let start = Position()
+        for (i, t) in BoardTheme.all.enumerated() {
+            let b = PressControl()
+            let iv = UIImageView(image: BoardRenderer.image(board: start.board, size: 56, theme: t, cornerRadius: 8))
+            iv.isUserInteractionEnabled = false
+            iv.tag = 1
+            let l = UILabel(); l.text = t.name; l.font = .sf(11, .semibold); l.textColor = Palette.subtext; l.textAlignment = .center
+            l.tag = 2
+            b.addSubview(iv); b.addSubview(l)
+            b.addAction(UIAction { [weak self] _ in
+                Settings.shared.themeIndex = i
+                self?.refresh()
+            }, for: .touchUpInside)
+            addSubview(b); buttons.append(b)
+        }
+        refresh()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    private func refresh() {
+        for (i, b) in buttons.enumerated() {
+            let iv = b.viewWithTag(1)
+            iv?.layer.borderWidth = i == Settings.shared.themeIndex ? 2.5 : 0
+            iv?.layer.borderColor = Palette.accent.cgColor
+            iv?.layer.cornerRadius = 8
+            (b.viewWithTag(2) as? UILabel)?.textColor = i == Settings.shared.themeIndex ? Palette.text : Palette.subtext
+        }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let n = CGFloat(buttons.count)
+        let w = (bounds.width - 16) / n
+        for (i, b) in buttons.enumerated() {
+            b.frame = CGRect(x: 8 + CGFloat(i) * w, y: 10, width: w, height: bounds.height - 20)
+            b.viewWithTag(1)?.frame = CGRect(x: (w - 56) / 2, y: 6, width: 56, height: 56)
+            b.viewWithTag(2)?.frame = CGRect(x: 0, y: 68, width: w, height: 16)
+        }
     }
 }

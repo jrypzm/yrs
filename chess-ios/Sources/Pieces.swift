@@ -1,48 +1,45 @@
-// Piece artwork — the classic Cburnett Staunton set (see Pieces/CREDITS.md), shipped as PNGs in the app
-// bundle. Each master image is loaded once and redrawn crisply at the exact cell size the board needs,
-// then cached. No runtime SVG, no third-party code — just image files, so the build stays a plain swiftc.
+// The chess pieces: the "Cburnett" set by Colin M. L. Burnett — the standard pieces of Wikipedia and
+// Lichess, BSD-licensed (see Pieces/CREDITS.md). Bundled as crisp 300 px PNGs and scaled down once per
+// board size, so drawing is only ever a cached bitmap blit.
 
 import UIKit
 
 enum Pieces {
-    private static let letter = ["P", "N", "B", "R", "Q", "K"]        // indexed by Kind.rawValue
-    private static var masters: [Int: UIImage] = [:]                  // zIndex -> full-resolution master
-    private static var cache: [String: UIImage] = [:]                 // "zIndex-px" -> sized & cached
+    private static let letter = ["P", "N", "B", "R", "Q", "K"]
+    private static var masters: [Int: UIImage] = [:]
+    private static var cache: [String: UIImage] = [:]
 
-    private static func master(_ piece: Piece) -> UIImage? {
+    static func master(_ piece: Piece) -> UIImage? {
         if let m = masters[piece.zIndex] { return m }
-        let name = (piece.color == .white ? "w" : "b") + letter[piece.kind.rawValue]   // e.g. "wN", "bQ"
-        var img = UIImage(named: name)
-        if img == nil, let path = Bundle.main.path(forResource: name, ofType: "png") {
-            img = UIImage(contentsOfFile: path)
-        }
+        let name = (piece.color == .white ? "w" : "b") + letter[piece.kind.rawValue]
+        var img: UIImage? = nil
+        if let path = Bundle.main.path(forResource: name, ofType: "png") { img = UIImage(contentsOfFile: path) }
+        if img == nil { img = UIImage(named: name) }
         if let img = img { masters[piece.zIndex] = img }
         return img
     }
 
-    /// A piece image sized for a `cell`-point square, drawn crisply for this screen and cached.
+    /// The piece pre-scaled to fit a square `cell` points wide (cached per size).
     static func image(for piece: Piece, cell: CGFloat) -> UIImage {
-        let scale = UIScreen.main.scale
-        let px = Int((cell * scale).rounded())
+        let px = Int((cell * UIScreen.main.scale).rounded())
         let key = "\(piece.zIndex)-\(px)"
         if let c = cache[key] { return c }
-        guard let m = master(piece) else { return UIImage() }
-
-        let fmt = UIGraphicsImageRendererFormat.default()
+        let fmt = UIGraphicsImageRendererFormat.preferred()
         fmt.opaque = false
-        fmt.scale = scale
-        let inset = cell * 0.035                                       // a hair of breathing room in the square
         let img = UIGraphicsImageRenderer(size: CGSize(width: cell, height: cell), format: fmt).image { _ in
-            m.draw(in: CGRect(x: inset, y: inset, width: cell - 2 * inset, height: cell - 2 * inset))
+            draw(piece, in: CGRect(x: 0, y: 0, width: cell, height: cell))
         }
         cache[key] = img
         return img
     }
 
-    /// Render every piece for a cell size up front, so the first move doesn't hitch.
+    /// Draw a piece into a square (with the small margin the set is designed for).
+    static func draw(_ piece: Piece, in rect: CGRect) {
+        let inset = rect.width * 0.035
+        master(piece)?.draw(in: rect.insetBy(dx: inset, dy: inset))
+    }
+
     static func preload(cell: CGFloat) {
-        for color in [Color.white, .black] {
-            for kind in Kind.allCases { _ = image(for: Piece(color: color, kind: kind), cell: cell) }
-        }
+        for c in [Color.white, .black] { for k in Kind.allCases { _ = image(for: Piece(color: c, kind: k), cell: cell) } }
     }
 }
