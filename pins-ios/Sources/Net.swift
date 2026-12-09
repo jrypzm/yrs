@@ -181,13 +181,29 @@ struct Pin {
     }
 
     /// A promoted pin — i.e. an ad. Pinterest slips these into the feed shaped like ordinary pins
-    /// (that Audi, that villa); only ad objects carry these fields, so organic pins are never dropped.
+    /// (that Audi, that villa). Only ad objects carry these fields, so organic pins are never dropped.
+    /// This is the full marker set from Pinterest's own current app model, covering every ad format
+    /// (static, video, carousel, catalog, quiz, showcase, third-party, shopping spotlight). Deliberately
+    /// NOT used: `has_been_promoted`, `has_been_boost_promoted`, `sponsorship` — ordinary pins carry
+    /// those, so matching on them would wrongly hide real pins.
     var isAd: Bool {
-        if (j["is_promoted"] as? NSNumber)?.boolValue == true { return true }
-        if (j["promoted_is_removable"] as? NSNumber)?.boolValue == true { return true }
-        if let s = j["ad_destination_url"] as? String, !s.isEmpty { return true }
+        // Boolean flags that are true only on an ad.
+        for k in ["is_promoted", "is_promoted_pin", "is_promoted_carousel_pin", "is_promoted_video",
+                  "is_third_party_ad", "is_active_ad", "is_cpc_ad", "is_downstream_promotion",
+                  "promoted_is_removable", "promoted_is_lead_ad", "promoted_is_catalog_carousel_ad",
+                  "promoted_is_max_video", "promoted_is_quiz", "promoted_is_showcase"] {
+            if (j[k] as? NSNumber)?.boolValue == true { return true }
+        }
+        // Identifiers / destination links that are non-empty only on an ad.
+        for k in ["pin_promotion_id", "pin_promotion_id_reformatted", "campaign_id_reformatted",
+                  "ad_destination_url", "ad_group_id", "promoted_android_deep_link"] {
+            if let s = j[k] as? String, !s.trimmingCharacters(in: .whitespaces).isEmpty { return true }
+        }
+        // An ad-payload object, or an attached promoter — present only on an ad.
+        if let d = j["ad_data"] as? JSON, !d.isEmpty { return true }
         if let p = j["promoter"] as? JSON, !p.isEmpty { return true }
-        if let s = j["ad_group_id"] as? String, !s.isEmpty { return true }
+        // A shopping-spotlight story unit (a paid module, not an organic idea).
+        if j.s("story_type") == "shopping_spotlight" { return true }
         return false
     }
 
@@ -507,10 +523,12 @@ enum Pinterest {
         func add(_ x: JSON) {
             switch x.s("type") {
             case "pin": out.append(Pin(j: x))
-            case "story": x.a("objects").forEach(add)                   // a story module groups pins
+            case "story":
+                if Pin(j: x).isAd { return }                           // a promoted / shopping-spotlight module — skip it whole
+                x.a("objects").forEach(add)                            // otherwise a story just groups ordinary pins
             default:
                 if x["images"] != nil { out.append(Pin(j: x)) }        // a pin with no explicit type
-                else { x.a("objects").forEach(add) }                   // a related-pins module wraps them in objects
+                else if !Pin(j: x).isAd { x.a("objects").forEach(add) } // a module wrapping objects — unless it's an ad unit
             }
         }
         list.forEach(add)
