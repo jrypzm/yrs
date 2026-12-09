@@ -37,8 +37,10 @@ final class BoardView: UIView {
         backgroundColor = .clear
         isMultipleTouchEnabled = false
         clipsToBounds = true
-        layer.cornerRadius = 6
+        layer.cornerRadius = 8
         layer.cornerCurve = .continuous
+        layer.borderWidth = 1
+        layer.borderColor = UIColor(white: 0, alpha: 0.22).cgColor
     }
     required init?(coder: NSCoder) { fatalError() }
 

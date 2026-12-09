@@ -1,12 +1,75 @@
-// The front of the app: start a pass-and-play game or a bot game, resume one in progress, and reach
-// Settings and Stats. Plus the little setup screen for choosing the bot's difficulty and your colour.
+// The front of the app: a board hero for brand, then tap-target cards to start a game, resume one, or
+// set up the bot. Plus Settings and Stats. Designed to feel calm and premium on a small screen.
 
 import UIKit
 
+// MARK: - A tappable option card (icon chip · title · subtitle · chevron)
+
+final class MenuCard: UIControl {
+    private let chip = UIView()
+    private let icon = UIImageView()
+    private let titleL = UILabel()
+    private let subL = UILabel()
+    private let chevron = UIImageView()
+
+    init(icon name: String, title: String, subtitle: String, tint: UIColor = Palette.accent) {
+        super.init(frame: .zero)
+        backgroundColor = Palette.card
+        layer.cornerRadius = 18
+        layer.cornerCurve = .continuous
+
+        chip.backgroundColor = tint.withAlphaComponent(0.16)
+        chip.layer.cornerRadius = 13
+        chip.layer.cornerCurve = .continuous
+        chip.isUserInteractionEnabled = false
+        icon.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
+        icon.tintColor = tint
+        icon.contentMode = .center
+
+        titleL.text = title; titleL.font = .rounded(18, .semibold); titleL.textColor = Palette.text
+        subL.text = subtitle; subL.font = .rounded(13, .regular); subL.textColor = Palette.subtext
+
+        chevron.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold))
+        chevron.tintColor = Palette.subtext.withAlphaComponent(0.6)
+        chevron.contentMode = .center
+
+        for v in [chip, titleL, subL, chevron] { addSubview(v); v.isUserInteractionEnabled = false }
+        chip.addSubview(icon)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 74) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let h = bounds.height, s: CGFloat = 46
+        chip.frame = CGRect(x: 16, y: (h - s) / 2, width: s, height: s)
+        icon.frame = chip.bounds
+        chevron.frame = CGRect(x: bounds.width - 30, y: (h - 20) / 2, width: 14, height: 20)
+        let tx = chip.frame.maxX + 14
+        let tw = max(0, chevron.frame.minX - 8 - tx)
+        titleL.frame = CGRect(x: tx, y: h / 2 - 21, width: tw, height: 22)
+        subL.frame = CGRect(x: tx, y: h / 2 + 1, width: tw, height: 18)
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.12) {
+                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.98, y: 0.98) : .identity
+                self.alpha = self.isHighlighted ? 0.85 : 1
+            }
+        }
+    }
+}
+
+// MARK: - Home
+
 final class HomeVC: UIViewController {
 
+    private let hero = BoardView()
+    private let heroShadow = UIView()
     private let stack = UIStackView()
-    private var resumeButton: UIButton?
+    private var resumeCard: MenuCard?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -14,90 +77,116 @@ final class HomeVC: UIViewController {
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(openSettings))
         navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "chart.bar"), style: .plain, target: self, action: #selector(openStats))
 
+        // Hero board (decorative, non-interactive). The board itself stays corner-clipped; a container
+        // behind it casts the shadow, and a wrap keeps it centred and square inside the fill-aligned stack.
+        hero.isUserInteractionEnabled = false
+        hero.showCoords = false
+        hero.whiteBottom = true
+        hero.theme = Settings.shared.theme
+
+        heroShadow.layer.shadowColor = UIColor.black.cgColor
+        heroShadow.layer.shadowOpacity = 0.4
+        heroShadow.layer.shadowRadius = 16
+        heroShadow.layer.shadowOffset = CGSize(width: 0, height: 10)
+        heroShadow.addSubview(hero)
+        hero.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            hero.topAnchor.constraint(equalTo: heroShadow.topAnchor),
+            hero.bottomAnchor.constraint(equalTo: heroShadow.bottomAnchor),
+            hero.leadingAnchor.constraint(equalTo: heroShadow.leadingAnchor),
+            hero.trailingAnchor.constraint(equalTo: heroShadow.trailingAnchor),
+        ])
+
+        let heroWrap = UIView()
+        heroWrap.addSubview(heroShadow)
+        heroShadow.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            heroShadow.topAnchor.constraint(equalTo: heroWrap.topAnchor),
+            heroShadow.bottomAnchor.constraint(equalTo: heroWrap.bottomAnchor),
+            heroShadow.centerXAnchor.constraint(equalTo: heroWrap.centerXAnchor),
+            heroShadow.widthAnchor.constraint(equalToConstant: 224),
+            heroShadow.heightAnchor.constraint(equalToConstant: 224),
+        ])
+
         let title = UILabel()
         title.text = "yrs. chess"
-        title.font = .systemFont(ofSize: 34, weight: .bold)
+        title.font = .rounded(33, .bold)
         title.textColor = Palette.text
         title.textAlignment = .center
 
         let subtitle = UILabel()
         subtitle.text = "offline · no ads · no accounts"
-        subtitle.font = .systemFont(ofSize: 14, weight: .medium)
+        subtitle.font = .rounded(14, .medium)
         subtitle.textColor = Palette.subtext
         subtitle.textAlignment = .center
 
+        let header = UIStackView(arrangedSubviews: [title, subtitle])
+        header.axis = .vertical; header.spacing = 3
+
+        let bot = MenuCard(icon: "cpu", title: "Play the Bot", subtitle: "Easy · Medium · Hard · Extreme")
+        bot.addTarget(self, action: #selector(playBot), for: .touchUpInside)
+        let friend = MenuCard(icon: "person.2.fill", title: "Play a Friend", subtitle: "Pass and play on one phone", tint: UIColor(red: 0.42, green: 0.63, blue: 0.86, alpha: 1))
+        friend.addTarget(self, action: #selector(passPlay), for: .touchUpInside)
+
         stack.axis = .vertical
-        stack.spacing = 14
         stack.alignment = .fill
+        stack.spacing = 12
+        stack.addArrangedSubview(heroWrap)
+        stack.setCustomSpacing(26, after: heroWrap)
+        stack.addArrangedSubview(header)
+        stack.setCustomSpacing(30, after: header)
+        stack.addArrangedSubview(bot)
+        stack.addArrangedSubview(friend)
+
         view.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 26),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -26),
         ])
 
-        let header = UIStackView(arrangedSubviews: [title, subtitle])
-        header.axis = .vertical; header.spacing = 4
-        stack.addArrangedSubview(header)
-        stack.setCustomSpacing(34, after: header)
-
-        stack.addArrangedSubview(bigButton("Play a Friend", "Pass and play on one phone", primary: true, action: #selector(passPlay)))
-        stack.addArrangedSubview(bigButton("Play the Bot", "Easy · Medium · Hard · Extreme", primary: false, action: #selector(playBot)))
+        hero.update(board: Position().board, lastMove: nil, check: nil, animating: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        hero.theme = Settings.shared.theme
+        hero.update(board: Position().board, lastMove: nil, check: nil, animating: nil)
         refreshResume()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if heroShadow.bounds.width > 0 {
+            heroShadow.layer.shadowPath = UIBezierPath(roundedRect: heroShadow.bounds, cornerRadius: 8).cgPath
+        }
+    }
+
     private func refreshResume() {
-        resumeButton?.removeFromSuperview()
-        resumeButton = nil
+        resumeCard?.removeFromSuperview()
+        resumeCard = nil
         guard Store.hasSavedGame else { return }
-        let b = bigButton("Resume game", "Pick up where you left off", primary: false, action: #selector(resume))
-        b.configuration?.baseBackgroundColor = Palette.accent.withAlphaComponent(0.18)
-        stack.insertArrangedSubview(b, at: 1)
-        resumeButton = b
+        let card = MenuCard(icon: "arrow.uturn.left.circle.fill", title: "Resume game", subtitle: "Pick up where you left off",
+                            tint: UIColor(red: 0.85, green: 0.70, blue: 0.35, alpha: 1))
+        card.addTarget(self, action: #selector(resume), for: .touchUpInside)
+        stack.addArrangedSubview(card)
+        resumeCard = card
     }
 
     // MARK: Actions
 
-    @objc private func passPlay() {
-        push(GameVC(game: Game(mode: .passPlay), whiteBottom: true))
-    }
-
-    @objc private func playBot() {
-        navigationController?.pushViewController(BotSetupVC(), animated: true)
-    }
-
+    @objc private func passPlay() { push(GameVC(game: Game(mode: .passPlay), whiteBottom: true)) }
+    @objc private func playBot() { push(BotSetupVC()) }
     @objc private func resume() {
         guard let saved = Store.load() else { refreshResume(); return }
         let (game, whiteBottom) = Game.restore(saved)
         push(GameVC(game: game, whiteBottom: whiteBottom))
     }
-
-    @objc private func openSettings() { navigationController?.pushViewController(SettingsVC(), animated: true) }
-    @objc private func openStats() { navigationController?.pushViewController(StatsVC(), animated: true) }
+    @objc private func openSettings() { push(SettingsVC()) }
+    @objc private func openStats() { push(StatsVC()) }
 
     private func push(_ vc: UIViewController) { navigationController?.pushViewController(vc, animated: true) }
-
-    private func bigButton(_ title: String, _ subtitle: String, primary: Bool, action: Selector) -> UIButton {
-        var cfg = UIButton.Configuration.filled()
-        cfg.title = title
-        cfg.subtitle = subtitle
-        cfg.baseBackgroundColor = primary ? Palette.accent : Palette.panel
-        cfg.baseForegroundColor = primary ? .black : Palette.text
-        cfg.cornerStyle = .large
-        cfg.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18)
-        cfg.titleAlignment = .leading
-        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var o = $0; o.font = .systemFont(ofSize: 20, weight: .semibold); return o }
-        cfg.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var o = $0; o.font = .systemFont(ofSize: 13, weight: .regular); return o }
-        let b = UIButton(configuration: cfg)
-        b.contentHorizontalAlignment = .leading
-        b.addTarget(self, action: action, for: .touchUpInside)
-        return b
-    }
 }
 
 // MARK: - Bot setup
@@ -109,8 +198,8 @@ final class BotSetupVC: UIViewController {
     private let blurb = UILabel()
 
     private let blurbs: [Engine.Level: String] = [
-        .easy: "Plays fast and loose — great for a relaxed game or for learning.",
-        .medium: "A steady club-ish opponent that punishes big mistakes.",
+        .easy: "Plays fast and a little loose — a relaxed game, or good for learning.",
+        .medium: "A steady club-ish opponent that punishes the big mistakes.",
         .hard: "Looks several moves ahead and rarely blunders.",
         .extreme: "Searches as deep as your phone allows. Bring your best.",
     ]
@@ -122,13 +211,15 @@ final class BotSetupVC: UIViewController {
 
         difficulty.selectedSegmentIndex = 1
         colorPick.selectedSegmentIndex = 0
-        for s in [difficulty, colorPick] { s.selectedSegmentTintColor = Palette.accent; s.backgroundColor = Palette.panel }
+        for s in [difficulty, colorPick] {
+            s.selectedSegmentTintColor = Palette.accent
+            s.backgroundColor = Palette.card
+            s.setTitleTextAttributes([.foregroundColor: Palette.subtext, .font: UIFont.rounded(13, .semibold)], for: .normal)
+            s.setTitleTextAttributes([.foregroundColor: UIColor.black, .font: UIFont.rounded(13, .bold)], for: .selected)
+        }
         difficulty.addAction(UIAction { [weak self] _ in self?.updateBlurb() }, for: .valueChanged)
 
-        let diffTitle = sectionLabel("Difficulty")
-        let colorTitle = sectionLabel("You play")
-
-        blurb.font = .systemFont(ofSize: 14)
+        blurb.font = .rounded(14, .regular)
         blurb.textColor = Palette.subtext
         blurb.numberOfLines = 0
         updateBlurb()
@@ -138,33 +229,37 @@ final class BotSetupVC: UIViewController {
         startCfg.baseBackgroundColor = Palette.accent
         startCfg.baseForegroundColor = .black
         startCfg.cornerStyle = .large
-        startCfg.contentInsets = NSDirectionalEdgeInsets(top: 13, leading: 18, bottom: 13, trailing: 18)
-        startCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var o = $0; o.font = .systemFont(ofSize: 18, weight: .semibold); return o }
+        startCfg.contentInsets = NSDirectionalEdgeInsets(top: 15, leading: 18, bottom: 15, trailing: 18)
+        startCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var o = $0; o.font = .rounded(18, .bold); return o }
         let start = UIButton(configuration: startCfg)
         start.addAction(UIAction { [weak self] _ in self?.start() }, for: .touchUpInside)
 
-        let stack = UIStackView(arrangedSubviews: [diffTitle, difficulty, blurb, colorTitle, colorPick, start])
+        let stack = UIStackView(arrangedSubviews: [
+            sectionLabel("DIFFICULTY"), difficulty, blurb,
+            sectionLabel("YOU PLAY"), colorPick, start,
+        ])
         stack.axis = .vertical
         stack.spacing = 12
-        stack.setCustomSpacing(26, after: blurb)
-        stack.setCustomSpacing(26, after: colorPick)
+        stack.setCustomSpacing(28, after: blurb)
+        stack.setCustomSpacing(30, after: colorPick)
         view.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 28),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
         ])
+        for c in [difficulty, colorPick] { c.heightAnchor.constraint(equalToConstant: 42).isActive = true }
     }
 
     private func sectionLabel(_ t: String) -> UILabel {
-        let l = UILabel(); l.text = t; l.font = .systemFont(ofSize: 13, weight: .semibold); l.textColor = Palette.subtext
+        let l = UILabel(); l.text = t
+        l.font = .rounded(12, .bold); l.textColor = Palette.subtext
         return l
     }
 
     private func updateBlurb() {
-        let level = Engine.Level.allCases[difficulty.selectedSegmentIndex]
-        blurb.text = blurbs[level]
+        blurb.text = blurbs[Engine.Level.allCases[difficulty.selectedSegmentIndex]]
     }
 
     private func start() {
@@ -177,11 +272,7 @@ final class BotSetupVC: UIViewController {
         }
         let game = Game(mode: .bot(level: level, humanWhite: humanWhite))
         let vc = GameVC(game: game, whiteBottom: humanWhite)
-        if var stack = navigationController?.viewControllers {
-            stack.removeLast()        // drop this setup screen so Back from the game goes Home
-            stack.append(vc)
-            navigationController?.setViewControllers(stack, animated: true)
-        }
+        if var s = navigationController?.viewControllers { s.removeLast(); s.append(vc); navigationController?.setViewControllers(s, animated: true) }
     }
 }
 
@@ -196,45 +287,54 @@ final class SettingsVC: UIViewController {
         title = "Settings"
 
         let s = Settings.shared
-        let sound = toggleRow("Sound", s.soundOn) { s.soundOn = $0 }
+        let sound = toggleRow("Sound effects", s.soundOn) { s.soundOn = $0 }
         let haptics = toggleRow("Haptics (buzz on moves)", s.hapticsOn) { s.hapticsOn = $0 }
         let coords = toggleRow("Board coordinates", s.coordsOn) { s.coordsOn = $0 }
 
         themePick.selectedSegmentIndex = s.themeIndex
         themePick.selectedSegmentTintColor = Palette.accent
-        themePick.backgroundColor = Palette.panel
+        themePick.backgroundColor = Palette.card
+        themePick.setTitleTextAttributes([.foregroundColor: Palette.subtext, .font: UIFont.rounded(13, .semibold)], for: .normal)
+        themePick.setTitleTextAttributes([.foregroundColor: UIColor.black, .font: UIFont.rounded(13, .bold)], for: .selected)
         themePick.addAction(UIAction { [weak self] _ in guard let self = self else { return }; Settings.shared.themeIndex = self.themePick.selectedSegmentIndex }, for: .valueChanged)
 
-        let themeTitle = UILabel(); themeTitle.text = "Board theme"; themeTitle.font = .systemFont(ofSize: 13, weight: .semibold); themeTitle.textColor = Palette.subtext
-
         let note = UILabel()
-        note.text = "On an iPhone 6s the standard haptics API does nothing, so moves buzz through the Taptic Engine directly."
-        note.font = .systemFont(ofSize: 12); note.textColor = Palette.subtext; note.numberOfLines = 0
+        note.text = "On an iPhone 6s the normal haptics API does nothing, so moves buzz through the Taptic Engine directly."
+        note.font = .rounded(12, .regular); note.textColor = Palette.subtext; note.numberOfLines = 0
 
-        let stack = UIStackView(arrangedSubviews: [sound, haptics, coords, themeTitle, themePick, note])
-        stack.axis = .vertical; stack.spacing = 16
-        stack.setCustomSpacing(26, after: coords)
+        let stack = UIStackView(arrangedSubviews: [sound, haptics, coords, sectionLabel("BOARD THEME"), themePick, note])
+        stack.axis = .vertical; stack.spacing = 14
+        stack.setCustomSpacing(28, after: coords)
         view.addSubview(stack)
+        themePick.heightAnchor.constraint(equalToConstant: 42).isActive = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 28),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
         ])
+    }
+
+    private func sectionLabel(_ t: String) -> UILabel {
+        let l = UILabel(); l.text = t; l.font = .rounded(12, .bold); l.textColor = Palette.subtext
+        return l
     }
 
     private func toggleRow(_ title: String, _ on: Bool, _ change: @escaping (Bool) -> Void) -> UIView {
         let row = UIView()
-        let label = UILabel(); label.text = title; label.textColor = Palette.text; label.font = .systemFont(ofSize: 16)
+        row.backgroundColor = Palette.card
+        row.layer.cornerRadius = 14
+        row.layer.cornerCurve = .continuous
+        let label = UILabel(); label.text = title; label.textColor = Palette.text; label.font = .rounded(16, .medium)
         let sw = UISwitch(); sw.isOn = on; sw.onTintColor = Palette.accent
         sw.addAction(UIAction { _ in change(sw.isOn) }, for: .valueChanged)
         for v in [label, sw] { v.translatesAutoresizingMaskIntoConstraints = false; row.addSubview(v) }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            label.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16),
             label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            sw.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+            sw.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
             sw.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            row.heightAnchor.constraint(equalToConstant: 36),
+            row.heightAnchor.constraint(equalToConstant: 54),
         ])
         return row
     }
@@ -249,26 +349,40 @@ final class StatsVC: UIViewController {
         title = "Stats"
 
         let stats = Store.stats()
-        var lines: [String] = []
-        lines.append("Pass & Play games: \(stats.passPlay)")
-        lines.append("")
-        lines.append("Vs the bot (your record)")
+        let stack = UIStackView()
+        stack.axis = .vertical; stack.spacing = 10
+
+        stack.addArrangedSubview(statCard(title: "Pass & Play", line: "\(stats.passPlay) game\(stats.passPlay == 1 ? "" : "s") played"))
         for level in Engine.Level.allCases {
             let r = stats.bot[level.rawValue] ?? [0, 0, 0]
-            lines.append("\(level.label):  \(r[0])W · \(r[1])L · \(r[2])D")
+            stack.addArrangedSubview(statCard(title: "vs \(level.label) bot", line: "\(r[0]) won · \(r[1]) lost · \(r[2]) drawn"))
         }
 
-        let label = UILabel()
-        label.numberOfLines = 0
-        label.font = .monospacedSystemFont(ofSize: 16, weight: .regular)
-        label.textColor = Palette.text
-        label.text = lines.joined(separator: "\n")
-        view.addSubview(label)
-        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 28),
-            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
-            label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
         ])
+    }
+
+    private func statCard(title: String, line: String) -> UIView {
+        let card = UIView()
+        card.backgroundColor = Palette.card
+        card.layer.cornerRadius = 14
+        card.layer.cornerCurve = .continuous
+        let t = UILabel(); t.text = title; t.font = .rounded(16, .semibold); t.textColor = Palette.text
+        let l = UILabel(); l.text = line; l.font = .rounded(14, .regular); l.textColor = Palette.subtext
+        let s = UIStackView(arrangedSubviews: [t, l]); s.axis = .vertical; s.spacing = 2
+        card.addSubview(s)
+        s.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            s.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            s.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            s.topAnchor.constraint(equalTo: card.topAnchor, constant: 13),
+            s.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -13),
+        ])
+        return card
     }
 }

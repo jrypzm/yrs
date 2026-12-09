@@ -23,6 +23,7 @@ app() {   # sdk target dir [sources name id]
     plutil -insert DTPlatformVersion -string "$(xcrun -sdk "$1" --show-sdk-version)" "$a/Info.plist"
     plutil -convert binary1 "$a/Info.plist"
     cp Icons/*.png "$a/"
+    cp Pieces/*.png "$a/"
     printf 'APPL????' > "$a/PkgInfo"
     # signed ad hoc: sideloading tools sign it again with your Apple ID; TrollStore takes it as is
     codesign -f -s - --timestamp=none "$a"

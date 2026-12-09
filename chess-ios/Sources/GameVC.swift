@@ -15,6 +15,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
     private let engineQueue = DispatchQueue(label: "yrs.chess.engine", qos: .userInitiated)
 
     private let boardView = BoardView()
+    private let boardShadow = UIView()
     private let statusLabel = UILabel()
     private let topStrip = UIStackView()
     private let bottomStrip = UIStackView()
@@ -45,18 +46,26 @@ final class GameVC: UIViewController, BoardViewDelegate {
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), style: .plain, target: nil, action: nil)
         navigationItem.rightBarButtonItem?.menu = buildMenu()
 
-        statusLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        statusLabel.font = .rounded(16, .semibold)
         statusLabel.textColor = Palette.text
         statusLabel.textAlignment = .center
         view.addSubview(statusLabel)
 
-        for s in [topStrip, bottomStrip] { s.axis = .horizontal; s.alignment = .center; s.spacing = 1; view.addSubview(s) }
+        // Behind the board (and behind the strips, so it never darkens the player bars).
+        boardShadow.backgroundColor = .clear
+        boardShadow.layer.shadowColor = UIColor.black.cgColor
+        boardShadow.layer.shadowOpacity = 0.45
+        boardShadow.layer.shadowRadius = 16
+        boardShadow.layer.shadowOffset = CGSize(width: 0, height: 8)
+        view.addSubview(boardShadow)
+
+        for s in [topStrip, bottomStrip] { s.axis = .horizontal; s.alignment = .center; s.spacing = 2; view.addSubview(s) }
 
         boardView.delegate = self
         boardView.whiteBottom = whiteBottom
         view.addSubview(boardView)
 
-        moveLabel.font = .systemFont(ofSize: 14, weight: .regular)
+        moveLabel.font = .rounded(14, .regular)
         moveLabel.textColor = Palette.subtext
         moveScroll.showsHorizontalScrollIndicator = false
         moveScroll.addSubview(moveLabel)
@@ -88,6 +97,8 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let boardSize = max(0, min(W - 12, maxBoardBottom - y))
         let boardX = (W - boardSize) / 2
         boardView.frame = CGRect(x: boardX, y: y, width: boardSize, height: boardSize)
+        boardShadow.frame = boardView.frame
+        if boardSize > 0 { boardShadow.layer.shadowPath = UIBezierPath(roundedRect: boardShadow.bounds, cornerRadius: 8).cgPath }
 
         bottomStrip.frame = CGRect(x: 16, y: boardView.frame.maxY + 4, width: W - 32, height: 18)
         moveScroll.frame = CGRect(x: 0, y: bottomStrip.frame.maxY + 6, width: W, height: 24)
@@ -311,12 +322,31 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let whiteAdv = adv                    // + = white ahead
         let topAdv = (topColor == .white) ? whiteAdv : -whiteAdv
         let bottomAdv = (bottomColor == .white) ? whiteAdv : -whiteAdv
-        populate(topStrip, lost: topLost, lostColor: bottomColor, advantage: topAdv)
-        populate(bottomStrip, lost: bottomLost, lostColor: topColor, advantage: bottomAdv)
+        populate(topStrip, name: playerName(topColor), lost: topLost, lostColor: bottomColor, advantage: topAdv)
+        populate(bottomStrip, name: playerName(bottomColor), lost: bottomLost, lostColor: topColor, advantage: bottomAdv)
     }
 
-    private func populate(_ strip: UIStackView, lost: [Kind: Int], lostColor: Color, advantage: Int) {
+    /// Who sits on a given colour: the two names in pass & play, or "You" vs "<level> bot".
+    private func playerName(_ color: Color) -> String {
+        switch game.mode {
+        case .passPlay: return color == .white ? "White" : "Black"
+        case .bot(let level, let humanWhite):
+            return color == (humanWhite ? .white : .black) ? "You" : "\(level.label) bot"
+        }
+    }
+
+    private func populate(_ strip: UIStackView, name: String, lost: [Kind: Int], lostColor: Color, advantage: Int) {
         strip.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        let nameL = UILabel()
+        nameL.text = name
+        nameL.font = .rounded(13, .semibold)
+        nameL.textColor = Palette.text
+        nameL.setContentHuggingPriority(.required, for: .horizontal)
+        nameL.setContentCompressionResistancePriority(.required, for: .horizontal)
+        strip.addArrangedSubview(nameL)
+        strip.setCustomSpacing(8, after: nameL)
+
         for k in [Kind.queen, .rook, .bishop, .knight, .pawn] {
             for _ in 0..<(lost[k] ?? 0) {
                 let iv = UIImageView(image: Pieces.image(for: Piece(color: lostColor, kind: k), cell: 18))
@@ -332,12 +362,12 @@ final class GameVC: UIViewController, BoardViewDelegate {
             let lbl = UILabel()
             lbl.text = "  +\(advantage)"
             lbl.textColor = Palette.subtext
-            lbl.font = .systemFont(ofSize: 13, weight: .semibold)
+            lbl.font = .rounded(13, .semibold)
             lbl.setContentHuggingPriority(.required, for: .horizontal)
             strip.addArrangedSubview(lbl)
         }
-        // A flexible trailing spacer absorbs the leftover width, so a handful of pieces stay packed at the
-        // leading edge at their true size instead of being stretched across the strip.
+        // A flexible trailing spacer absorbs the leftover width, so the name and a handful of pieces stay
+        // packed at the leading edge at their true size instead of being stretched across the strip.
         let spacer = UIView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -385,7 +415,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let title = UILabel()
         title.text = "Promote to"
         title.textColor = Palette.text
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.font = .rounded(15, .semibold)
         title.textAlignment = .center
         card.addSubview(title)
 
@@ -433,7 +463,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let label = UILabel()
         label.text = text
         label.textColor = Palette.text
-        label.font = .systemFont(ofSize: 17, weight: .bold)
+        label.font = .rounded(18, .bold)
         label.textAlignment = .center
         label.numberOfLines = 2
         b.addSubview(label)
@@ -460,7 +490,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
     private func pill(_ title: String, filled: Bool, action: Selector) -> UIButton {
         let btn = UIButton(type: .system)
         btn.setTitle(title, for: .normal)
-        btn.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        btn.titleLabel?.font = .rounded(16, .semibold)
         btn.setTitleColor(filled ? .black : Palette.text, for: .normal)
         btn.backgroundColor = filled ? Palette.accent : UIColor.white.withAlphaComponent(0.08)
         btn.layer.cornerRadius = 10
@@ -506,7 +536,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         cfg.imagePlacement = .top
         cfg.imagePadding = 4
         cfg.baseForegroundColor = Palette.text
-        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var o = $0; o.font = .systemFont(ofSize: 12, weight: .medium); return o }
+        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var o = $0; o.font = .rounded(12, .medium); return o }
         let b = UIButton(configuration: cfg)
         b.addTarget(self, action: action, for: .touchUpInside)
         return b

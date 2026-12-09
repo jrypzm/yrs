@@ -13,7 +13,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         bar.configureWithOpaqueBackground()
         bar.backgroundColor = Palette.bg
         bar.shadowColor = .clear
-        bar.titleTextAttributes = [.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 17, weight: .semibold)]
+        bar.titleTextAttributes = [.foregroundColor: UIColor.white, .font: UIFont.rounded(17, .semibold)]
         UINavigationBar.appearance().standardAppearance = bar
         UINavigationBar.appearance().scrollEdgeAppearance = bar
         UINavigationBar.appearance().tintColor = Palette.accent
