@@ -305,6 +305,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     private func playBotMove(_ mv: Move) {
         guard game.play(mv) != nil else { return }
+        if viewPly != nil { viewPly = nil; bubble.clearFeedback() }    // snap back to the live game
         busy = true
         boardView.setBadges([])
         playMoveFeedback()
