@@ -120,6 +120,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         case "review":
             let g = played(ruy + ["f1e1", "b7b5", "a4b3", "d7d6", "c2c3", "e8g8", "h2h3", "c6a5", "b3c2", "c7c5"])
             push(ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: true))
+        case "reviewkey":
+            let g = played(["e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6", "h5f7"])
+            let r = ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: true, result: "1-0", names: ("You", "Pip"))
+            r.jumpToKeyWhenDone = true
+            push(r)
+        case "explore":
+            push(ReviewVC(startFEN: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", moves: [], humanWhite: nil, explore: true))
         default: break
         }
     }

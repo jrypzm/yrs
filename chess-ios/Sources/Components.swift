@@ -224,6 +224,7 @@ final class MoveStrip: UIView {
             c.backgroundColor = on ? Palette.card2 : .clear
             c.textColor = on ? Palette.text : Palette.subtext
         }
+        applyMarks()
         empty.isHidden = !sans.isEmpty
         if cur - 1 >= 0 && cur - 1 < chips.count {
             let f = chips[cur - 1].frame.insetBy(dx: -60, dy: 0)
@@ -251,6 +252,23 @@ final class MoveStrip: UIView {
         super.layoutSubviews()
         scroll.frame = bounds
         empty.frame = bounds.insetBy(dx: 14, dy: 0)
+        layoutChips()
+    }
+
+    /// Grade icons after each move (review): `marks[i]` belongs to move i; nil = no icon.
+    private var marks: [(String, UIColor)?] = []
+    func setMarks(_ new: [(String, UIColor)?]) {
+        marks = new
+        applyMarks()
+    }
+    private func applyMarks() {
+        guard !marks.isEmpty else { return }
+        for (i, c) in chips.enumerated() where i < sans.count {
+            guard i < marks.count, let (badge, color) = marks[i] else { c.attributedText = nil; c.text = sans[i]; continue }
+            let t = NSMutableAttributedString(string: sans[i], attributes: [.font: UIFont.sf(14, .semibold), .foregroundColor: c.textColor ?? Palette.text])
+            t.append(NSAttributedString(string: " " + badge, attributes: [.font: UIFont.sf(11, .heavy), .foregroundColor: color]))
+            c.attributedText = t
+        }
         layoutChips()
     }
 
@@ -614,4 +632,44 @@ final class ChipGrid: UIView {
             c.viewWithTag(2)?.frame = CGRect(x: 4, y: 30, width: w - 8, height: 14)
         }
     }
+}
+
+
+// MARK: - Bot speech bubble
+
+/// A short line from the bot next to its card: fades in, stays 2.5 s, fades out. Opacity only, no shadow.
+final class SpeechBubble: UIView {
+    private let label = UILabel()
+    private var gen = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = Palette.card2
+        layer.cornerRadius = 12
+        layer.borderWidth = 1; layer.borderColor = Palette.stroke.cgColor
+        label.font = .sf(14, .medium); label.textColor = Palette.text; label.numberOfLines = 2
+        addSubview(label)
+        alpha = 0
+        isUserInteractionEnabled = false
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Show `text` with its top-left at `origin` (or its bottom-left, when `above`), at most `maxWidth` wide.
+    func say(_ text: String, at origin: CGPoint, maxWidth: CGFloat, above: Bool) {
+        gen += 1
+        let g = gen
+        label.text = text
+        let fit = label.sizeThatFits(CGSize(width: maxWidth - 24, height: 60))
+        let size = CGSize(width: min(maxWidth, ceil(fit.width) + 24), height: min(60, ceil(fit.height)) + 16)
+        frame = CGRect(x: origin.x, y: above ? origin.y - size.height : origin.y, width: size.width, height: size.height)
+        label.frame = bounds.insetBy(dx: 12, dy: 8)
+        superview?.bringSubviewToFront(self)
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.alpha = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.7) { [weak self] in
+            guard let self = self, g == self.gen else { return }
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState]) { self.alpha = 0 }
+        }
+    }
+
+    func hide() { gen += 1; layer.removeAllAnimations(); alpha = 0 }
 }

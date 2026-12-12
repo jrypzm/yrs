@@ -29,11 +29,29 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
     private var ply = 0
     private var retrying = false
     private var playTimer: Timer?
+    private let strip = MoveStrip()
+    private var depth = Engine.Depth.quick
+    private var deep = false
+    private var keyMoments: [Int] = []             // plies (1-based: the position after the move)
+    private var phaseAccuracy: [[Double?]] = [[nil, nil, nil], [nil, nil, nil]]   // [side][opening, middlegame, endgame]
+    private var result: String
+    private let names: (String, String)?
+    // Explore: play any moves from the shown position, with a live evaluation.
+    private var exploring = false
+    private var explore: [Position] = []
+    private var exploreMoves: [Move] = []
+    private var exploreGen = 0
+    private let startInExplore: Bool
+    /// Demo/screenshot helper: jump to the first key moment once analysis finishes.
+    var jumpToKeyWhenDone = false
 
-    init(startFEN: String, moves: [Move], humanWhite: Bool?) {
+    init(startFEN: String, moves: [Move], humanWhite: Bool?, result: String = "*", names: (String, String)? = nil, explore: Bool = false) {
         self.startFEN = startFEN
         self.moves = moves
         self.humanWhite = humanWhite
+        self.result = result
+        self.names = names
+        self.startInExplore = explore || moves.isEmpty
         super.init(nibName: nil, bundle: nil)
         hidesBottomBarWhenPushed = true
     }
@@ -42,10 +60,9 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Palette.bg
-        navigationItem.title = "Game Review"
+        navigationItem.title = startInExplore ? "Analysis Board" : "Game Review"
         navigationItem.largeTitleDisplayMode = .never
-        navigationItem.rightBarButtonItem = UIBarButtonItem(image: .sym("square.and.arrow.up", 17), style: .plain,
-                                                            target: self, action: #selector(shareGIF))
+        rebuildMenu()
         // Every position of the game.
         let p = Position(fen: startFEN)
         positions = [p.copy()]
@@ -56,7 +73,9 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         boardView.delegate = self
         boardView.whiteBottom = humanWhite ?? true
         graph.onScrub = { [weak self] i in self?.go(to: i, animated: false) }
-        for v in [graph, boardView, comment, controls, progress, progressLabel] as [UIView] { view.addSubview(v) }
+        for v in [graph, boardView, strip, comment, controls, progress, progressLabel] as [UIView] { view.addSubview(v) }
+        strip.onSelect = { [weak self] i in self?.go(to: i) }
+        strip.set(sans: sanList(), current: 0)
         progress.progressTintColor = Palette.accent
         progress.trackTintColor = Palette.card2
         progressLabel.font = .sf(12, .medium); progressLabel.textColor = Palette.subtext; progressLabel.textAlignment = .center
@@ -74,7 +93,67 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         }
         controls.axis = .horizontal; controls.distribution = .fillEqually
         boardView.show(positions[0].board, lastMove: nil, check: nil, animated: false)
+        if startInExplore && moves.isEmpty {
+            done = true
+            graph.isHidden = true; progress.isHidden = true; progressLabel.isHidden = true
+            enterExplore()
+            return
+        }
         comment.show(text: "Analysing your game… you can step through the moves while I work.", tone: .neutral, busy: true)
+        analyse(0)
+    }
+
+    private func sanList() -> [String] { moves.indices.map { positions[$0].san(moves[$0]) } }
+
+    /// The ⋯ menu: deeper analysis, PGN out, GIF out.
+    private func rebuildMenu() {
+        var items: [UIMenuElement] = []
+        if !moves.isEmpty && !deep {
+            items.append(UIAction(title: "Deep analysis", image: .sym("scope", 15)) { [weak self] _ in self?.runDeep() })
+        }
+        items.append(UIAction(title: "Explore from here", image: .sym("arrow.triangle.branch", 15)) { [weak self] _ in self?.enterExplore() })
+        if !moves.isEmpty {
+            items.append(UIAction(title: "Share PGN", image: .sym("doc.text", 15)) { [weak self] _ in self?.sharePGN() })
+            items.append(UIAction(title: "Copy PGN", image: .sym("doc.on.doc", 15)) { [weak self] _ in
+                guard let self = self else { return }
+                UIPasteboard.general.string = self.pgnText()
+                Toast.show("PGN copied", symbol: "doc.on.doc", in: self.view)
+            })
+            items.append(UIAction(title: "Share as GIF", image: .sym("film", 15)) { [weak self] _ in self?.shareGIF() })
+        }
+        items.append(UIAction(title: "Copy FEN", image: .sym("number", 15)) { [weak self] _ in
+            guard let self = self else { return }
+            UIPasteboard.general.string = (self.exploring ? self.explore.last : self.positions[self.ply])?.fen()
+            Toast.show("FEN copied", symbol: "number", in: self.view)
+        })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(image: .sym("ellipsis.circle", 18), menu: UIMenu(children: items))
+    }
+
+    private func pgnText() -> String {
+        let n = names ?? {
+            guard let hw = humanWhite else { return ("White", "Black") }
+            return hw ? ("You", "yrs. chess bot") : ("yrs. chess bot", "You")
+        }()
+        return PGN.export(startFEN: startFEN, moves: moves, result: result, white: n.0, black: n.1)
+    }
+
+    private func sharePGN() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("yrs-chess-game.pgn")
+        do { try pgnText().write(to: url, atomically: true, encoding: .utf8) } catch { return }
+        let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        vc.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+        present(vc, animated: true)
+    }
+
+    /// Re-run the whole review at the deep depth (15, or 11 in Low Power Mode / when hot).
+    private func runDeep() {
+        guard done, !deep else { return }
+        deep = true
+        depth = Engine.Depth.deep
+        done = false
+        rebuildMenu()
+        progress.isHidden = false; progressLabel.isHidden = false
+        comment.show(text: "Deep analysis… this looks further ahead and takes a little longer.", tone: .neutral, busy: true)
         analyse(0)
     }
 
@@ -87,14 +166,15 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         super.viewDidLayoutSubviews()
         let W = view.bounds.width, top = view.safeAreaInsets.top
         let H = view.bounds.height - view.safeAreaInsets.bottom
-        let ctrlH: CGFloat = 50, graphH: CGFloat = 56
-        let side = floor(min(W, H - top - graphH - ctrlH - 96) / 8) * 8
+        let ctrlH: CGFloat = 50, graphH: CGFloat = startInExplore && moves.isEmpty ? 8 : 48, stripH: CGFloat = 32
+        let side = floor(min(W, H - top - graphH - ctrlH - stripH - 90) / 8) * 8
         graph.frame = CGRect(x: 0, y: top, width: W, height: graphH)
         progress.frame = CGRect(x: 0, y: top + graphH - 2, width: W, height: 2)
         progressLabel.frame = CGRect(x: 0, y: top + graphH / 2 - 9, width: W, height: 18)
         boardView.frame = CGRect(x: (W - side) / 2, y: top + graphH, width: side, height: side)
         controls.frame = CGRect(x: 0, y: H - ctrlH, width: W, height: ctrlH)
-        comment.frame = CGRect(x: 10, y: boardView.frame.maxY + 8, width: W - 20, height: controls.frame.minY - boardView.frame.maxY - 14)
+        strip.frame = CGRect(x: 0, y: boardView.frame.maxY + 2, width: W, height: stripH)
+        comment.frame = CGRect(x: 10, y: strip.frame.maxY + 4, width: W - 20, height: controls.frame.minY - strip.frame.maxY - 8)
     }
 
     // MARK: Analysis (one position at a time, so you can browse while it runs)
@@ -103,9 +183,10 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         guard !cancelled else { return }
         if i >= positions.count { finishAnalysis(); return }
         let pos = positions[i]
-        progressLabel.text = "Analysing \(i + 1) of \(positions.count)"
+        progressLabel.text = "\(deep ? "Deep analysis" : "Analysing") \(i + 1) of \(positions.count)"
         progress.progress = Float(i) / Float(positions.count)
-        EngineService.shared.run({ $0.analyse(pos, depth: Engine.Depth.quick) }) { [weak self] a in
+        let d = depth
+        EngineService.shared.run({ $0.analyse(pos, depth: d) }) { [weak self] a in
             guard let self = self, !self.cancelled else { return }
             self.analyses[i] = a
             self.analyse(i + 1)
@@ -130,14 +211,15 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
             let wa = 100 - Coach.winPercent(analyses[i + 1]?.score ?? 0)
             let isBest = analyses[i]?.move == m
             let isBook = i < 30 && Openings.lookup(after) != nil
-            let g = Coach.grade(before: wb, after: wa, isBest: isBest, isBook: isBook,
+            var g = Coach.grade(before: wb, after: wa, isBest: isBest, isBook: isBook,
                                 sacrifice: Coach.isSacrifice(m, in: before), onlyMove: false)
+            g = Coach.refine(g, before: before, played: m, best: analyses[i]?.move, bestScore: analyses[i]?.score ?? 0)
             grades.append(g)
             let side = mover.rawValue
             sum[side] += Coach.moveAccuracy(before: wb, after: wa); count[side] += 1
             // Your mistakes go into the practice queue.
             let mine = humanWhite.map { (mover == .white) == $0 } ?? true
-            if mine, g == .mistake || g == .blunder, let best = analyses[i]?.move {
+            if mine, g == .mistake || g == .blunder || g == .miss, let best = analyses[i]?.move {
                 let fen = before.fen()
                 Store.addCard(ReviewCard(id: "g-\(stableHash(fen))", fen: fen, moves: [best.uci],
                                          title: "From your game: find the better move", due: Date().addingTimeInterval(86_400),
@@ -146,10 +228,17 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
             }
         }
         accuracy = [count[0] > 0 ? sum[0] / Double(count[0]) : 0, count[1] > 0 ? sum[1] / Double(count[1]) : 0]
+        computePhases()
+        computeKeyMoments(winsWhite: winsWhite)
+        strip.setMarks(grades.map { g -> (String, UIColor)? in
+            switch g { case .book, .excellent, .good: return nil; default: return (g.badge, g.color) }
+        })
+        rebuildMenu()
         graph.set(values: winsWhite, grades: grades)
         graph.current = ply
         showComment()
-        if cards > 0 { Toast.show("\(cards) mistake\(cards == 1 ? "" : "s") added to Practice", symbol: "brain.head.profile", in: view) }
+        if jumpToKeyWhenDone, let k = keyMoments.first { go(to: k, animated: false) }
+        if cards > 0 && !deep && !jumpToKeyWhenDone { Toast.show("\(cards) mistake\(cards == 1 ? "" : "s") added to Practice", symbol: "brain.head.profile", in: view) }
     }
 
     // MARK: Navigation
@@ -157,6 +246,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
     private func go(to target: Int, animated: Bool = true) {
         let i = max(0, min(moves.count, target))
         if retrying { retrying = false; boardView.interactive = false }
+        if exploring { exitExplore(redraw: false) }
         ply = i
         let p = positions[i]
         let m: Move? = i > 0 ? moves[i - 1] : nil
@@ -164,6 +254,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         boardView.show(p.board, lastMove: m.map { ($0.from, $0.to) }, check: p.isCheck ? p.kingSquare[p.side.rawValue] : nil,
                        animated: animated)
         graph.current = i
+        strip.set(sans: sanList(), current: i)
         showComment()
     }
 
@@ -180,8 +271,10 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
             let counts = summaryCounts()
             var acts: [(String, Pill.Style, () -> Void)] = []
             if let k = firstKeyMoment() { acts.append(("Jump to key moments", .primary, { [weak self] in self?.go(to: k) })) }
-            comment.show(text: "Accuracy — \(names.0): \(w)%  ·  \(names.1): \(b)%\n\(counts)", tone: .neutral, symbol: "chart.bar.xaxis",
-                         actions: acts)
+            let phases = phaseLine()
+            acts.append(("Explore", .secondary, { [weak self] in self?.enterExplore() }))
+            comment.show(text: "Accuracy\(deep ? " (deep)" : "") — \(names.0): \(w)%  ·  \(names.1): \(b)%" + (phases.isEmpty ? "\n\(counts)" : "\n\(phases)"),
+                         tone: .neutral, symbol: "chart.bar.xaxis", actions: acts)
             return
         }
         let i = ply - 1
@@ -205,6 +298,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
             }
         }
         if let next = nextKeyMoment(after: ply) { actions.append(("Next key moment", .secondary, { [weak self] in self?.go(to: next) })) }
+        if actions.count < 2 { actions.append(("Explore", .secondary, { [weak self] in self?.enterExplore() })) }
         comment.show(text: text, tone: g.isBad ? (g == .inaccuracy ? .warn : .bad) : .good, grade: g, actions: actions)
     }
 
@@ -217,7 +311,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
 
     private func summaryCounts() -> String {
         var parts: [String] = []
-        for g in [Grade.brilliant, .great, .book, .best, .excellent, .good, .inaccuracy, .mistake, .blunder] {
+        for g in [Grade.brilliant, .great, .book, .best, .excellent, .good, .inaccuracy, .miss, .mistake, .blunder] {
             let w = grades.enumerated().filter { $0.offset % 2 == (positions[0].side == .white ? 0 : 1) && $0.element == g }.count
             let b = grades.enumerated().filter { $0.offset % 2 != (positions[0].side == .white ? 0 : 1) && $0.element == g }.count
             if w + b > 0 { parts.append("\(g.label) \(w)/\(b)") }
@@ -227,9 +321,65 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         return "Moves (\(names.0) / \(names.1)): " + parts.joined(separator: " · ")
     }
 
-    private func isKey(_ i: Int) -> Bool { i < grades.count && (grades[i] == .mistake || grades[i] == .blunder || grades[i] == .brilliant) }
-    private func firstKeyMoment() -> Int? { grades.indices.first(where: isKey).map { $0 + 1 } }
-    private func nextKeyMoment(after p: Int) -> Int? { grades.indices.first(where: { $0 + 1 > p && isKey($0) }).map { $0 + 1 } }
+    private func firstKeyMoment() -> Int? { keyMoments.first }
+    private func nextKeyMoment(after p: Int) -> Int? { keyMoments.first { $0 > p } }
+
+    /// 3–5 turning points: the biggest swings in winning chances (brilliancies always count), in game order.
+    private func computeKeyMoments(winsWhite: [Double]) {
+        var cands: [(ply: Int, swing: Double)] = []
+        for i in moves.indices where i + 1 < winsWhite.count {
+            let swing = abs(winsWhite[i + 1] - winsWhite[i])
+            let g = grades[i]
+            if g == .brilliant || g == .great { cands.append((i + 1, 100)) }
+            else if g == .blunder || g == .mistake || g == .miss || swing >= 12 { cands.append((i + 1, swing)) }
+        }
+        cands.sort { $0.swing > $1.swing }
+        var picked = Array(cands.prefix(5)).map { $0.ply }
+        if picked.count < 3 {          // a quiet game: take the largest swings anyway
+            let extra = moves.indices.filter { !picked.contains($0 + 1) && $0 + 1 < winsWhite.count }
+                .sorted { abs(winsWhite[$0 + 1] - winsWhite[$0]) > abs(winsWhite[$1 + 1] - winsWhite[$1]) }
+                .prefix(3 - picked.count).map { $0 + 1 }
+            picked += extra
+        }
+        keyMoments = picked.sorted()
+    }
+
+    /// Accuracy split into opening (first 12 moves each, until queens/minors come off), middlegame and endgame
+    /// (both sides down to ≤ 13 points of pieces, or queens off with ≤ 2 minor/major pieces each).
+    private func computePhases() {
+        var sum = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], n = [[0, 0, 0], [0, 0, 0]]
+        for (i, _) in moves.enumerated() {
+            let before = positions[i]
+            let ph = phase(of: before, ply: i)
+            let wb = Coach.winPercent(analyses[i]?.score ?? 0)
+            let wa = 100 - Coach.winPercent(analyses[i + 1]?.score ?? 0)
+            let side = before.side.rawValue
+            sum[side][ph] += Coach.moveAccuracy(before: wb, after: wa); n[side][ph] += 1
+        }
+        phaseAccuracy = (0..<2).map { s in (0..<3).map { p in n[s][p] >= 2 ? sum[s][p] / Double(n[s][p]) : nil } }
+    }
+
+    private func phase(of p: Position, ply: Int) -> Int {
+        var pieces = [0, 0], queens = 0
+        for sq in 0..<64 {
+            guard let pc = p.board[sq], pc.kind != .pawn, pc.kind != .king else { continue }
+            pieces[pc.color.rawValue] += Coach.pieceValue[pc.kind.rawValue]
+            if pc.kind == .queen { queens += 1 }
+        }
+        if (pieces[0] <= 13 && pieces[1] <= 13) || (queens == 0 && pieces[0] <= 10 && pieces[1] <= 10) { return 2 }
+        if ply < 24 && pieces[0] + pieces[1] >= 50 { return 0 }
+        return 1
+    }
+
+    private func phaseLine() -> String {
+        let n = sideNames()
+        var lines: [String] = []
+        for (s, name) in [(0, n.0), (1, n.1)] {
+            let parts = zip(["Opening", "Middlegame", "Endgame"], phaseAccuracy[s]).compactMap { lbl, v in v.map { "\(lbl) \(Int($0.rounded()))" } }
+            if !parts.isEmpty { lines.append("\(name): " + parts.joined(separator: " · ")) }
+        }
+        return lines.joined(separator: "\n")
+    }
 
     private func togglePlay() {
         if let t = playTimer { t.invalidate(); playTimer = nil; return }
@@ -256,13 +406,26 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
     }
 
     func boardCanSelect(_ square: Int) -> Bool {
+        if exploring, let cur = explore.last { return cur.board[square]?.color == cur.side }
         guard retrying, ply > 0 else { return false }
         return positions[ply - 1].board[square]?.color == positions[ply - 1].side
     }
     func boardTargets(from square: Int) -> [Int] {
-        positions[ply - 1].legalMoves().filter { $0.from == square }.map { $0.to }
+        if exploring, let cur = explore.last { return cur.legalMoves().filter { $0.from == square }.map { $0.to } }
+        return positions[ply - 1].legalMoves().filter { $0.from == square }.map { $0.to }
     }
     func boardMove(from: Int, to: Int, wasDrag: Bool) {
+        if exploring, let cur = explore.last {
+            pickMove(in: cur, from: from, to: to, over: boardView) { [weak self] m in
+                guard let self = self else { return }
+                guard let m = m else { self.showExplore(animated: false); return }
+                let next = cur.copy(); _ = next.make(m)
+                self.explore.append(next); self.exploreMoves.append(m)
+                Feedback.move.play()
+                self.showExplore(animated: true)
+            }
+            return
+        }
         let i = ply - 1
         pickMove(in: positions[i], from: from, to: to, over: boardView) { [weak self] m in
             guard let self = self else { return }
@@ -313,9 +476,73 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         go(to: ply)
     }
 
+    // MARK: Explore
+
+    private func enterExplore() {
+        guard done || moves.isEmpty else { return }
+        playTimer?.invalidate(); playTimer = nil
+        retrying = false
+        exploring = true
+        explore = [positions[ply].copy()]
+        exploreMoves = []
+        boardView.interactive = true
+        strip.set(sans: [], current: 0)
+        showExplore(animated: false)
+    }
+
+    private func exitExplore(redraw: Bool = true) {
+        exploring = false
+        exploreGen += 1
+        boardView.interactive = false
+        boardView.clearAnnotations()
+        if redraw { go(to: ply) }
+    }
+
+    private func undoExplore() {
+        guard explore.count > 1 else { return }
+        explore.removeLast(); exploreMoves.removeLast()
+        showExplore(animated: true)
+    }
+
+    /// Draw the explored position and ask the engine for a live evaluation (cached, capped like every search).
+    private func showExplore(animated: Bool) {
+        guard let cur = explore.last else { return }
+        let last = exploreMoves.last.map { ($0.from, $0.to) }
+        boardView.clearAnnotations()
+        boardView.show(cur.board, lastMove: last, check: cur.isCheck ? cur.kingSquare[cur.side.rawValue] : nil, animated: animated)
+        var sans: [String] = []
+        let walk = explore[0].copy()
+        for m in exploreMoves { sans.append(walk.san(m)); _ = walk.make(m) }
+        strip.set(sans: sans, current: sans.count)
+        var actions: [(String, Pill.Style, () -> Void)] = []
+        if explore.count > 1 { actions.append(("Undo", .secondary, { [weak self] in self?.undoExplore() })) }
+        if !moves.isEmpty { actions.append(("Back to game", .primary, { [weak self] in self?.exitExplore() })) }
+        if let end = GameEnd(cur.result()) {
+            comment.show(text: end.describe { $0 == .white ? "White" : "Black" }, tone: .neutral, symbol: "flag.checkered", actions: actions)
+            return
+        }
+        comment.show(text: "Exploring — move pieces for either side. Evaluating…", tone: .neutral, busy: true, actions: actions)
+        exploreGen += 1
+        let gen = exploreGen
+        let pos = cur.copy()
+        EngineService.shared.run({ $0.analyse(pos, depth: Engine.Depth.hint) }) { [weak self] a in
+            guard let self = self, self.exploring, gen == self.exploreGen else { return }
+            let white = pos.side == .white ? a.score : -a.score
+            let evalText: String
+            if let n = Coach.mateIn(white) { evalText = n > 0 ? "White mates in \(n)" : "Black mates in \(-n)" }
+            else { evalText = String(format: "%@%.1f", white >= 0 ? "+" : "−", abs(Double(Coach.cp(white))) / 100) }
+            var text = "Eval \(evalText)  ·  depth \(a.depth)"
+            if let m = a.move {
+                text += "\nBest: \(pos.san(m))"
+                self.boardView.setArrows([Arrow(from: m.from, to: m.to, color: Arrow.green)])
+            }
+            self.comment.show(text: text, tone: .neutral, symbol: "scope", actions: actions)
+        }
+    }
+
     // MARK: GIF export
 
-    @objc private func shareGIF() {
+    private func shareGIF() {
         let item = navigationItem.rightBarButtonItem
         item?.isEnabled = false
         Toast.show("Making your GIF…", symbol: "film", tint: Palette.blue, in: view)

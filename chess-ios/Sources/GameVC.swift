@@ -73,6 +73,10 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     private let boardView = BoardView()
     private let topCard = PlayerCard()
+    private let speech = SpeechBubble()
+    private var botMood = 0                 // 1 = it said it's winning, -1 = losing
+    private var lastBotView: Int?           // the bot's own eval before its last move (its point of view)
+    private var lastSpokePly = -10
     private let bottomCard = PlayerCard()
     private let moveStrip = MoveStrip()
     private let bubble = CoachBubble()
@@ -122,7 +126,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
         boardView.delegate = self
         boardView.whiteBottom = whiteBottom
-        for v in [topCard, bottomCard, boardView, moveStrip, bubble] as [UIView] { view.addSubview(v) }
+        for v in [topCard, bottomCard, boardView, moveStrip, bubble, speech] as [UIView] { view.addSubview(v) }
         moveStrip.onSelect = { [weak self] ply in self?.jump(to: ply) }
 
         undoButton = ToolButton("arrow.uturn.backward", "Undo") { [weak self] in self?.undoTapped() }
@@ -182,6 +186,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         if started { resumeClock(); return }
         started = true
         if let end = GameEnd(game.result()) { finish(end); return }
+        if game.moveCount == 0 { botSay("greeting", delay: 0.5, force: true) }
         resumeClock()
         if game.humanToMove { prepareCoach() } else { startBotTurn() }
     }
@@ -189,6 +194,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         clock?.pause()          // never tick while you're in Settings or Review
+        CoachSpeech.stop()
         saveGame()
     }
 
@@ -232,6 +238,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
     // MARK: Moves
 
     private func humanMove(_ m: Move) {
+        CoachSpeech.stop()                       // the voice stops the moment you move
         let before = game.position.copy()
         let mover = game.sideToMove
         guard let move = game.play(m) else { showLive(animated: true); return }
@@ -292,17 +299,67 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let moverBefore = Coach.winPercent(pre.score)
         let moverAfter = Coach.winPercent(-post.score)
         let isBook = Openings.lookup(afterPos) != nil && ply <= 24
-        let g = Coach.grade(before: moverBefore, after: moverAfter, isBest: pre.move == move, isBook: isBook,
+        var g = Coach.grade(before: moverBefore, after: moverAfter, isBest: pre.move == move, isBook: isBook,
                             sacrifice: Coach.isSacrifice(move, in: before), onlyMove: false)
+        g = Coach.refine(g, before: before, played: move, best: pre.move, bestScore: pre.score)
+        botReacts(to: g, pre: pre, post: post)
         guard ply == game.moveCount || timed else { return g }      // you already moved on; stay quiet
-        say(g, move: move, before: before, best: pre.move)
+        if g.isBad && g != .inaccuracy && !timed { return g }       // offerTakeBack does the talking
+        say(g, move: move, before: before, pre: pre, post: post)
         return g
     }
 
-    private func say(_ g: Grade, move: Move, before: Position, best: Move?) {
+    // MARK: Talking bots
+
+    /// A line from the bot (Settings ▸ Talking bots). Rate-limited to one every few moves unless `force`.
+    private func botSay(_ key: String, delay: Double = 0, force: Bool = false) {
+        guard Settings.shared.talkingBots, case .bot(let level, let humanWhite) = game.mode else { return }
+        guard force || game.moveCount - lastSpokePly >= 4 else { return }
+        guard let line = CoachVoice.botLine(level.botName.lowercased(), key) else { return }
+        lastSpokePly = game.moveCount
+        let botColor: Color = humanWhite ? .black : .white
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self, self.view.window != nil else { return }
+            let atTop = (self.whiteBottom ? Color.white : .black) != botColor
+            let W = self.view.bounds.width
+            if atTop {
+                self.speech.say(line, at: CGPoint(x: 52, y: self.topCard.frame.maxY - 2), maxWidth: W - 68, above: false)
+            } else {
+                self.speech.say(line, at: CGPoint(x: 52, y: self.bottomCard.frame.minY + 2), maxWidth: W - 68, above: true)
+            }
+        }
+    }
+
+    /// React to your graded move: notice its own blunder, praise a strong move, or say how it feels.
+    private func botReacts(to g: Grade, pre: Engine.Analysis, post: Engine.Analysis) {
+        guard game.botLevel != nil, !gameOver else { return }
+        let botNow = -pre.score                     // the bot's view after its own last move
+        defer { lastBotView = post.score }
+        if let before = lastBotView, Coach.mateIn(before) == nil, before - botNow >= 200 { botSay("own_blunder", force: true); return }
+        if (g == .brilliant || g == .great || g == .best) && Double.random(in: 0..<1) < 0.3 { botSay("your_good_move"); return }
+        let feel = post.score
+        if feel > 250 && botMood != 1 { botMood = 1; botSay("winning") }
+        else if feel < -250 && botMood != -1 { botMood = -1; botSay("losing") }
+    }
+
+    /// The coach's words for a graded move, in the chosen coach's voice, built from the facts on the board.
+    private func coachWords(_ g: Grade, move: Move, before: Position, pre: Engine.Analysis, post: Engine.Analysis) -> String? {
+        let opening = Openings.lookup(game.position)?.name
+        let (sit, slots) = CoachVoice.situation(grade: g.key, before: before, move: move, best: pre.move, preScore: pre.score,
+                                                reply: post.move, replyScore: post.score, opening: opening)
+        return CoachVoice.line(sit, slots) ?? (sit != g.key ? CoachVoice.line(g.key, slots) : nil)
+    }
+
+    private func say(_ g: Grade, move: Move, before: Position, pre: Engine.Analysis, post: Engine.Analysis) {
         let san = before.san(move)
+        let best = pre.move
         let bestSan = best.map { before.san($0) } ?? ""
         if before.side == game.sideToMove.other { boardView.setBadges([(move.to, g.badge, g.color)]) }
+        if let words = coachWords(g, move: move, before: before, pre: pre, post: post) {
+            bubble.show(text: words, tone: g.isBad ? .warn : .good, grade: g)
+            CoachSpeech.speak(words)
+            return
+        }
         let text: String
         switch g {
         case .brilliant: text = "Brilliant! \(san) is a real sacrifice — and it works."
@@ -312,6 +369,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         case .good: text = bestSan.isEmpty || bestSan == san ? "Good move." : "Good move. \(bestSan) was a touch stronger."
         case .book: text = "Book move. " + (openingLine() ?? "A well-known opening move.")
         case .inaccuracy: text = bestSan.isEmpty ? "Inaccuracy." : "Inaccuracy — \(bestSan) was better."
+        case .miss: text = bestSan.isEmpty ? "A miss." : "A miss — \(bestSan) would have punished that."
         case .mistake, .blunder: text = bestSan.isEmpty ? "\(g.label): \(san)." : "\(g.label): \(san). \(bestSan) was the move."
         }
         bubble.show(text: text, tone: g.isBad ? .warn : .good, grade: g)
@@ -325,8 +383,11 @@ final class GameVC: UIViewController, BoardViewDelegate {
         if let r = post.move { arrows.append(Arrow(from: r.from, to: r.to, color: Arrow.red)) }
         boardView.setArrows(arrows)
         let better = pre.move.map { "Better was \(before.san($0))." } ?? ""
+        if before.side == game.sideToMove.other { boardView.setBadges([(move.to, g.badge, g.color)]) }
         Feedback.illegal.play()
-        bubble.show(text: "\(g.label). \(why) \(better)", tone: .bad, grade: g,
+        let text = coachWords(g, move: move, before: before, pre: pre, post: post) ?? "\(g.label). \(why) \(better)"
+        CoachSpeech.speak(text)
+        bubble.show(text: text, tone: .bad, grade: g,
                     actions: [("Take back", .primary, { [weak self] in self?.takeBack() }),
                               ("Keep playing", .secondary, { [weak self] in self?.keepPlaying() })])
     }
@@ -785,7 +846,11 @@ final class GameVC: UIViewController, BoardViewDelegate {
             if end.winner != nil { Feedback.end.play() }
         }
         let (title, symbol, tint) = resultWords(end)
-        showResult(title: title, subtitle: text, symbol: symbol, tint: tint)
+        showResult(title: title, subtitle: text, symbol: symbol, tint: tint, pep: pepTalk(end))
+        if case .bot(_, let hw) = game.mode {
+            let botColor: Color = hw ? .black : .white
+            botSay(end.winner == nil ? "after_draw" : end.winner == botColor ? "after_win" : "after_loss", delay: 0.7, force: true)
+        }
     }
 
     private func resultWords(_ e: GameEnd) -> (String, String, UIColor) {
@@ -798,7 +863,27 @@ final class GameVC: UIViewController, BoardViewDelegate {
         }
     }
 
-    private func showResult(title: String, subtitle: String, symbol: String, tint: UIColor) {
+    /// The coach's few words after a bot game, in the chosen coach's voice.
+    private func pepTalk(_ e: GameEnd) -> String? {
+        guard case .bot(let level, let hw) = game.mode else { return nil }
+        let me: Color = hw ? .white : .black
+        let won = e.winner == me
+        let sit: String
+        switch e.reason {
+        case .checkmate: sit = won ? "checkmate_win" : "checkmate_loss"
+        case .flag: sit = won ? "flag_win" : "flag_loss"
+        case .resign: if won { return nil }; sit = "resigned"
+        case .stalemate: sit = "stalemate"
+        case .repetition: sit = "draw_repetition"
+        case .fifty: sit = "draw_fifty"
+        case .agreed, .flagDraw, .insufficient: sit = "draw_agreed"
+        }
+        var slots = ["bot": level.botName]
+        if let san = game.sans.last { slots["move"] = san }
+        return CoachVoice.line(sit, slots).map { "\(CoachVoice.character(CoachVoice.current).name): “\($0)”" }
+    }
+
+    private func showResult(title: String, subtitle: String, symbol: String, tint: UIColor, pep: String? = nil) {
         dismissResult()
         let host = UIView(frame: view.bounds)
         let dim = UIControl(frame: host.bounds)
@@ -821,18 +906,24 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let review = Pill("Game Review", symbol: "chart.line.uptrend.xyaxis", style: .primary) { [weak self] in self?.openReview() }
         let again = Pill("Rematch", symbol: "arrow.clockwise") { [weak self] in self?.newGame(swap: true) }
         let home = Pill("Home", symbol: "house") { [weak self] in self?.navigationController?.popViewController(animated: true) }
-        for v in [badge, icon, t, s, review, again, home] as [UIView] { card.addSubview(v) }
+        let pepLabel = UILabel()
+        pepLabel.text = pep; pepLabel.font = .sf(14, .regular); pepLabel.textColor = Palette.text
+        pepLabel.numberOfLines = 3; pepLabel.textAlignment = .center
+        pepLabel.adjustsFontSizeToFitWidth = true; pepLabel.minimumScaleFactor = 0.85
+        for v in [badge, icon, t, s, pepLabel, review, again, home] as [UIView] { card.addSubview(v) }
 
         let w = min(330, view.bounds.width - 32)
-        card.frame = CGRect(x: (view.bounds.width - w) / 2, y: 0, width: w, height: 300)
+        let pepH: CGFloat = pep == nil ? 0 : 62
+        card.frame = CGRect(x: (view.bounds.width - w) / 2, y: 0, width: w, height: 300 + pepH)
         card.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         badge.frame = CGRect(x: (w - 60) / 2, y: 22, width: 60, height: 60); icon.frame = badge.frame
         t.frame = CGRect(x: 16, y: 92, width: w - 32, height: 32)
         s.frame = CGRect(x: 16, y: 124, width: w - 32, height: 40)
-        review.frame = CGRect(x: 18, y: 176, width: w - 36, height: 48)
+        pepLabel.frame = CGRect(x: 20, y: 166, width: w - 40, height: pepH - 6)
+        review.frame = CGRect(x: 18, y: 176 + pepH, width: w - 36, height: 48)
         let half = (w - 36 - 10) / 2
-        again.frame = CGRect(x: 18, y: 234, width: half, height: 46)
-        home.frame = CGRect(x: 18 + half + 10, y: 234, width: half, height: 46)
+        again.frame = CGRect(x: 18, y: 234 + pepH, width: half, height: 46)
+        home.frame = CGRect(x: 18 + half + 10, y: 234 + pepH, width: half, height: 46)
 
         host.alpha = 0
         card.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
@@ -853,7 +944,12 @@ final class GameVC: UIViewController, BoardViewDelegate {
         dismissResult()
         var humanWhite: Bool? = nil
         if case .bot(_, let hw) = game.mode { humanWhite = hw }
-        navigationController?.pushViewController(ReviewVC(startFEN: game.startFEN, moves: game.moves, humanWhite: humanWhite), animated: true)
+        let names: (String, String) = {
+            guard case .bot(let level, let hw) = game.mode else { return ("White", "Black") }
+            return hw ? ("You", level.botName) : (level.botName, "You")
+        }()
+        navigationController?.pushViewController(ReviewVC(startFEN: game.startFEN, moves: game.moves, humanWhite: humanWhite,
+                                                          result: lastEnd?.pgnResult ?? "*", names: names), animated: true)
     }
 
     private func recordStats(_ e: GameEnd) {

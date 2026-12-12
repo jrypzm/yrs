@@ -26,7 +26,7 @@ final class EngineService {
 }
 
 enum Grade: Int, CaseIterable {
-    case brilliant, great, best, excellent, good, book, inaccuracy, mistake, blunder
+    case brilliant, great, best, excellent, good, book, inaccuracy, miss, mistake, blunder
 
     var label: String {
         switch self {
@@ -37,6 +37,7 @@ enum Grade: Int, CaseIterable {
         case .good: return "Good"
         case .book: return "Book"
         case .inaccuracy: return "Inaccuracy"
+        case .miss: return "Miss"
         case .mistake: return "Mistake"
         case .blunder: return "Blunder"
         }
@@ -50,6 +51,7 @@ enum Grade: Int, CaseIterable {
         case .good: return "✓"
         case .book: return "B"
         case .inaccuracy: return "?!"
+        case .miss: return "✗"
         case .mistake: return "?"
         case .blunder: return "??"
         }
@@ -63,11 +65,14 @@ enum Grade: Int, CaseIterable {
         case .good: return Palette.rgb(0x77915F)
         case .book: return Palette.rgb(0xA88865)
         case .inaccuracy: return Palette.rgb(0xF7C631)
+        case .miss: return Palette.rgb(0xFF7769)
         case .mistake: return Palette.rgb(0xFFA459)
         case .blunder: return Palette.rgb(0xFA412D)
         }
     }
-    var isBad: Bool { self == .inaccuracy || self == .mistake || self == .blunder }
+    var isBad: Bool { self == .inaccuracy || self == .miss || self == .mistake || self == .blunder }
+    /// Key used by the coach's line bank (Data/coach_lines.json).
+    var key: String { self == .great ? "great" : label.lowercased() }
 }
 
 enum Coach {
@@ -112,6 +117,14 @@ enum Coach {
         if loss <= 0.10 { return .inaccuracy }
         if loss <= 0.20 { return .mistake }
         return .blunder
+    }
+
+    /// "Miss": an inaccuracy or mistake where the best move would have won material or mated — you didn't
+    /// punish what your opponent left you. (Blunders stay blunders.)
+    static func refine(_ g: Grade, before: Position, played: Move, best: Move?, bestScore: Int) -> Grade {
+        guard g == .inaccuracy || g == .mistake, let b = best, b != played,
+              let w = FactEngine.bestWins(before: before, best: b, score: bestScore) else { return g }
+        return (w.value > 0 || !w.targets.isEmpty) ? .miss : g
     }
 
     /// Does `m` put a piece where it can simply be taken by something cheaper (or undefended)?

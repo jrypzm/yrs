@@ -77,7 +77,7 @@ final class Settings {
     private let d = UserDefaults.standard
     private init() {
         d.register(defaults: ["sound": true, "haptics": true, "coords": true, "theme": 0, "amoled": true,
-                              "botSpeed": 1, "coach": true, "dots": true, "anim": 1])
+                              "botSpeed": 1, "coach": true, "dots": true, "anim": 1, "talk": true, "voice": false])
     }
     var soundOn: Bool   { get { d.bool(forKey: "sound") }   set { d.set(newValue, forKey: "sound") } }
     var hapticsOn: Bool { get { d.bool(forKey: "haptics") } set { d.set(newValue, forKey: "haptics") } }
@@ -85,6 +85,10 @@ final class Settings {
     var amoled: Bool    { get { d.bool(forKey: "amoled") }  set { d.set(newValue, forKey: "amoled") } }
     var coachOn: Bool   { get { d.bool(forKey: "coach") }   set { d.set(newValue, forKey: "coach") } }
     var legalDots: Bool { get { d.bool(forKey: "dots") }    set { d.set(newValue, forKey: "dots") } }
+    /// Bots say a short line now and then (greeting, reacting to your moves, after the game).
+    var talkingBots: Bool { get { d.bool(forKey: "talk") }  set { d.set(newValue, forKey: "talk") } }
+    /// The coach reads its comments aloud (AVSpeechSynthesizer, on-device). Off by default.
+    var coachVoice: Bool { get { d.bool(forKey: "voice") }  set { d.set(newValue, forKey: "voice") } }
     /// 0 relaxed, 1 normal, 2 fast — how long the bot "thinks" before it moves.
     var botSpeed: Int   { get { min(max(d.integer(forKey: "botSpeed"), 0), 2) } set { d.set(newValue, forKey: "botSpeed") } }
     /// 0 calm, 1 normal, 2 snappy — how long a piece takes to glide.

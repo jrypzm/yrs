@@ -52,6 +52,8 @@ final class PlayVC: ScrollPage {
             self?.open(BotSetupVC()) }, height: 76, gap: 16)
         add(RowCard(symbol: "person.2.fill", title: "Play a Friend", subtitle: "Pass and play on one phone", tint: Palette.blue) { [weak self] in
             self?.open(BotSetupVC(passPlay: true)) }, height: 76)
+        add(RowCard(symbol: "scope", title: "Analysis Board", subtitle: "Paste a PGN or FEN, or explore freely", tint: Palette.teal) { [weak self] in
+            self?.openAnalysis() }, height: 76)
         let done = Store.lessonsDone()
         if let next = Lessons.all.first(where: { !done.contains($0.id) }) {
             add(RowCard(symbol: "graduationcap.fill", title: "Next lesson", subtitle: next.title, tint: Palette.gold) { [weak self] in
@@ -150,11 +152,39 @@ final class GameRow: PressControl {
         r.frame = CGRect(x: bounds.width - 84, y: 0, width: 70, height: bounds.height)
     }
 
+    /// Analysis board: load a PGN (reviewed like your own games) or a FEN (explore with a live eval).
+    /// The clipboard is read only when you tap Paste.
+    private func openAnalysis() {
+        let a = UIAlertController(title: "Analysis Board", message: "Copy a game (PGN) or a position (FEN), then tap Paste.", preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "Paste PGN or FEN", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            let text = UIPasteboard.general.string ?? ""
+            if PGN.looksLikeFEN(text) {
+                self.open(ReviewVC(startFEN: text.trimmingCharacters(in: .whitespacesAndNewlines), moves: [], humanWhite: nil, explore: true))
+            } else if let g = PGN.parse(text), !g.moves.isEmpty || g.startFEN != Position.startFEN {
+                if let bad = g.stoppedAt { Toast.show("Loaded \(g.moves.count) moves — stopped at “\(bad)”", symbol: "exclamationmark.triangle", in: self.view) }
+                self.open(ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: nil, result: g.result ?? "*",
+                                   names: (g.white ?? "White", g.black ?? "Black")))
+            } else {
+                Toast.show("No PGN or FEN on the clipboard", symbol: "doc.on.clipboard", tint: Palette.danger, in: self.view)
+            }
+        })
+        a.addAction(UIAlertAction(title: "Start position", style: .default) { [weak self] _ in
+            self?.open(ReviewVC(startFEN: Position.startFEN, moves: [], humanWhite: nil, explore: true))
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = view
+        present(a, animated: true)
+    }
+
     static func review(_ g: GameRecord) -> ReviewVC {
         let p = Position()
         var moves: [Move] = []
         for u in g.moves { guard let m = p.move(uci: u) else { break }; moves.append(m); _ = p.make(m) }
-        return ReviewVC(startFEN: Position.startFEN, moves: moves, humanWhite: g.mode == "pass" ? nil : g.humanWhite)
+        let bot = Engine.Level(rawValue: g.level ?? "")?.botName ?? "Bot"
+        let names: (String, String) = g.mode == "pass" ? ("White", "Black") : (g.humanWhite ? ("You", bot) : (bot, "You"))
+        return ReviewVC(startFEN: Position.startFEN, moves: moves, humanWhite: g.mode == "pass" ? nil : g.humanWhite,
+                        result: g.result, names: names)
     }
 }
 
@@ -381,6 +411,15 @@ final class SettingsVC: ScrollPage {
         add(SegRow(title: "Bot speed", symbol: "hourglass", tint: Palette.gold, options: ["Relaxed", "Normal", "Fast"], selected: s.botSpeed) { s.botSpeed = $0 }, height: 96)
         add(SegRow(title: "Piece glide", symbol: "wind", tint: Palette.blue, options: ["Calm", "Normal", "Snappy"], selected: s.animSpeed) { s.animSpeed = $0 }, height: 96)
         add(ToggleRow(title: "Coach on by default", subtitle: "Blunder warnings, move grades, hints", symbol: "graduationcap.fill", tint: Palette.gold, isOn: s.coachOn) { s.coachOn = $0 }, height: 70)
+        add(SegRow(title: "Your coach", symbol: "person.wave.2.fill", tint: Palette.gold,
+                   options: CoachVoice.ids.map { CoachVoice.character($0).name },
+                   selected: CoachVoice.ids.firstIndex(of: CoachVoice.current) ?? 1) { CoachVoice.current = CoachVoice.ids[$0] }, height: 96)
+
+        add(ToggleRow(title: "Talking bots", subtitle: "Bots say a short line now and then", symbol: "bubble.left.fill", tint: Palette.blue, isOn: s.talkingBots) { s.talkingBots = $0 }, height: 70)
+        add(ToggleRow(title: "Coach voice", subtitle: "Read the coach's comments aloud", symbol: "waveform", tint: Palette.purple, isOn: s.coachVoice) { on in
+            s.coachVoice = on
+            if !on { CoachSpeech.stop() }
+        }, height: 70)
 
         add(sectionLabel("Feedback"), height: 18, gap: 24)
         add(ToggleRow(title: "Sounds", subtitle: "Soft clicks on moves", symbol: "speaker.wave.2.fill", tint: Palette.accent, isOn: s.soundOn) { s.soundOn = $0 }, height: 70)
