@@ -217,7 +217,7 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
         case .survival: navigationItem.title = "Survival"
         }
         header.font = .sf(20, .bold); header.textColor = Palette.text
-        sub.font = .sf(14, .regular); sub.textColor = Palette.subtext
+        sub.font = .sf(15, .regular); sub.textColor = Palette.subtext
         chip.font = .sfNum(13, .bold); chip.textColor = Palette.text; chip.textAlignment = .center
         chip.backgroundColor = Palette.card2; chip.layer.cornerRadius = 13; chip.layer.masksToBounds = true
         boardView.delegate = self

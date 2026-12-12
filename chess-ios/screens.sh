@@ -75,7 +75,7 @@ measure() {   # label program
     xcrun simctl launch "$UDID" com.yrs.empty >/dev/null
     measure "an empty app (the floor iOS sets):" empty
     xcrun simctl terminate "$UDID" com.yrs.empty
-    for st in "menu|" "game|game" "mid|mid" "clock|clock" "narrow|narrow" "setup|setup" "learn|learn" "lesson|lesson" "puzzles|puzzles" "puzzle|puzzle" "me|me" "settings|settings" "review|review" "reviewkey|reviewkey" "explore|explore" "rush|rush"; do
+    for st in "menu|" "game|game" "mid|mid" "clock|clock" "narrow|narrow" "setup|setup" "learn|learn" "lesson|lesson" "puzzles|puzzles" "puzzle|puzzle" "me|me" "settings|settings" "review|review" "reviewkey|reviewkey" "explore|explore" "rush|rush" "chess960|chess960" "opening|opening" "vision|vision"; do
         name=${st%%|*}; demo=${st#*|}
         if [ -n "$demo" ]; then xcrun simctl launch "$UDID" com.yrs.chess -demo "$demo" >/dev/null; else xcrun simctl launch "$UDID" com.yrs.chess >/dev/null; fi
         case "$name" in review) sleep 14 ;; reviewkey|explore) sleep 9 ;; *) sleep 6 ;; esac   # let the review finish analysing

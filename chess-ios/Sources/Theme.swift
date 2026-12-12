@@ -18,13 +18,15 @@ enum Palette {
     static let subtext   = rgb(0x9A9EA8)
     static let tertiary  = rgb(0x5E626C)
 
-    static let accent    = rgb(0x7FB24A)   // move-green
-    static let gold      = rgb(0xF2B84B)
-    static let blue      = rgb(0x5AA9F8)
-    static let purple    = rgb(0xA98BF5)
-    static let teal      = rgb(0x3CC6B4)
-    static let danger    = rgb(0xEA5A4F)
-    static let orange    = rgb(0xF08A3C)
+    // Monochrome UI with one accent. Decorative tints (icons, chips) are greys; colour is kept only where it
+    // means something: the accent (your moves, primary actions), danger red, warning gold and grade colours.
+    static let accent    = rgb(0x7FB24A)   // move-green, the one accent
+    static let gold      = rgb(0xF2B84B)   // warnings, crowns, stars (semantic)
+    static let danger    = rgb(0xEA5A4F)   // errors, low time (semantic)
+    static let blue      = rgb(0xD5D7DC)   // decorative tints → light grey
+    static let purple    = rgb(0xB9BCC3)
+    static let teal      = rgb(0xC8CBD1)
+    static let orange    = rgb(0xAEB1B8)
 
     static var accentSoft: UIColor { accent.withAlphaComponent(0.16) }
 
@@ -57,6 +59,14 @@ struct BoardTheme {
         BoardTheme(name: "Rose",
                    light: Palette.rgb(0xF3E1DC), dark: Palette.rgb(0xC48A8F),
                    highlight: Palette.rgb(0xFFD36E, 0.55), select: Palette.rgb(0xFFD36E, 0.72)),
+        // Ink: near-black squares for the true-black UI; the single accent marks moves.
+        BoardTheme(name: "Ink",
+                   light: Palette.rgb(0x8A8D93), dark: Palette.rgb(0x3D4046),
+                   highlight: Palette.rgb(0x7FB24A, 0.55), select: Palette.rgb(0x7FB24A, 0.75)),
+        // Paper: warm off-white and soft grey, like a printed diagram.
+        BoardTheme(name: "Paper",
+                   light: Palette.rgb(0xF7F4EC), dark: Palette.rgb(0xC9C3B6),
+                   highlight: Palette.rgb(0xE8C547, 0.50), select: Palette.rgb(0xE8C547, 0.70)),
     ]
 }
 
@@ -98,13 +108,18 @@ final class Settings {
         set { d.set(newValue, forKey: "theme") }
     }
     var theme: BoardTheme { BoardTheme.all[themeIndex] }
-    var moveDuration: TimeInterval { [0.34, 0.26, 0.17][animSpeed] }
+    var moveDuration: TimeInterval { [0.30, 0.25, 0.17][animSpeed] }     // nothing slower than 0.3 s
 }
 
 // MARK: - Small shared UI helpers
 
 extension UIView {
-    func roundCorners(_ r: CGFloat) { layer.cornerRadius = r; layer.cornerCurve = .continuous }
+    /// Corner radii come in two sizes: 12 (controls, chips, small cards) and 20 (cards, sheets). Values
+    /// ≤ 10 (tiny chips) and circles (≥ 25, half the view) are left as asked.
+    func roundCorners(_ r: CGFloat) {
+        let snapped: CGFloat = r <= 10 || r >= 25 ? r : (r <= 14 ? 12 : 20)
+        layer.cornerRadius = snapped; layer.cornerCurve = .continuous
+    }
 }
 
 extension UIImage {
@@ -179,9 +194,9 @@ enum Toast {
         let v = UIView()
         v.backgroundColor = Palette.card2
         v.roundCorners(18)
-        v.layer.borderWidth = 1; v.layer.borderColor = Palette.stroke.cgColor
+        v.layer.borderWidth = .hairline; v.layer.borderColor = Palette.stroke.cgColor
         let icon = UIImageView(image: .sym(symbol, 15, .bold)); icon.tintColor = tint
-        let l = UILabel(); l.text = text; l.font = .sf(14, .semibold); l.textColor = Palette.text
+        let l = UILabel(); l.text = text; l.font = .sf(15, .semibold); l.textColor = Palette.text
         v.addSubview(icon); v.addSubview(l)
         let w = min(view.bounds.width - 48, l.intrinsicContentSize.width + 56)
         v.frame = CGRect(x: (view.bounds.width - w) / 2, y: view.safeAreaInsets.top + 10, width: w, height: 36)
@@ -192,4 +207,9 @@ enum Toast {
         UIView.animate(withDuration: 0.25) { v.alpha = 1; v.transform = .identity }
         UIView.animate(withDuration: 0.25, delay: 1.6, options: []) { v.alpha = 0 } completion: { _ in v.removeFromSuperview() }
     }
+}
+
+extension CGFloat {
+    /// One physical pixel (a true hairline on any screen scale).
+    static var hairline: CGFloat { 1 / UIScreen.main.scale }
 }

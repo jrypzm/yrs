@@ -57,7 +57,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         bar.backgroundColor = Palette.bg
         bar.shadowColor = .clear
         bar.titleTextAttributes = [.foregroundColor: Palette.text, .font: UIFont.sf(17, .semibold)]
-        bar.largeTitleTextAttributes = [.foregroundColor: Palette.text, .font: UIFont.sf(32, .bold)]
+        bar.largeTitleTextAttributes = [.foregroundColor: Palette.text, .font: UIFont.sf(34, .bold)]
         UINavigationBar.appearance().standardAppearance = bar
         UINavigationBar.appearance().scrollEdgeAppearance = bar
         UINavigationBar.appearance().compactAppearance = bar
@@ -103,6 +103,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         case "game": push(GameVC(game: Game(mode: .bot(level: .hard, humanWhite: true)), whiteBottom: true, coach: true))
         case "mid": push(GameVC(game: played(ruy), whiteBottom: true, coach: true))
+        case "chess960":
+            let g = Game(mode: .bot(level: .medium, humanWhite: true), fen: Chess960.fen(105), chess960: true)
+            for u in ["e2e4", "e7e5", "d2d4"] { if let m = g.position.move(uci: u) { g.play(m) } }
+            push(GameVC(game: g, whiteBottom: true, coach: true))
         case "clock":
             let g = played(ruy); g.timeControl = TimeControl(base: 300, inc: 0)
             push(GameVC(game: g, whiteBottom: true, coach: true, clockLeft: [251.4, 18.6]))
@@ -126,6 +130,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             r.jumpToKeyWhenDone = true
             push(r)
         case "rush": push(PuzzleVC(mode: .rush(180)))
+        case "opening": if let l = Repertoire.all.first { push(OpeningDrillVC(line: l, queue: false)) }
+        case "vision": push(VisionDrillVC(kind: .checks))
         case "explore":
             push(ReviewVC(startFEN: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", moves: [], humanWhite: nil, explore: true))
         default: break

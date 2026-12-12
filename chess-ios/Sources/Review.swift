@@ -42,10 +42,13 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
     private var exploreMoves: [Move] = []
     private var exploreGen = 0
     private let startInExplore: Bool
+    private let chess960: Bool
     /// Demo/screenshot helper: jump to the first key moment once analysis finishes.
     var jumpToKeyWhenDone = false
 
-    init(startFEN: String, moves: [Move], humanWhite: Bool?, result: String = "*", names: (String, String)? = nil, explore: Bool = false) {
+    init(startFEN: String, moves: [Move], humanWhite: Bool?, result: String = "*", names: (String, String)? = nil, explore: Bool = false,
+         chess960: Bool = false) {
+        self.chess960 = chess960
         self.startFEN = startFEN
         self.moves = moves
         self.humanWhite = humanWhite
@@ -64,7 +67,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         navigationItem.largeTitleDisplayMode = .never
         rebuildMenu()
         // Every position of the game.
-        let p = Position(fen: startFEN)
+        let p = Position(fen: startFEN, chess960: chess960)
         positions = [p.copy()]
         for m in moves { _ = p.make(m); positions.append(p.copy()) }
         analyses = Array(repeating: nil, count: positions.count)
@@ -134,7 +137,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
             guard let hw = humanWhite else { return ("White", "Black") }
             return hw ? ("You", "yrs. chess bot") : ("yrs. chess bot", "You")
         }()
-        return PGN.export(startFEN: startFEN, moves: moves, result: result, white: n.0, black: n.1)
+        return PGN.export(startFEN: startFEN, moves: moves, result: result, white: n.0, black: n.1, chess960: chess960)
     }
 
     private func sharePGN() {

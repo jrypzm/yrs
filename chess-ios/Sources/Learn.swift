@@ -99,6 +99,19 @@ final class LearnVC: ScrollPage {
             }
             add(card, height: 76, gap: 12)
         }
+        add(sectionLabel("Training"), height: 18, gap: 22)
+        let dueLines = Repertoire.due().filter { Repertoire.sched($0.name) != nil }.count
+        let trainers: [(String, String, String, UIColor, () -> UIViewController)] = [
+            ("book.fill", "Opening Trainer", dueLines > 0 ? "\(dueLines) line\(dueLines == 1 ? "" : "s") due for review" : "Learn a repertoire, drilled on a schedule", Palette.gold, { OpeningsVC() }),
+            ("square.grid.3x3.fill", "Coordinates", "Name-the-square, 30 seconds · best \(UserDefaults.standard.integer(forKey: "coordBest"))", Palette.blue, { CoordinatesVC() }),
+            ("exclamationmark.triangle.fill", "Find All Checks", "Board vision: spot every check", Palette.danger, { VisionDrillVC(kind: .checks) }),
+            ("scope", "Find All Captures", "Board vision: spot every capture", Palette.orange, { VisionDrillVC(kind: .captures) }),
+        ]
+        for (sym, title, sub, tint, make) in trainers {
+            add(RowCard(symbol: sym, title: title, subtitle: sub, tint: tint) { [weak self] in
+                self?.navigationController?.pushViewController(make(), animated: true) }, height: 72, gap: 8)
+        }
+
         var pending: [(LessonRow, Lesson)] = []
         for cat in Lessons.categories {
             add(sectionLabel(cat), height: 18, gap: 22)
@@ -149,9 +162,9 @@ final class ProgressHeader: UIView {
         let pct = UILabel(); pct.text = total > 0 ? "\(Int((Double(done) / Double(total) * 100).rounded()))%" : "–"
         pct.font = .sfNum(15, .bold); pct.textColor = Palette.text; pct.textAlignment = .center
         pct.frame = ring.frame; addSubview(pct)
-        let t = UILabel(); t.text = "\(done) of \(total) lessons"; t.font = .sf(19, .bold); t.textColor = Palette.text
+        let t = UILabel(); t.text = "\(done) of \(total) lessons"; t.font = .sf(20, .bold); t.textColor = Palette.text
         t.frame = CGRect(x: 98, y: 22, width: 220, height: 24); addSubview(t)
-        let s = UILabel(); s.font = .sf(14, .medium); s.textColor = Palette.subtext
+        let s = UILabel(); s.font = .sf(15, .medium); s.textColor = Palette.subtext
         s.text = streak > 0 ? "🔥 \(streak)-day streak — keep it going" : "Learn the patterns the masters use"
         s.frame = CGRect(x: 98, y: 50, width: 240, height: 20); addSubview(s)
     }

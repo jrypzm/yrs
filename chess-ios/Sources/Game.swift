@@ -11,6 +11,7 @@ final class Game {
 
     let position: Position
     let startFEN: String
+    let chess960: Bool
     var mode: Mode
     var timeControl: TimeControl = .untimed
     /// Set once the finished game has been counted (stats + recent games). Undo after the end never
@@ -20,9 +21,10 @@ final class Game {
     private(set) var sans: [String] = []
     private(set) var ucis: [String] = []
 
-    init(mode: Mode, fen: String = Position.startFEN) {
-        self.position = Position(fen: fen)
+    init(mode: Mode, fen: String = Position.startFEN, chess960: Bool = false) {
+        self.position = Position(fen: fen, chess960: chess960)
         self.startFEN = fen
+        self.chess960 = chess960
         self.mode = mode
     }
 
@@ -69,7 +71,7 @@ final class Game {
 
     /// A fresh copy of the position after the first `ply` moves (0 = the start).
     func position(atPly ply: Int) -> Position {
-        let p = Position(fen: startFEN)
+        let p = Position(fen: startFEN, chess960: chess960)
         for u in history.prefix(max(0, min(ply, history.count))) { _ = p.make(u.move) }
         return p
     }
@@ -120,14 +122,18 @@ final class Game {
         }
         s.tc = timeControl.isTimed ? timeControl : nil
         s.recorded = recorded ? true : nil
+        if startFEN != Position.startFEN { s.fen = startFEN }
+        if chess960 { s.chess960 = true }
         return s
     }
 
     /// A new game with the same settings (mode, colours, time control).
+    /// Chess960: a rematch replays the same start position with colours swapped; a new game deals a new one.
     func fresh(swapColours: Bool = false) -> Game {
         var m = mode
         if swapColours, case .bot(let l, let hw) = mode { m = .bot(level: l, humanWhite: !hw) }
-        let g = Game(mode: m, fen: startFEN == Position.startFEN ? Position.startFEN : startFEN)
+        let fen = chess960 && !swapColours ? Chess960.randomFEN() : startFEN
+        let g = Game(mode: m, fen: fen, chess960: chess960)
         g.timeControl = timeControl
         return g
     }
@@ -136,7 +142,7 @@ final class Game {
         let mode: Mode = s.mode == "bot"
             ? .bot(level: Engine.Level(rawValue: s.level ?? "medium") ?? .medium, humanWhite: s.humanWhite)
             : .passPlay
-        let g = Game(mode: mode)
+        let g = Game(mode: mode, fen: s.fen ?? Position.startFEN, chess960: s.chess960 ?? false)
         g.timeControl = s.tc ?? .untimed
         g.recorded = s.recorded ?? false
         for uci in s.moves {
@@ -145,4 +151,31 @@ final class Game {
         }
         return (g, s.whiteBottom)
     }
+}
+
+/// Chess960 (Fischer Random): one of the 960 legal back ranks — bishops on opposite colours, the king
+/// somewhere between the rooks — mirrored for Black. Castling rights in Shredder-FEN (rook files).
+enum Chess960 {
+    static func backRank(_ n: Int) -> [Character] {
+        var r = [Character](repeating: " ", count: 8)
+        var x = n
+        r[(x % 4) * 2 + 1] = "B"; x /= 4                      // light-squared bishop (b, d, f, h)
+        r[(x % 4) * 2] = "B"; x /= 4                          // dark-squared bishop (a, c, e, g)
+        func place(_ c: Character, _ k: Int) { var i = -1, seen = -1; while seen < k { i += 1; if r[i] == " " { seen += 1 } }; r[i] = c }
+        place("Q", x % 6); x /= 6
+        let knights = [(0, 1), (0, 2), (0, 3), (0, 4), (1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)][x]
+        place("N", knights.1); place("N", knights.0)          // higher index first, so the lower one stays valid
+        place("R", 0); place("K", 0); place("R", 0)           // R, K, R fill the last three empty squares in order
+        return r
+    }
+
+    static func fen(_ n: Int) -> String {
+        let r = backRank(n)
+        let white = String(r), black = white.lowercased()
+        let files = r.enumerated().filter { $0.element == "R" }.map { "ABCDEFGH"[String.Index(utf16Offset: $0.offset, in: "ABCDEFGH")] }
+        let castle = String(files.reversed()) + String(files.reversed()).lowercased()
+        return "\(black)/pppppppp/8/8/8/8/PPPPPPPP/\(white) w \(castle) - 0 1"
+    }
+
+    static func randomFEN() -> String { fen(Int.random(in: 0..<960)) }
 }

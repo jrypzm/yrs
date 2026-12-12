@@ -66,16 +66,16 @@ final class Engine {
         let cfg = config(level)
         let saving = Power.saving
         func cap(_ ms: Int) -> Int { min(saving ? ms / 2 : ms, budgetMs ?? Int.max) }
-        if cfg.useBook, let bm = Book.move(for: pos, among: legal) { return bm }
+        if cfg.useBook, !pos.chess960, let bm = Book.move(for: pos, among: legal) { return bm }
         // Hard and Extreme are Stockfish: Hard limited to ~1800 Elo, Extreme at full strength. In the first
         // few moves Extreme picks among its top three (within 0.25 pawns) so games don't all repeat.
         if level == .hard || level == .extreme, Stockfish.available {
             let fen = pos.fen()
             let opening = pos.fullmove <= 6
-            if level == .hard, let r = Stockfish.search(fen: fen, limits: .init(depth: 18, nodes: 600_000, movetime: cap(900)), elo: 1800),
+            if level == .hard, let r = Stockfish.search(fen: fen, limits: .init(depth: 18, nodes: 600_000, movetime: cap(900)), elo: 1800, chess960: pos.chess960),
                let m = pos.move(uci: r.best) { return m }
             if level == .extreme, let r = Stockfish.search(fen: fen, limits: .init(depth: 40, nodes: 2_500_000, movetime: cap(1800)),
-                                                          elo: nil, multiPV: opening ? 3 : 1) {
+                                                          elo: nil, multiPV: opening ? 3 : 1, chess960: pos.chess960) {
                 let good = r.lines.filter { $0.score >= r.score - 25 }.compactMap { pos.move(uci: $0.move) }
                 if opening, let pick = good.randomElement() { return pick }
                 if let m = pos.move(uci: r.best) { return m }
@@ -173,7 +173,7 @@ final class Engine {
             let saving = Power.saving
             let timeCap = saving ? 700 : 1600
             if Stockfish.available,
-               let r = Stockfish.search(fen: pos.fen(), limits: .init(depth: depth, nodes: saving ? 300_000 : 900_000, movetime: timeCap)) {
+               let r = Stockfish.search(fen: pos.fen(), limits: .init(depth: depth, nodes: saving ? 300_000 : 900_000, movetime: timeCap), chess960: pos.chess960) {
                 a = Analysis(move: pos.move(uci: r.best) ?? legal[0], score: r.score, depth: r.depth)
             } else {
                 a = root(pos, legal: legal, maxDepth: max(2, min(7, depth / 2)), timeMs: min(timeCap, 900), noise: 0, nodeLimit: 400_000)

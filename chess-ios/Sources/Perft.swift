@@ -40,7 +40,7 @@ extension Position {
 
 enum Perft {
 
-    struct Case { let name: String; let fen: String; let checks: [(depth: Int, nodes: Int)] }
+    struct Case { let name: String; let fen: String; let checks: [(depth: Int, nodes: Int)]; var chess960 = false }
 
     // Canonical positions and counts (chessprogramming.org "Perft Results").
     static let suite: [Case] = [
@@ -56,6 +56,22 @@ enum Perft {
              checks: [(1, 44), (2, 1486), (3, 62379)]),
         Case(name: "position6", fen: "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
              checks: [(1, 46), (2, 2079), (3, 89890)]),
+        // Chess960 (Fischer Random) positions, Shredder-FEN castling; counts from chessprogramming.org's
+        // Chess960 perft list, cross-checked with python-chess.
+        Case(name: "960-1", fen: "bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9",
+             checks: [(1, 21), (2, 528), (3, 12189), (4, 326672)], chess960: true),
+        Case(name: "960-2", fen: "2nnrbkr/p1qppppp/8/1ppb4/6PP/3PP3/PPP2P2/BQNNRBKR w HEhe - 1 9",
+             checks: [(1, 21), (2, 807), (3, 18002)], chess960: true),
+        Case(name: "960-3", fen: "b1q1rrkb/pppppppp/3nn3/8/P7/1PPP4/4PPPP/BQNNRKRB w GE - 1 9",
+             checks: [(1, 20), (2, 479), (3, 10471)], chess960: true),
+        Case(name: "960-4", fen: "qbbnnrkr/2pp2pp/p7/1p2pp2/8/P3PP2/1PPP1KPP/QBBNNR1R w hf - 0 9",
+             checks: [(1, 22), (2, 593), (3, 13440)], chess960: true),
+        Case(name: "960-5", fen: "1nbbnrkr/p1p1ppp1/3p4/1p3P1p/3Pq2P/8/PPP1P1P1/QNBBNRKR w HFhf - 0 9",
+             checks: [(1, 28), (2, 1120), (3, 31058)], chess960: true),
+        Case(name: "960-start", fen: "bnrbkrqn/pppppppp/8/8/8/8/PPPPPPPP/BNRBKRQN w FCfc - 0 1",
+             checks: [(1, 19), (2, 361), (3, 7693)], chess960: true),
+        Case(name: "960-xfen", fen: "rk2r3/pppbnppp/3p2n1/P2Pp3/4P2q/R5NP/1PP2PP1/1KNQ1BR1 w kq - 0 1",
+             checks: [(1, 39), (2, 1631), (3, 61957)], chess960: true),
     ]
 
     /// Run the whole suite. Returns a human-readable report and whether everything passed.
@@ -65,11 +81,11 @@ enum Perft {
 
         for c in suite {
             // Zobrist consistency on a shallow walk of each position.
-            let zob = Position(fen: c.fen).zobristConsistent(min(3, c.checks.last?.depth ?? 2))
+            let zob = Position(fen: c.fen, chess960: c.chess960).zobristConsistent(min(3, c.checks.last?.depth ?? 2))
             if !zob { allOK = false; lines.append("\(c.name) zobrist: FAIL") }
 
             for chk in c.checks {
-                let got = Position(fen: c.fen).perft(chk.depth)
+                let got = Position(fen: c.fen, chess960: c.chess960).perft(chk.depth)
                 if got == chk.nodes {
                     lines.append("\(c.name) d\(chk.depth): \(got) ok")
                 } else {

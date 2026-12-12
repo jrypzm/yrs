@@ -13,17 +13,18 @@ import Foundation
 enum PGN {
 
     static func export(startFEN: String, moves: [Move], result: String = "*", white: String = "White",
-                       black: String = "Black", event: String = "Casual game", date: Date = Date()) -> String {
+                       black: String = "Black", event: String = "Casual game", date: Date = Date(), chess960: Bool = false) -> String {
         let df = DateFormatter()
         df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "yyyy.MM.dd"
         var tags: [(String, String)] = [("Event", event), ("Site", "yrs. chess (offline)"), ("Date", df.string(from: date)),
                                         ("Round", "-"), ("White", white), ("Black", black), ("Result", result)]
-        if startFEN != Position.startFEN { tags += [("SetUp", "1"), ("FEN", startFEN)] }
+        if chess960 { tags.append(("Variant", "Chess960")) }
+        if startFEN != Position.startFEN || chess960 { tags += [("SetUp", "1"), ("FEN", startFEN)] }
         var out = tags.map { "[\($0.0) \"\($0.1.replacingOccurrences(of: "\"", with: "'"))\"]" }.joined(separator: "\n")
         out += "\n\n"
 
-        let p = Position(fen: startFEN)
+        let p = Position(fen: startFEN, chess960: chess960)
         var tokens: [String] = []
         for (i, m) in moves.enumerated() {
             if p.side == .white { tokens.append("\(p.fullmove).") }
@@ -60,7 +61,8 @@ enum PGN {
         return board.filter { $0 == "K" }.count == 1 && board.filter { $0 == "k" }.count == 1
     }
 
-    struct Parsed { var startFEN: String; var moves: [Move]; var result: String?; var white: String?; var black: String?; var stoppedAt: String? }
+    struct Parsed { var startFEN: String; var moves: [Move]; var result: String?; var white: String?; var black: String?; var stoppedAt: String?
+                    var chess960 = false }
 
     static func parse(_ text: String) -> Parsed? {
         // Tags may be one per line or all on one line (a paste into a text field loses its newlines).
@@ -89,7 +91,8 @@ enum PGN {
             }
         }
         let fen = tags["FEN"].flatMap { looksLikeFEN($0) ? $0 : nil } ?? Position.startFEN
-        let p = Position(fen: fen)
+        let is960 = (tags["Variant"] ?? "").lowercased().contains("960") || (tags["Variant"] ?? "").lowercased().contains("fischer")
+        let p = Position(fen: fen, chess960: is960)
         var moves: [Move] = []
         var result: String? = tags["Result"]
         var stopped: String? = nil
@@ -107,7 +110,7 @@ enum PGN {
             _ = p.make(m)
         }
         if moves.isEmpty && tags["FEN"] == nil { return nil }
-        return Parsed(startFEN: fen, moves: moves, result: result, white: tags["White"], black: tags["Black"], stoppedAt: stopped)
+        return Parsed(startFEN: fen, moves: moves, result: result, white: tags["White"], black: tags["Black"], stoppedAt: stopped, chess960: is960)
     }
 
     /// The legal move written as `token` in SAN (lenient), or nil.

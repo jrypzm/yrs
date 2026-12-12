@@ -99,31 +99,30 @@ extension Position {
         return moves
     }
 
+    /// Castling for standard chess and Chess960 alike: the king and the castling rook end on g/f (O-O) or
+    /// c/d (O-O-O); every square either piece crosses or lands on must be empty (apart from those two), and
+    /// the king may not be in check, pass through check or land in check.
     private func addCastles(_ moves: inout [Move], color: Color) {
         let opp = color.other
-        if color == .white {
-            // king on e1 (4), not in check
-            if castling.contains(.whiteKing),
-               board[5] == nil, board[6] == nil, board[7]?.kind == .rook, board[7]?.color == .white,
-               !isAttacked(4, by: opp), !isAttacked(5, by: opp), !isAttacked(6, by: opp) {
-                moves.append(Move(4, 6, flag: .castle))
-            }
-            if castling.contains(.whiteQueen),
-               board[1] == nil, board[2] == nil, board[3] == nil, board[0]?.kind == .rook, board[0]?.color == .white,
-               !isAttacked(4, by: opp), !isAttacked(3, by: opp), !isAttacked(2, by: opp) {
-                moves.append(Move(4, 2, flag: .castle))
-            }
-        } else {
-            if castling.contains(.blackKing),
-               board[61] == nil, board[62] == nil, board[63]?.kind == .rook, board[63]?.color == .black,
-               !isAttacked(60, by: opp), !isAttacked(61, by: opp), !isAttacked(62, by: opp) {
-                moves.append(Move(60, 62, flag: .castle))
-            }
-            if castling.contains(.blackQueen),
-               board[57] == nil, board[58] == nil, board[59] == nil, board[56]?.kind == .rook, board[56]?.color == .black,
-               !isAttacked(60, by: opp), !isAttacked(59, by: opp), !isAttacked(58, by: opp) {
-                moves.append(Move(60, 58, flag: .castle))
-            }
+        let base = color == .white ? 0 : 2
+        let k = kingSquare[color.rawValue]
+        let rank = color == .white ? 0 : 7
+        guard rankOf(k) == rank else { return }
+        for idx in base..<(base + 2) where castling.contains(Castling(rawValue: 1 << idx)) {
+            let rookSq = castleRook[idx]
+            guard board[rookSq] == Piece(color: color, kind: .rook) else { continue }
+            let kingside = idx == base
+            if !chess960 && (k != (color == .white ? 4 : 60)) { continue }
+            let kingTo = squareOf(file: kingside ? 6 : 2, rank: rank)
+            let rookTo = squareOf(file: kingside ? 5 : 3, rank: rank)
+            let lo = min(k, kingTo, rookSq, rookTo), hi = max(k, kingTo, rookSq, rookTo)
+            var clear = true
+            for sq in lo...hi where sq != k && sq != rookSq && board[sq] != nil { clear = false; break }
+            guard clear else { continue }
+            var safe = true
+            for sq in min(k, kingTo)...max(k, kingTo) where isAttacked(sq, by: opp) { safe = false; break }
+            guard safe else { continue }
+            moves.append(Move(k, chess960 ? rookSq : kingTo, flag: .castle))
         }
     }
 
@@ -201,7 +200,10 @@ extension Position {
 
     /// Standard algebraic notation for a legal move in the current position (before it's made).
     func san(_ m: Move) -> String {
-        if m.flag == .castle { return m.to == 6 || m.to == 62 ? "O-O" : "O-O-O" }
+        if m.flag == .castle {
+            let kingside = chess960 ? fileOf(m.to) > fileOf(m.from) : fileOf(m.to) == 6
+            return kingside ? "O-O" : "O-O-O"
+        }
         guard let p = board[m.from] else { return m.uci }
         let letters = ["", "N", "B", "R", "Q", "K"]
         var s = ""

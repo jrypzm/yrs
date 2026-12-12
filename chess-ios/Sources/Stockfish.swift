@@ -52,17 +52,19 @@ enum Stockfish {
         send("setoption name Minimum Thinking Time value 0")
         currentElo = -1
         currentMultiPV = 1
+        currentChess960 = false
     }
+    private static var currentChess960 = false
 
     /// Search `fen` within `limits`. `elo` limits strength (1350…2850), nil = full strength.
     /// Nil only if Stockfish couldn't answer even after a watchdog reset.
-    static func search(fen: String, limits: Limits, elo: Int? = nil, multiPV: Int = 1) -> Result? {
+    static func search(fen: String, limits: Limits, elo: Int? = nil, multiPV: Int = 1, chess960: Bool = false) -> Result? {
         start()
         guard healthy else { return nil }
-        if let r = attempt(fen: fen, limits: limits, elo: elo, multiPV: multiPV) { return r.best == "(none)" ? nil : r }
+        if let r = attempt(fen: fen, limits: limits, elo: elo, multiPV: multiPV, chess960: chess960) { return r.best == "(none)" ? nil : r }
         // Watchdog: Stockfish didn't answer in time. Reset it and try once more.
         guard reset() else { healthy = false; return nil }
-        if let r = attempt(fen: fen, limits: limits, elo: elo, multiPV: multiPV) { return r.best == "(none)" ? nil : r }
+        if let r = attempt(fen: fen, limits: limits, elo: elo, multiPV: multiPV, chess960: chess960) { return r.best == "(none)" ? nil : r }
         healthy = false
         return nil
     }
@@ -72,8 +74,10 @@ enum Stockfish {
         search(fen: fen, limits: Limits(movetime: movetime), elo: elo, multiPV: multiPV)
     }
 
-    private static func attempt(fen: String, limits: Limits, elo: Int?, multiPV: Int) -> Result? {
+    private static func attempt(fen: String, limits: Limits, elo: Int?, multiPV: Int, chess960: Bool) -> Result? {
         drain()
+        // Chess960: Shredder-FEN castling in, king-takes-rook castling moves out.
+        if chess960 != currentChess960 { send("setoption name UCI_Chess960 value \(chess960)"); currentChess960 = chess960 }
         if elo != currentElo {
             if let e = elo {
                 send("setoption name UCI_LimitStrength value true")

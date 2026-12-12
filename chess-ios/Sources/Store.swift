@@ -14,6 +14,8 @@ struct SavedGame: Codable {
     var tc: TimeControl? = nil        // time control (nil = untimed, for games saved by older versions)
     var clock: [Double]? = nil        // seconds left [white, black]
     var recorded: Bool? = nil         // already counted in stats / recent games (undo after the end)
+    var fen: String? = nil            // start position when it isn't the standard one (Chess960)
+    var chess960: Bool? = nil
 }
 
 struct GameRecord: Codable {
@@ -24,6 +26,8 @@ struct GameRecord: Codable {
     var moves: [String]
     var result: String        // "1-0", "0-1", "1/2-1/2"
     var summary: String       // "Checkmate — White wins"
+    var fen: String? = nil    // non-standard start (Chess960)
+    var chess960: Bool? = nil
 }
 
 struct Stats: Codable {

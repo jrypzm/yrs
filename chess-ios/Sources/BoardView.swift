@@ -347,7 +347,7 @@ final class BoardView: UIView {
             overlay.addSubview(b)
             badgeViews.append(b)
             b.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
-            UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.55, initialSpringVelocity: 0.8, options: []) { b.transform = .identity }
+            UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0.8, options: []) { b.transform = .identity }
         }
     }
 

@@ -298,7 +298,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let afterPos = before.copy(); _ = afterPos.make(move)
         let moverBefore = Coach.winPercent(pre.score)
         let moverAfter = Coach.winPercent(-post.score)
-        let isBook = Openings.lookup(afterPos) != nil && ply <= 24
+        let isBook = !game.chess960 && Openings.lookup(afterPos) != nil && ply <= 24
         var g = Coach.grade(before: moverBefore, after: moverAfter, isBest: pre.move == move, isBook: isBook,
                             sacrifice: Coach.isSacrifice(move, in: before), onlyMove: false)
         g = Coach.refine(g, before: before, played: move, best: pre.move, bestScore: pre.score)
@@ -902,7 +902,8 @@ final class GameVC: UIViewController, BoardViewDelegate {
             var humanWhite = true
             if case .bot(_, let hw) = game.mode { humanWhite = hw }
             Store.recordGame(GameRecord(date: Date(), mode: game.botLevel == nil ? "pass" : "bot", level: game.botLevel?.rawValue,
-                                        humanWhite: humanWhite, moves: game.ucis, result: end.pgnResult, summary: text))
+                                        humanWhite: humanWhite, moves: game.ucis, result: end.pgnResult, summary: text,
+                                        fen: game.startFEN == Position.startFEN ? nil : game.startFEN, chess960: game.chess960 ? true : nil))
             if end.winner != nil { Feedback.end.play() }
         }
         let (title, symbol, tint) = resultWords(end)
@@ -955,19 +956,19 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let card = UIView()
         card.backgroundColor = Palette.card
         card.roundCorners(20)
-        card.layer.borderWidth = 1; card.layer.borderColor = Palette.stroke.cgColor
+        card.layer.borderWidth = .hairline; card.layer.borderColor = Palette.stroke.cgColor
         host.addSubview(card)
 
         let badge = UIView(); badge.backgroundColor = tint.withAlphaComponent(0.16); badge.roundCorners(30)
         let icon = UIImageView(image: .sym(symbol, 28, .bold)); icon.tintColor = tint; icon.contentMode = .center
-        let t = UILabel(); t.text = title; t.font = .sf(26, .bold); t.textColor = Palette.text; t.textAlignment = .center
+        let t = UILabel(); t.text = title; t.font = .sf(20, .bold); t.textColor = Palette.text; t.textAlignment = .center
         let s = UILabel(); s.text = subtitle; s.font = .sf(15, .regular); s.textColor = Palette.subtext; s.textAlignment = .center; s.numberOfLines = 2
         s.adjustsFontSizeToFitWidth = true; s.minimumScaleFactor = 0.8
         let review = Pill("Game Review", symbol: "chart.line.uptrend.xyaxis", style: .primary) { [weak self] in self?.openReview() }
         let again = Pill("Rematch", symbol: "arrow.clockwise") { [weak self] in self?.newGame(swap: true) }
         let home = Pill("Home", symbol: "house") { [weak self] in self?.navigationController?.popViewController(animated: true) }
         let pepLabel = UILabel()
-        pepLabel.text = pep; pepLabel.font = .sf(14, .regular); pepLabel.textColor = Palette.text
+        pepLabel.text = pep; pepLabel.font = .sf(15, .regular); pepLabel.textColor = Palette.text
         pepLabel.numberOfLines = 3; pepLabel.textAlignment = .center
         pepLabel.adjustsFontSizeToFitWidth = true; pepLabel.minimumScaleFactor = 0.85
         for v in [badge, icon, t, s, pepLabel, review, again, home] as [UIView] { card.addSubview(v) }
@@ -1009,7 +1010,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
             return hw ? ("You", level.botName) : (level.botName, "You")
         }()
         navigationController?.pushViewController(ReviewVC(startFEN: game.startFEN, moves: game.moves, humanWhite: humanWhite,
-                                                          result: lastEnd?.pgnResult ?? "*", names: names), animated: true)
+                                                          result: lastEnd?.pgnResult ?? "*", names: names, chess960: game.chess960), animated: true)
     }
 
     private func recordStats(_ e: GameEnd) {
@@ -1028,8 +1029,8 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     private func modeTitle() -> String {
         switch game.mode {
-        case .passPlay: return "Pass & Play"
-        case .bot(let level, _): return "vs \(level.botName)"
+        case .passPlay: return game.chess960 ? "Pass & Play · 960" : "Pass & Play"
+        case .bot(let level, _): return game.chess960 ? "\(level.botName) · 960" : "vs \(level.botName)"
         }
     }
 

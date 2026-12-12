@@ -84,7 +84,7 @@ final class PlayVC: ScrollPage {
             } else if let g = PGN.parse(text), !g.moves.isEmpty || g.startFEN != Position.startFEN {
                 if let bad = g.stoppedAt { Toast.show("Loaded \(g.moves.count) moves — stopped at “\(bad)”", symbol: "exclamationmark.triangle", in: self.view) }
                 self.open(ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: nil, result: g.result ?? "*",
-                                   names: (g.white ?? "White", g.black ?? "Black")))
+                                   names: (g.white ?? "White", g.black ?? "Black"), chess960: g.chess960))
             } else {
                 Toast.show("No PGN or FEN on the clipboard", symbol: "doc.on.clipboard", tint: Palette.danger, in: self.view)
             }
@@ -112,12 +112,12 @@ final class HeroCard: PressControl {
         super.init(frame: .zero)
         backgroundColor = Palette.card
         roundCorners(22)
-        layer.borderWidth = 1; layer.borderColor = Palette.stroke.cgColor
+        layer.borderWidth = .hairline; layer.borderColor = Palette.stroke.cgColor
         iv.image = image
         kickerL.text = kicker; kickerL.font = .sf(12, .bold); kickerL.textColor = tint
-        titleL.text = title; titleL.font = .sf(19, .bold); titleL.textColor = Palette.text; titleL.numberOfLines = 2
+        titleL.text = title; titleL.font = .sf(20, .bold); titleL.textColor = Palette.text; titleL.numberOfLines = 2
         titleL.adjustsFontSizeToFitWidth = true; titleL.minimumScaleFactor = 0.8
-        linesL.text = lines.joined(separator: "\n"); linesL.numberOfLines = 3; linesL.font = .sf(14, .regular); linesL.textColor = Palette.subtext
+        linesL.text = lines.joined(separator: "\n"); linesL.numberOfLines = 3; linesL.font = .sf(15, .regular); linesL.textColor = Palette.subtext
         pill.apply(.tinted(tint))
         pill.setAction(action)
         for v in [iv, kickerL, titleL, linesL] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
@@ -162,7 +162,7 @@ final class GameRow: PressControl {
         let s = UILabel(); s.font = .sf(13, .regular); s.textColor = Palette.subtext
         let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .none
         s.text = "\(g.moves.count / 2 + g.moves.count % 2) moves · \(df.string(from: g.date))"
-        let r = UILabel(); r.text = "Review"; r.font = .sf(14, .semibold); r.textColor = Palette.accent; r.textAlignment = .right
+        let r = UILabel(); r.text = "Review"; r.font = .sf(15, .semibold); r.textColor = Palette.accent; r.textAlignment = .right
         for v in [icon, t, s, r] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
         self.t = t; self.s = s; self.r = r
         addTarget(self, action: #selector(fire), for: .touchUpInside)
@@ -178,13 +178,13 @@ final class GameRow: PressControl {
     }
 
     static func review(_ g: GameRecord) -> ReviewVC {
-        let p = Position()
+        let p = Position(fen: g.fen ?? Position.startFEN, chess960: g.chess960 ?? false)
         var moves: [Move] = []
         for u in g.moves { guard let m = p.move(uci: u) else { break }; moves.append(m); _ = p.make(m) }
         let bot = Engine.Level(rawValue: g.level ?? "")?.botName ?? "Bot"
         let names: (String, String) = g.mode == "pass" ? ("White", "Black") : (g.humanWhite ? ("You", bot) : (bot, "You"))
-        return ReviewVC(startFEN: Position.startFEN, moves: moves, humanWhite: g.mode == "pass" ? nil : g.humanWhite,
-                        result: g.result, names: names)
+        return ReviewVC(startFEN: g.fen ?? Position.startFEN, moves: moves, humanWhite: g.mode == "pass" ? nil : g.humanWhite,
+                        result: g.result, names: names, chess960: g.chess960 ?? false)
     }
 }
 
@@ -196,6 +196,7 @@ final class BotSetupVC: ScrollPage {
     private var colorChoice = UserDefaults.standard.integer(forKey: "lastColor")      // 0 white, 1 random, 2 black
     private var coach = Settings.shared.coachOn
     private var tcIndex: Int
+    private var chess960 = UserDefaults.standard.bool(forKey: "last960")
     private var botCards: [BotCard] = []
     private var colorButtons: [PressControl] = []
 
@@ -248,6 +249,10 @@ final class BotSetupVC: ScrollPage {
                             selected: tcIndex, columns: 4) { [weak self] i in self?.tcIndex = i }
         add(grid, height: grid.height(forColumns: 4), gap: 8)
 
+        add(sectionLabel("Variant"), height: 18, gap: 22)
+        add(ToggleRow(title: "Chess960", subtitle: "Shuffled back rank — no opening theory", symbol: "shuffle", tint: Palette.purple,
+                      isOn: chess960) { [weak self] on in self?.chess960 = on }, height: 74, gap: 8)
+
         if !passPlay {
             add(sectionLabel("Coach"), height: 18, gap: 22)
             let coachRow = ToggleRow(title: "Coach mode", subtitle: "Grades your moves, warns about blunders, gives hints", symbol: "graduationcap.fill",
@@ -256,7 +261,7 @@ final class BotSetupVC: ScrollPage {
         }
 
         let play = Pill("Play", symbol: "play.fill", style: .primary) { [weak self] in self?.start() }
-        play.label.font = .sf(18, .bold)
+        play.label.font = .sf(17, .bold)
         add(play, height: 54, gap: 22)
         refresh()
     }
@@ -271,17 +276,19 @@ final class BotSetupVC: ScrollPage {
 
     private func start() {
         let tc = TimeControl.all[tcIndex]
+        UserDefaults.standard.set(chess960, forKey: "last960")
+        let fen = chess960 ? Chess960.randomFEN() : Position.startFEN
         let vc: GameVC
         if passPlay {
             UserDefaults.standard.set(tcIndex, forKey: "lastTCPass")
-            let g = Game(mode: .passPlay); g.timeControl = tc
+            let g = Game(mode: .passPlay, fen: fen, chess960: chess960); g.timeControl = tc
             vc = GameVC(game: g, whiteBottom: true, coach: false)
         } else {
             UserDefaults.standard.set(level.rawValue, forKey: "lastLevel")
             UserDefaults.standard.set(colorChoice, forKey: "lastColor")
             UserDefaults.standard.set(tcIndex, forKey: "lastTC")
             let white = colorChoice == 0 ? true : colorChoice == 2 ? false : Bool.random()
-            let g = Game(mode: .bot(level: level, humanWhite: white)); g.timeControl = tc
+            let g = Game(mode: .bot(level: level, humanWhite: white), fen: fen, chess960: chess960); g.timeControl = tc
             vc = GameVC(game: g, whiteBottom: white, coach: coach)
         }
         Store.save(nil)
@@ -328,10 +335,18 @@ final class BotCard: PressControl {
         chip.addSubview(icon)
         let t = UILabel(); t.text = l.botName; t.font = .sf(17, .bold); t.textColor = Palette.text
         t.frame = CGRect(x: 70, y: 14, width: 200, height: 22)
-        let s = UILabel(); s.text = l.blurb; s.font = .sf(13, .regular); s.textColor = Palette.subtext
+        // Bot ladder: a gold crown once you've beaten this bot (wins / games shown).
+        let record = Store.stats().bot[l.rawValue] ?? [0, 0, 0]
+        let crown = UIImageView(image: .sym("crown.fill", 13, .bold))
+        crown.tintColor = Palette.gold
+        crown.isHidden = record[0] == 0
+        crown.frame = CGRect(x: 70 + ceil(t.intrinsicContentSize.width) + 6, y: 17, width: 18, height: 16)
+        let s = UILabel(); s.font = .sf(13, .regular); s.textColor = Palette.subtext
+        let games = record.reduce(0, +)
+        s.text = games > 0 ? "\(l.blurb) · \(record[0])–\(record[1])–\(record[2])" : l.blurb
         s.frame = CGRect(x: 70, y: 36, width: 240, height: 18)
         check.tintColor = l.tint
-        for v in [chip, t, s, check] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
+        for v in [chip, t, crown, s, check] as [UIView] { v.isUserInteractionEnabled = false; addSubview(v) }
         selectedState = false
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -370,11 +385,15 @@ final class MeVC: ScrollPage {
             StatTile("\(p.solved.count)", "Solved", symbol: "checkmark.seal.fill", tint: Palette.teal),
         ]), height: 88, gap: 10)
 
-        add(sectionLabel("Against the bots"), height: 18, gap: 24)
+        let crowns = Engine.Level.allCases.filter { (s.bot[$0.rawValue]?[0] ?? 0) > 0 }.count
+        add(sectionLabel("Bot ladder · \(crowns) of 4 crowns"), height: 18, gap: 24)
         for lv in Engine.Level.allCases {
             let r = s.bot[lv.rawValue] ?? [0, 0, 0]
             let row = RowCard(symbol: lv.symbol, title: lv.botName, subtitle: "\(r[0]) won · \(r[1]) lost · \(r[2]) drawn", tint: lv.tint)
             row.chevron.isHidden = true
+            let nextUp = Engine.Level.allCases.first { (s.bot[$0.rawValue]?[0] ?? 0) == 0 }
+            if r[0] > 0 { row.trailing.text = "👑"; row.trailing.textColor = Palette.gold }
+            else if lv == nextUp { row.trailing.text = "Next"; row.trailing.textColor = Palette.subtext }
             row.isUserInteractionEnabled = false
             add(row, height: 64, gap: 8)
         }
@@ -507,7 +526,7 @@ final class ThemePicker: UIView {
             let iv = UIImageView(image: BoardRenderer.image(board: start.board, size: 56, theme: t, cornerRadius: 8))
             iv.isUserInteractionEnabled = false
             iv.tag = 1
-            let l = UILabel(); l.text = t.name; l.font = .sf(11, .semibold); l.textColor = Palette.subtext; l.textAlignment = .center
+            let l = UILabel(); l.text = t.name; l.font = .sf(12, .semibold); l.textColor = Palette.subtext; l.textAlignment = .center
             l.tag = 2
             b.addSubview(iv); b.addSubview(l)
             b.addAction(UIAction { [weak self] _ in
@@ -534,8 +553,10 @@ final class ThemePicker: UIView {
         let w = (bounds.width - 16) / n
         for (i, b) in buttons.enumerated() {
             b.frame = CGRect(x: 8 + CGFloat(i) * w, y: 10, width: w, height: bounds.height - 20)
-            b.viewWithTag(1)?.frame = CGRect(x: (w - 56) / 2, y: 6, width: 56, height: 56)
+            let t = min(56, floor(w - 6))           // seven themes still fit on a 320-pt screen
+            b.viewWithTag(1)?.frame = CGRect(x: (w - t) / 2, y: 6 + (56 - t) / 2, width: t, height: t)
             b.viewWithTag(2)?.frame = CGRect(x: 0, y: 68, width: w, height: 16)
+            (b.viewWithTag(2) as? UILabel)?.adjustsFontSizeToFitWidth = true
         }
     }
 }

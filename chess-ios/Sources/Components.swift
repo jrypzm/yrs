@@ -16,7 +16,7 @@ final class ToolButton: PressControl {
         super.init(frame: .zero)
         icon.contentMode = .center
         icon.tintColor = Palette.text
-        title.font = .sf(11, .medium)
+        title.font = .sf(12, .medium)
         title.textColor = Palette.subtext
         title.textAlignment = .center
         addSubview(icon); addSubview(title)
@@ -197,7 +197,7 @@ final class MoveStrip: UIView {
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         scroll.addGestureRecognizer(tap)
         let line = UIView(); line.backgroundColor = Palette.stroke
-        line.frame = CGRect(x: 0, y: 0, width: 2000, height: 1)
+        line.frame = CGRect(x: 0, y: 0, width: 2000, height: .hairline)
         addSubview(line)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -212,7 +212,7 @@ final class MoveStrip: UIView {
                     let n = UILabel(); n.text = "\(i / 2 + 1)."; n.font = .sfNum(13, .medium); n.textColor = Palette.tertiary
                     scroll.addSubview(n); numbers.append(n)
                 }
-                let c = UILabel(); c.text = s; c.font = .sf(14, .semibold); c.textColor = Palette.text
+                let c = UILabel(); c.text = s; c.font = .sf(15, .semibold); c.textColor = Palette.text
                 c.textAlignment = .center; c.layer.cornerRadius = 6; c.layer.masksToBounds = true
                 scroll.addSubview(c); chips.append(c)
             }
@@ -265,8 +265,8 @@ final class MoveStrip: UIView {
         guard !marks.isEmpty else { return }
         for (i, c) in chips.enumerated() where i < sans.count {
             guard i < marks.count, let (badge, color) = marks[i] else { c.attributedText = nil; c.text = sans[i]; continue }
-            let t = NSMutableAttributedString(string: sans[i], attributes: [.font: UIFont.sf(14, .semibold), .foregroundColor: c.textColor ?? Palette.text])
-            t.append(NSAttributedString(string: " " + badge, attributes: [.font: UIFont.sf(11, .heavy), .foregroundColor: color]))
+            let t = NSMutableAttributedString(string: sans[i], attributes: [.font: UIFont.sf(15, .semibold), .foregroundColor: c.textColor ?? Palette.text])
+            t.append(NSAttributedString(string: " " + badge, attributes: [.font: UIFont.sf(12, .heavy), .foregroundColor: color]))
             c.attributedText = t
         }
         layoutChips()
@@ -298,7 +298,7 @@ final class CoachBubble: UIView {
         clipsToBounds = false
         panel.backgroundColor = Palette.card
         panel.roundCorners(16)
-        panel.layer.borderWidth = 1
+        panel.layer.borderWidth = .hairline
         panel.layer.borderColor = Palette.stroke.cgColor
         addSubview(panel)
         chip.roundCorners(10)
@@ -307,7 +307,7 @@ final class CoachBubble: UIView {
         chipText.adjustsFontSizeToFitWidth = true
         chip.addSubview(chipIcon); chip.addSubview(chipText); chip.addSubview(spinner)
         spinner.color = Palette.subtext
-        label.font = .sf(14, .regular)
+        label.font = .sf(15, .regular)
         label.textColor = Palette.text
         label.numberOfLines = 0
         label.lineBreakMode = .byTruncatingTail
@@ -541,7 +541,7 @@ extension UIViewController {
         let card = UIView()
         card.backgroundColor = Palette.card
         card.roundCorners(20)
-        card.layer.borderWidth = 1; card.layer.borderColor = Palette.stroke.cgColor
+        card.layer.borderWidth = .hairline; card.layer.borderColor = Palette.stroke.cgColor
         overlay.addSubview(card)
         let title = UILabel()
         title.text = "Promote to"
@@ -594,7 +594,7 @@ final class ChipGrid: UIView {
             l.tag = 1; l.isUserInteractionEnabled = false
             c.addSubview(l)
             if let s = subtitles?[i] {
-                let sl = UILabel(); sl.text = s; sl.font = .sf(11, .medium); sl.textAlignment = .center
+                let sl = UILabel(); sl.text = s; sl.font = .sf(12, .medium); sl.textAlignment = .center
                 sl.tag = 2; sl.isUserInteractionEnabled = false
                 c.addSubview(sl)
             }
@@ -646,8 +646,8 @@ final class SpeechBubble: UIView {
         super.init(frame: frame)
         backgroundColor = Palette.card2
         layer.cornerRadius = 12
-        layer.borderWidth = 1; layer.borderColor = Palette.stroke.cgColor
-        label.font = .sf(14, .medium); label.textColor = Palette.text; label.numberOfLines = 2
+        layer.borderWidth = .hairline; layer.borderColor = Palette.stroke.cgColor
+        label.font = .sf(15, .medium); label.textColor = Palette.text; label.numberOfLines = 2
         addSubview(label)
         alpha = 0
         isUserInteractionEnabled = false

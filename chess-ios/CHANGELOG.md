@@ -57,3 +57,74 @@ and the screenshots are looked at before the round is called done.
 **Left / next**
 - Bot setup screen: the tab bar covered the time-control chips (seen in `setup.png`) — fixed in Round 2.
 - First-frame timing on a real 6s is still unmeasured (the simulator is much faster).
+
+---
+
+## Round 2 — engine, human bots, coach facts, review  (commits 0fd7ef5 → b959a33 → e4c882b → …)
+
+**What changed**
+- **Coach fact engine** (`Facts.swift`, pure Swift): hanging pieces, the opponent's threat, forks, pins,
+  skewers, discovered attacks, mate-in-one threats, material, king safety, what the best move wins and what
+  the played move allowed. `-demo coachtest` runs 20 known positions and CI fails unless all pass, like perft.
+- **Human-like Easy (Pip) and Medium (Rook)** on the app's own engine. They score every move honestly
+  (noise-free search; exact scores within 8 pawns of the best) and then choose like a person: a softmax
+  over near-best moves, plus rule-bound mistakes. Easy sometimes grabs the "natural" move (a capture, a
+  pawn push) or plays loosely; Medium makes occasional 0.5–1.5-pawn inaccuracies but never drops ~a queen,
+  never misses a mate in one and never walks into a mate it could avoid. In a 6-game local match Medium beat
+  Easy 6–0 (the first version lost 1–3 because alpha-beta bounds made bad moves look equal — fixed).
+- **Think time** depends on the position: recaptures and the first moves are quick, sharp positions slower.
+- **Miss** grade: an inaccuracy or mistake where the best move would have won material or mated.
+- **Review**: tappable move list with grade icons; 3–5 key moments chosen by the biggest swings in winning
+  chances; accuracy per phase (opening / middlegame / endgame); **Deep analysis** (depth 15, 11 when hot or
+  in Low Power Mode) from the ⋯ menu; **Explore** from any position with a live evaluation and best-move
+  arrow; Share/Copy PGN, Copy FEN, GIF.
+- **PGN**: export (seven-tag roster, SAN, wrapped at 80) and forgiving import (comments, variations, NAGs,
+  tags on one line, 0-0, e.p.). **Analysis Board** on the Play tab opens a copied PGN (full review) or FEN
+  (explore). The clipboard is read only when you tap Paste.
+
+**Decisions**
+- Medium's floor is "never lose more than 7 pawns versus the best move": that rules out hanging the queen
+  in one without making it a perfect player.
+- Key moments are swings in win %, not just blunders, so a quiet game still gets 3 stops.
+- The opening phase ends at move 12 or once ~12 points of pieces have been traded; the endgame starts
+  when both sides have ≤ 13 points of pieces (or queens off with ≤ 10 each).
+
+## Round 3 — coaches with a voice  (b959a33, e4c882b)
+
+**What changed**
+- Three original coaches — **Hype** (loud, loyal), **Sage** (calm, one idea at a time), **Grandpa**
+  (grumbles, proud anyway). Picked in Settings ▸ Your coach.
+- `Data/coach_lines.json`: 49 situations × 8 lines × 3 coaches (1,176 lines) + 15 lines for each bot.
+  A line is used only for a situation the fact engine actually found, its {slots} are filled from the
+  facts (a line whose slots can't all be filled is skipped), and the same line never repeats back to back.
+- **Why?** pill after a mistake: step 1 their reply (red arrow), step 2 what it then attacks, step 3 the
+  better move on the board as it was (green arrow).
+- **Coach voice** (off by default): on-device AVSpeechSynthesizer, ambient audio session (mixes with music,
+  respects the silent switch), SAN read as words ("knight takes e5, check"), stops the moment you move.
+- **Talking bots** (on by default, toggle in Settings): greeting, reacting to your strong moves, noticing
+  their own blunder (eval drop ≥ 2 pawns), saying when they feel winning or losing, and an after-game line.
+  The bubble fades in, stays 2.5 s, fades out (opacity only); at most one line every 4 plies.
+- **Pep talk** from your coach on the result card after a bot game.
+
+**Decisions**
+- Sage is the default coach (clearest for learners). Lines were written fresh for these characters; none
+  imitate a real person's name, catchphrase or voice.
+- Bot speech bubbles hang off the bot's player card and fade by themselves; they never block taps.
+
+## Round 4 — more ways to train  (…)
+
+**What changed**
+- **Puzzle Rush** (3 or 5 minutes, three strikes, harder after every solve) and **Survival** (no clock,
+  three lives). Best scores are kept. No hints or solutions mid-run.
+- **Chess960** against every bot and in pass & play. Shredder-FEN castling, king-onto-rook castling
+  (the same encoding Stockfish's UCI_Chess960 uses), Stockfish switched into 960 mode, no opening book.
+  The board model handles any king/rook files; **seven 960 perft positions** (to depth 3–4) were added to
+  the perft gate and pass, along with the hash-consistency walk. Rematch keeps the start position with
+  colours swapped; New game deals a fresh one of the 960.
+- **Opening Trainer**: 16 repertoire lines (6 as White, 10 as Black, 12–16 plies each, every move checked
+  with python-chess and each line ending on a named position in the openings table), learned once with
+  arrows, then played from memory on a spaced-repetition schedule (1 → 3 → 7.5 → … days; a slip resets
+  to 1 day).
+- **Vision drills**: Coordinates (30 s, name-the-square, orientation alternates) and Find All Checks /
+  Find All Captures (puzzle positions with 2–8 answers; "Done" shows what you missed).
+- **Bot ladder**: a crown on each bot you've beaten, your W–L–D on its card, and "Next" on the Me tab.

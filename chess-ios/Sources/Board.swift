@@ -120,13 +120,18 @@ final class Position {
     var zobrist: UInt64
     var kingSquare: [Int]        // [white king square, black king square]
     var repetition: [UInt64]     // zobrist keys since the last irreversible move, for threefold
+    /// Chess960: castling moves are written king-takes-own-rook (Move(kingSq, rookSq)), as UCI_Chess960 does.
+    var chess960 = false
+    /// Home square of the rook for each castling right: [white O-O, white O-O-O, black O-O, black O-O-O].
+    var castleRook: [Int] = [7, 0, 63, 56]
 
     static let startFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
-    init(fen: String = Position.startFEN) {
+    init(fen: String = Position.startFEN, chess960: Bool = false) {
         board = Array(repeating: nil, count: 64)
         side = .white; castling = []; ep = nil; halfmove = 0; fullmove = 1
         zobrist = 0; kingSquare = [4, 60]; repetition = []
+        self.chess960 = chess960
         load(fen: fen)
     }
 
@@ -135,6 +140,7 @@ final class Position {
         p.board = board; p.side = side; p.castling = castling; p.ep = ep
         p.halfmove = halfmove; p.fullmove = fullmove; p.zobrist = zobrist
         p.kingSquare = kingSquare; p.repetition = repetition
+        p.chess960 = chess960; p.castleRook = castleRook
         return p
     }
 
@@ -163,11 +169,37 @@ final class Position {
         }
         side = (parts.count > 1 && parts[1] == "b") ? .black : .white
         castling = []
+        castleRook = [7, 0, 63, 56]
+        for sq in 0..<64 { if let p = board[sq], p.kind == .king { kingSquare[p.color.rawValue] = sq } }
         if parts.count > 2 {
-            if parts[2].contains("K") { castling.insert(.whiteKing) }
-            if parts[2].contains("Q") { castling.insert(.whiteQueen) }
-            if parts[2].contains("k") { castling.insert(.blackKing) }
-            if parts[2].contains("q") { castling.insert(.blackQueen) }
+            if chess960 {
+                // X-FEN (KQkq = outermost rook on that side) and Shredder-FEN (rook file letters).
+                for ch in parts[2] where ch != "-" {
+                    let color: Color = ch.isUppercase ? .white : .black
+                    let rank = color == .white ? 0 : 7
+                    let k = kingSquare[color.rawValue]
+                    guard rankOf(k) == rank else { continue }
+                    var rookFile: Int? = nil
+                    let up = Character(ch.uppercased())
+                    if up == "K" {
+                        rookFile = stride(from: 7, to: fileOf(k), by: -1).first { board[squareOf(file: $0, rank: rank)] == Piece(color: color, kind: .rook) }
+                    } else if up == "Q" {
+                        rookFile = stride(from: 0, to: fileOf(k), by: 1).first { board[squareOf(file: $0, rank: rank)] == Piece(color: color, kind: .rook) }
+                    } else if let a = up.asciiValue, a >= 65, a <= 72 {
+                        rookFile = Int(a) - 65
+                    }
+                    guard let f = rookFile, board[squareOf(file: f, rank: rank)] == Piece(color: color, kind: .rook) else { continue }
+                    let kingside = f > fileOf(k)
+                    let idx = (color == .white ? 0 : 2) + (kingside ? 0 : 1)
+                    castleRook[idx] = squareOf(file: f, rank: rank)
+                    castling.insert(Castling(rawValue: 1 << idx))
+                }
+            } else {
+                if parts[2].contains("K") { castling.insert(.whiteKing) }
+                if parts[2].contains("Q") { castling.insert(.whiteQueen) }
+                if parts[2].contains("k") { castling.insert(.blackKing) }
+                if parts[2].contains("q") { castling.insert(.blackQueen) }
+            }
         }
         ep = nil
         if parts.count > 3, parts[3] != "-", parts[3].count == 2 {
@@ -199,8 +231,16 @@ final class Position {
             rows.append(row)
         }
         var c = ""
-        if castling.contains(.whiteKing) { c += "K" }; if castling.contains(.whiteQueen) { c += "Q" }
-        if castling.contains(.blackKing) { c += "k" }; if castling.contains(.blackQueen) { c += "q" }
+        if chess960 {
+            // Shredder-FEN: the castling rook's file (upper case for White).
+            for idx in 0..<4 where castling.contains(Castling(rawValue: 1 << idx)) {
+                let letter = String("ABCDEFGH"[String.Index(utf16Offset: fileOf(castleRook[idx]), in: "ABCDEFGH")])
+                c += idx < 2 ? letter : letter.lowercased()
+            }
+        } else {
+            if castling.contains(.whiteKing) { c += "K" }; if castling.contains(.whiteQueen) { c += "Q" }
+            if castling.contains(.blackKing) { c += "k" }; if castling.contains(.blackQueen) { c += "q" }
+        }
         if c.isEmpty { c = "-" }
         let epStr = ep.map { squareName($0) } ?? "-"
         return "\(rows.joined(separator: "/")) \(side == .white ? "w" : "b") \(c) \(epStr) \(halfmove) \(fullmove)"
@@ -217,9 +257,21 @@ final class Position {
 
     // MARK: Make / unmake
 
-    private static let rookHome: [(sq: Int, right: Castling)] = [
-        (0, .whiteQueen), (7, .whiteKing), (56, .blackQueen), (63, .blackKing)
-    ]
+    /// Where king and rook start and end for a castling move (standard: m.to is the king's square;
+    /// Chess960: m.to is the castling rook's square).
+    func castleSquares(_ m: Move) -> (kingTo: Int, rookFrom: Int, rookTo: Int) {
+        let rank = rankOf(m.from)
+        let kingside: Bool
+        let rookFrom: Int
+        if chess960 {
+            rookFrom = m.to
+            kingside = fileOf(m.to) > fileOf(m.from)
+        } else {
+            kingside = fileOf(m.to) == 6
+            rookFrom = castleRook[(rank == 0 ? 0 : 2) + (kingside ? 0 : 1)]
+        }
+        return (squareOf(file: kingside ? 6 : 2, rank: rank), rookFrom, squareOf(file: kingside ? 5 : 3, rank: rank))
+    }
 
     @discardableResult
     func make(_ m: Move) -> Undo {
@@ -232,6 +284,26 @@ final class Position {
         // XOR out the current castling-rights and ep contributions; re-added at the end.
         zobrist ^= Zobrist.castling[castling.rawValue]
         if let e = ep { zobrist ^= Zobrist.epFile[fileOf(e)] }
+
+        // Castling (both kinds): lift king and rook, then put them down — in Chess960 they can swap squares.
+        if m.flag == .castle {
+            let (kingTo, rookFrom, rookTo) = castleSquares(m)
+            let rook = board[rookFrom]!
+            board[m.from] = nil; board[rookFrom] = nil
+            board[kingTo] = mover; board[rookTo] = rook
+            zobrist ^= Zobrist.piece[mover.zIndex][m.from] ^ Zobrist.piece[mover.zIndex][kingTo]
+            zobrist ^= Zobrist.piece[rook.zIndex][rookFrom] ^ Zobrist.piece[rook.zIndex][rookTo]
+            kingSquare[mover.color.rawValue] = kingTo
+            if mover.color == .white { castling.subtract([.whiteKing, .whiteQueen]) } else { castling.subtract([.blackKing, .blackQueen]) }
+            ep = nil
+            halfmove += 1
+            if side == .black { fullmove += 1 }
+            zobrist ^= Zobrist.castling[castling.rawValue]
+            zobrist ^= Zobrist.side
+            side = side.other
+            repetition.append(zobrist)
+            return Undo(move: m, captured: nil, capturedSquare: m.to, castling: undo.castling, ep: undo.ep, halfmove: undo.halfmove, zobrist: undo.zobrist)
+        }
 
         // Captured piece (en passant captures on a different square than `to`).
         if m.flag == .enPassant {
@@ -252,27 +324,14 @@ final class Position {
         zobrist ^= Zobrist.piece[placed.zIndex][m.to]
         if mover.kind == .king { kingSquare[mover.color.rawValue] = m.to }
 
-        // Castling: move the rook too.
-        if m.flag == .castle {
-            let (rookFrom, rookTo): (Int, Int)
-            switch m.to {
-            case 6:  rookFrom = 7;  rookTo = 5      // white kingside
-            case 2:  rookFrom = 0;  rookTo = 3      // white queenside
-            case 62: rookFrom = 63; rookTo = 61     // black kingside
-            default: rookFrom = 56; rookTo = 59     // black queenside (m.to == 58)
-            }
-            let rook = board[rookFrom]!
-            board[rookFrom] = nil; board[rookTo] = rook
-            zobrist ^= Zobrist.piece[rook.zIndex][rookFrom]
-            zobrist ^= Zobrist.piece[rook.zIndex][rookTo]
-        }
-
         // Update castling rights: king move, rook move, or rook captured on its home square.
         if mover.kind == .king {
             if mover.color == .white { castling.subtract([.whiteKing, .whiteQueen]) }
             else { castling.subtract([.blackKing, .blackQueen]) }
         }
-        for rh in Position.rookHome where m.from == rh.sq || capturedSquare == rh.sq { castling.remove(rh.right) }
+        if !castling.isEmpty {
+            for idx in 0..<4 where m.from == castleRook[idx] || capturedSquare == castleRook[idx] { castling.remove(Castling(rawValue: 1 << idx)) }
+        }
 
         // En-passant target: only after a double pawn push.
         ep = nil
@@ -299,23 +358,22 @@ final class Position {
         side = side.other
         if side == .black { fullmove -= 1 }
         let m = u.move
+        if m.flag == .castle {
+            let (kingTo, rookFrom, rookTo) = castleSquares(m)
+            let king = board[kingTo]!, rook = board[rookTo]!
+            board[kingTo] = nil; board[rookTo] = nil
+            board[m.from] = king; board[rookFrom] = rook
+            kingSquare[king.color.rawValue] = m.from
+            castling = u.castling; ep = u.ep; halfmove = u.halfmove; zobrist = u.zobrist
+            if !repetition.isEmpty { repetition.removeLast() }
+            if repetition.isEmpty { repetition = [zobrist] }
+            return
+        }
         let placed = board[m.to]!
         let mover: Piece = (m.flag == .promotion) ? Piece(color: placed.color, kind: .pawn) : placed
         board[m.from] = mover
         board[m.to] = nil
         if mover.kind == .king { kingSquare[mover.color.rawValue] = m.from }
-
-        if m.flag == .castle {
-            let (rookFrom, rookTo): (Int, Int)
-            switch m.to {
-            case 6:  rookFrom = 7;  rookTo = 5
-            case 2:  rookFrom = 0;  rookTo = 3
-            case 62: rookFrom = 63; rookTo = 61
-            default: rookFrom = 56; rookTo = 59
-            }
-            let rook = board[rookTo]!
-            board[rookTo] = nil; board[rookFrom] = rook
-        }
 
         if let cap = u.captured { board[u.capturedSquare] = cap }
 
