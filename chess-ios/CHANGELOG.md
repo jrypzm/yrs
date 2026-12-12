@@ -128,3 +128,22 @@ and the screenshots are looked at before the round is called done.
 - **Vision drills**: Coordinates (30 s, name-the-square, orientation alternates) and Find All Checks /
   Find All Captures (puzzle positions with 2–8 answers; "Done" shows what you missed).
 - **Bot ladder**: a crown on each bot you've beaten, your W–L–D on its card, and "Next" on the Me tab.
+
+### Stockfish: NNUE evaluated, Stockfish 11 kept
+
+A full port of **Stockfish 18** (the newest release with a small net; Stockfish 19 ships only one 98.5 MB
+net) was built and tested on Linux x86 and on aarch64 under emulation: small net embedded (3.5 MB), big net
+removed, pawn history cut 8× to save 14 MB, same C bridge API. All bridge tests pass (time and node caps,
+stop, mate, no-move positions). Measured against the Stockfish 11 build the app ships:
+
+| | Stockfish 11 | Stockfish 18 (small net) |
+|---|---|---|
+| nps (`bench`, 1 thread) | 1.85 M | 1.68 M |
+| peak memory, 16 MB hash | 42 MB | 55 MB (≈40 MB estimated on iOS) |
+| binary, stripped | 0.36 MB | 4.2 MB |
+| score vs SF11, 0.1 s/move | — | 54% over 96 games (40% and 46% in smaller runs) |
+
+**Decision: keep Stockfish 11.** The small net alone is trained for lopsided positions and is not a real
+upgrade (full SF18 with both nets scores 94% against SF11, but its 109 MB net breaks the 60 MB .ipa budget
+and the 2 GB 6s memory budget). Shipping 4 MB and ~13 MB more RAM for no clear strength gain on an A9 is the
+wrong trade. The port is kept outside the repo; see Next.
