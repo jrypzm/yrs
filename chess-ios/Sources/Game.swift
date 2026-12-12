@@ -12,6 +12,10 @@ final class Game {
     let position: Position
     let startFEN: String
     var mode: Mode
+    var timeControl: TimeControl = .untimed
+    /// Set once the finished game has been counted (stats + recent games). Undo after the end never
+    /// counts it again — the first result stands, as on the big chess sites.
+    var recorded = false
     private(set) var history: [Undo] = []
     private(set) var sans: [String] = []
     private(set) var ucis: [String] = []
@@ -107,12 +111,25 @@ final class Game {
     // MARK: Save / restore
 
     func saved(whiteBottom: Bool) -> SavedGame {
+        var s: SavedGame
         switch mode {
         case .passPlay:
-            return SavedGame(mode: "pass", level: nil, humanWhite: true, whiteBottom: whiteBottom, moves: ucis)
+            s = SavedGame(mode: "pass", level: nil, humanWhite: true, whiteBottom: whiteBottom, moves: ucis)
         case .bot(let level, let humanWhite):
-            return SavedGame(mode: "bot", level: level.rawValue, humanWhite: humanWhite, whiteBottom: whiteBottom, moves: ucis)
+            s = SavedGame(mode: "bot", level: level.rawValue, humanWhite: humanWhite, whiteBottom: whiteBottom, moves: ucis)
         }
+        s.tc = timeControl.isTimed ? timeControl : nil
+        s.recorded = recorded ? true : nil
+        return s
+    }
+
+    /// A new game with the same settings (mode, colours, time control).
+    func fresh(swapColours: Bool = false) -> Game {
+        var m = mode
+        if swapColours, case .bot(let l, let hw) = mode { m = .bot(level: l, humanWhite: !hw) }
+        let g = Game(mode: m, fen: startFEN == Position.startFEN ? Position.startFEN : startFEN)
+        g.timeControl = timeControl
+        return g
     }
 
     static func restore(_ s: SavedGame) -> (game: Game, whiteBottom: Bool) {
@@ -120,6 +137,8 @@ final class Game {
             ? .bot(level: Engine.Level(rawValue: s.level ?? "medium") ?? .medium, humanWhite: s.humanWhite)
             : .passPlay
         let g = Game(mode: mode)
+        g.timeControl = s.tc ?? .untimed
+        g.recorded = s.recorded ?? false
         for uci in s.moves {
             guard let m = g.position.legalMoves().first(where: { $0.uci == uci }) else { break }
             _ = g.play(m)

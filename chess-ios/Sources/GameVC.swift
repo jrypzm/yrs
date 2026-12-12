@@ -1,24 +1,75 @@
 // The game screen.
 //
 //   nav bar ─ title · ••• menu
-//   opponent card (avatar · name · captured pieces · thinking dots)
-//   the board, full width
+//   opponent card (avatar · name · captured pieces · thinking dots · clock)
+//   the board (as wide as fits)
 //   your card
 //   the move list (tap any move to look back; the board glides there)
-//   the coach bubble (feedback, opening names, hints, threats)
+//   the coach bubble (a FIXED slot: it never grows over anything; long text steps down a size)
 //   toolbar ─ Undo · Hint · Threat · Flip
+//
+// Every region has a fixed height and the board takes what's left, so nothing can overlap at 375×667
+// (iPhone 6s) or at 320 points wide.
 //
 // Smoothness rules for the iPhone 6s: a move only animates one piece; every label, save and engine call
 // happens after the glide has finished; the bot starts thinking only once your piece has landed, and
-// then waits a calm, human 1–2.5 s (Settings ▸ Bot speed) — Extreme included, never longer.
+// then waits a calm, human 1–2.5 s (Settings ▸ Bot speed), never longer — and never longer than its clock.
+//
+// Coach grading is consistent: the position before and after your move are analysed to the SAME fixed
+// depth (Engine.Depth.coach) and cached by position. If the "before" look isn't ready yet, grading waits
+// for it on the engine queue (with a short busy state) instead of guessing.
 
 import UIKit
+
+/// How a game ended, with the real reason.
+struct GameEnd {
+    enum Reason { case checkmate, resign, flag, flagDraw, stalemate, repetition, fifty, insufficient, agreed }
+    var winner: Color?
+    var reason: Reason
+    var loser: Color? { winner?.other }
+
+    init(winner: Color?, reason: Reason) { self.winner = winner; self.reason = reason }
+
+    init?(_ r: Position.Result) {
+        switch r {
+        case .ongoing: return nil
+        case .checkmate(let w): self.init(winner: w, reason: .checkmate)
+        case .stalemate: self.init(winner: nil, reason: .stalemate)
+        case .threefold: self.init(winner: nil, reason: .repetition)
+        case .fiftyMove: self.init(winner: nil, reason: .fifty)
+        case .insufficient: self.init(winner: nil, reason: .insufficient)
+        }
+    }
+
+    var pgnResult: String { winner.map { $0 == .white ? "1-0" : "0-1" } ?? "1/2-1/2" }
+
+    /// Words for the end card. `names` gives each colour's name ("You", "Vega", "White"…).
+    func describe(_ name: (Color) -> String) -> String {
+        func n(_ c: Color) -> String { name(c) }
+        switch reason {
+        case .checkmate: return "Checkmate — \(n(winner ?? .white)) \(n(winner ?? .white) == "You" ? "win" : "wins")."
+        case .resign:
+            let l = loser ?? .white
+            return n(l) == "You" ? "You resigned." : "\(n(l)) resigned."
+        case .flag:
+            let l = loser ?? .white
+            return n(l) == "You" ? "You ran out of time." : "\(n(l)) ran out of time."
+        case .flagDraw: return "Out of time — but the other side can't checkmate, so it's a draw."
+        case .stalemate: return "Stalemate — it's a draw."
+        case .repetition: return "Draw by threefold repetition."
+        case .fifty: return "Draw by the fifty-move rule."
+        case .insufficient: return "Draw — not enough material to checkmate."
+        case .agreed: return "Draw agreed."
+        }
+    }
+}
 
 final class GameVC: UIViewController, BoardViewDelegate {
 
     private let game: Game
     private var whiteBottom: Bool
     private var coachOn: Bool
+    private var clock: GameClock?
 
     private let boardView = BoardView()
     private let topCard = PlayerCard()
@@ -26,6 +77,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
     private let moveStrip = MoveStrip()
     private let bubble = CoachBubble()
     private let toolbar = UIStackView()
+    private var undoButton: ToolButton!
     private var hintButton: ToolButton!
     private var threatButton: ToolButton!
 
@@ -34,19 +86,28 @@ final class GameVC: UIViewController, BoardViewDelegate {
     private var busy = false                 // a move is gliding / being graded
     private var generation = 0               // bumped to cancel stale engine results
     private var viewPly: Int?                // looking back at an earlier move
-    private var pre: (ply: Int, a: Engine.Analysis)?    // the coach's look at the position you're about to move in
     private var hintStep = 0
     private var lastOpening: String?
     private var resultSheet: UIView?
+    private var lastEnd: GameEnd?
+    private var pausedForBackground = false
 
-    init(game: Game, whiteBottom: Bool, coach: Bool = Settings.shared.coachOn) {
+    init(game: Game, whiteBottom: Bool, coach: Bool = Settings.shared.coachOn, clockLeft: [Double]? = nil) {
         self.game = game
         self.whiteBottom = whiteBottom
         self.coachOn = coach
+        if game.timeControl.isTimed { clock = GameClock(control: game.timeControl, remaining: clockLeft) }
         super.init(nibName: nil, bundle: nil)
         hidesBottomBarWhenPushed = true
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        clock?.stop()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private var timed: Bool { clock != nil }
 
     // MARK: Lifecycle
 
@@ -64,14 +125,23 @@ final class GameVC: UIViewController, BoardViewDelegate {
         for v in [topCard, bottomCard, boardView, moveStrip, bubble] as [UIView] { view.addSubview(v) }
         moveStrip.onSelect = { [weak self] ply in self?.jump(to: ply) }
 
-        let undo = ToolButton("arrow.uturn.backward", "Undo") { [weak self] in self?.undoTapped() }
+        undoButton = ToolButton("arrow.uturn.backward", "Undo") { [weak self] in self?.undoTapped() }
         hintButton = ToolButton("lightbulb", "Hint") { [weak self] in self?.hintTapped() }
         threatButton = ToolButton("exclamationmark.shield", "Threat") { [weak self] in self?.threatTapped() }
         let flip = ToolButton("arrow.up.arrow.down", "Flip") { [weak self] in self?.flipTapped() }
-        for b in [undo, hintButton!, threatButton!, flip] { toolbar.addArrangedSubview(b) }
+        for b in [undoButton!, hintButton!, threatButton!, flip] { toolbar.addArrangedSubview(b) }
         toolbar.axis = .horizontal
         toolbar.distribution = .fillEqually
         view.addSubview(toolbar)
+        setToolbar(over: false)
+
+        clock?.onTick = { [weak self] in self?.refreshClocks() }
+        clock?.onLowTime = { [weak self] c in self?.lowTime(c) }
+        clock?.onFlag = { [weak self] c in self?.flagged(c) }
+
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(appPaused), name: UIApplication.willResignActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(appResumed), name: UIApplication.didBecomeActiveNotification, object: nil)
 
         Openings.load()
         boardView.show(game.position.board, lastMove: lastMovePair(), check: checkSquare(), animated: false)
@@ -84,10 +154,10 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let W = view.bounds.width
         let top = view.safeAreaInsets.top, bottom = view.safeAreaInsets.bottom
         let H = view.bounds.height - bottom
-        let toolH: CGFloat = 50, cardH: CGFloat = 46, stripH: CGFloat = 34
-        let minBubble: CGFloat = 54
-        let maxBoard = H - top - toolH - 2 * cardH - stripH - minBubble
-        let side = floor(min(W, maxBoard) / 8) * 8      // whole-point squares: crisp edges, no seams
+        let toolH: CGFloat = 48, cardH: CGFloat = 44, stripH: CGFloat = 32
+        let minBubble: CGFloat = 78
+        let maxBoard = H - top - toolH - 2 * cardH - stripH - minBubble - 8
+        let side = max(160, floor(min(W, maxBoard) / 8) * 8)      // whole-point squares: crisp edges, no seams
         var y = top
         topCard.frame = CGRect(x: 0, y: y, width: W, height: cardH); y += cardH
         boardView.frame = CGRect(x: (W - side) / 2, y: y, width: side, height: side); y += side
@@ -109,11 +179,35 @@ final class GameVC: UIViewController, BoardViewDelegate {
     private var started = false
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard !started else { return }
+        if started { resumeClock(); return }
         started = true
-        if case .ongoing = game.result() {
-            if game.humanToMove { prepareCoach() } else { startBotTurn() }
-        } else { finish(game.result(), recorded: true) }
+        if let end = GameEnd(game.result()) { finish(end); return }
+        resumeClock()
+        if game.humanToMove { prepareCoach() } else { startBotTurn() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        clock?.pause()          // never tick while you're in Settings or Review
+        saveGame()
+    }
+
+    @objc private func appPaused() {
+        guard let c = clock, c.running != nil else { return }
+        c.pause(); pausedForBackground = true; saveGame()
+    }
+
+    @objc private func appResumed() {
+        guard pausedForBackground else { return }
+        pausedForBackground = false
+        resumeClock()
+    }
+
+    /// The clock runs for the side to move once the first move has been played.
+    private func resumeClock() {
+        guard let c = clock, !gameOver, game.moveCount > 0, viewIfLoaded?.window != nil else { refreshClocks(); return }
+        c.start(game.sideToMove)
+        refreshClocks()
     }
 
     // MARK: Board delegate
@@ -127,22 +221,22 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     func boardMove(from: Int, to: Int, wasDrag: Bool) {
         guard !gameOver, !busy, game.humanToMove else { return }
-        if game.isPromotion(from: from, to: to) {
-            presentPromotion(color: game.sideToMove) { [weak self] kind in
-                guard let self = self else { return }
-                guard let kind = kind else { self.showLive(animated: true); return }
-                self.humanMove(from: from, to: to, promo: kind)
-            }
-        } else {
-            humanMove(from: from, to: to, promo: nil)
+        let gen = generation
+        pickMove(in: game.position, from: from, to: to, over: boardView) { [weak self] m in
+            guard let self = self, gen == self.generation, !self.gameOver else { return }
+            guard let m = m else { self.showLive(animated: true); return }
+            self.humanMove(m)
         }
     }
 
     // MARK: Moves
 
-    private func humanMove(from: Int, to: Int, promo: Kind?) {
+    private func humanMove(_ m: Move) {
         let before = game.position.copy()
-        guard let move = game.play(from: from, to: to, promo: promo) else { showLive(animated: true); return }
+        let mover = game.sideToMove
+        guard let move = game.play(m) else { showLive(animated: true); return }
+        clock?.moved(mover)
+        refreshClocks()
         hintStep = 0
         boardView.setArrows([]); boardView.setMarks([:])
         busy = true
@@ -154,80 +248,83 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     private func afterHumanMove(_ move: Move, before: Position) {
         refreshAfterMove()
-        let r = game.result()
-        if case .ongoing = r {} else { busy = false; finish(r); return }
+        if let end = GameEnd(game.result()) { busy = false; finish(end); return }
 
         guard coachOn else {
             busy = false
             if game.botLevel != nil { startBotTurn() } else { prepareCoach() }
             return
         }
-        // The coach grades your move with a quick honest search of the new position (that same search is
-        // the coach's preparation for whoever moves next). The bot's pause starts now, so this costs nothing.
         let ply = game.moveCount
         let gen = generation
-        let started = Date()
         let after = game.position.copy()
+        let depth = Engine.Depth.coach
+        let started = Date()
+        // Timed games: the bot's clock is running, so its search goes first on the engine queue and the
+        // grade follows; no take-backs with a clock.
+        if timed, game.botLevel != nil {
+            busy = false
+            startBotTurn(since: started)
+        }
         bubble.show(text: "Coach is looking at your move…", tone: .neutral, busy: true)
-        EngineService.shared.run({ $0.analyse(after, timeMs: 450) }) { [weak self] a in
-            guard let self = self, gen == self.generation, ply == self.game.moveCount else { return }
+        EngineService.shared.run({ e -> (Engine.Analysis, Engine.Analysis) in
+            (e.analyse(before, depth: depth), e.analyse(after, depth: depth))
+        }) { [weak self] pair in
+            guard let self = self, gen == self.generation, ply <= self.game.moveCount else { return }
+            let (pre, post) = pair
+            let verdict = self.grade(move, before: before, pre: pre, post: post, ply: ply)
+            guard !self.timed || self.game.botLevel == nil else { return }       // the bot is already on it
             self.busy = false
-            let verdict = self.grade(move, before: before, after: a, ply: ply)
-            if self.game.botLevel == nil { self.pre = (ply, a) }           // pass & play: ready for the next player
-            if verdict.isBad && verdict != .inaccuracy {
-                self.offerTakeBack(verdict, move: move, before: before, after: a)
+            if verdict.isBad && verdict != .inaccuracy && !self.timed {
+                self.offerTakeBack(verdict, move: move, before: before, pre: pre, post: post)
             } else if self.game.botLevel != nil {
                 self.startBotTurn(since: started)
+            } else {
+                self.prepareCoach()
             }
         }
     }
 
-    /// Judge the move just played (ply = moves so far) and say so in the bubble. Returns the grade.
+    /// Judge the move just played and say so in the bubble. Returns the grade.
     @discardableResult
-    private func grade(_ move: Move, before: Position, after: Engine.Analysis, ply: Int) -> Grade {
-        let moverAfter = Coach.winPercent(-after.score)
-        let isBook = Openings.lookup(game.position) != nil && ply <= 24
-        guard let p = pre, p.ply == ply - 1 else {
-            // No preparation (you moved instantly): judge from the result alone.
-            if isBook { say(.book, move: move, before: before, best: nil, after: after); return .book }
-            bubble.show(text: openingLine() ?? "\(before.san(move)) played.", tone: .neutral)
-            return .good
-        }
-        let moverBefore = Coach.winPercent(p.a.score)
-        let isBest = p.a.move == move
-        let g = Coach.grade(before: moverBefore, after: moverAfter, isBest: isBest, isBook: isBook,
+    private func grade(_ move: Move, before: Position, pre: Engine.Analysis, post: Engine.Analysis, ply: Int) -> Grade {
+        let afterPos = before.copy(); _ = afterPos.make(move)
+        let moverBefore = Coach.winPercent(pre.score)
+        let moverAfter = Coach.winPercent(-post.score)
+        let isBook = Openings.lookup(afterPos) != nil && ply <= 24
+        let g = Coach.grade(before: moverBefore, after: moverAfter, isBest: pre.move == move, isBook: isBook,
                             sacrifice: Coach.isSacrifice(move, in: before), onlyMove: false)
-        say(g, move: move, before: before, best: p.a.move, after: after)
+        guard ply == game.moveCount || timed else { return g }      // you already moved on; stay quiet
+        say(g, move: move, before: before, best: pre.move)
         return g
     }
 
-    private func say(_ g: Grade, move: Move, before: Position, best: Move?, after: Engine.Analysis) {
+    private func say(_ g: Grade, move: Move, before: Position, best: Move?) {
         let san = before.san(move)
         let bestSan = best.map { before.san($0) } ?? ""
-        boardView.setBadges([(move.to, g.badge, g.color)])
+        if before.side == game.sideToMove.other { boardView.setBadges([(move.to, g.badge, g.color)]) }
         let text: String
         switch g {
         case .brilliant: text = "Brilliant! \(san) is a real sacrifice — and it works."
         case .great: text = "Great move! \(san) was the only good option."
         case .best: text = "Best move. \(san) is exactly what I'd play."
         case .excellent: text = "Excellent. \(san) keeps everything under control."
-        case .good: text = bestSan.isEmpty ? "Good move." : "Good move. \(bestSan) was a touch stronger."
+        case .good: text = bestSan.isEmpty || bestSan == san ? "Good move." : "Good move. \(bestSan) was a touch stronger."
         case .book: text = "Book move. " + (openingLine() ?? "A well-known opening move.")
         case .inaccuracy: text = bestSan.isEmpty ? "Inaccuracy." : "Inaccuracy — \(bestSan) was better."
-        case .mistake, .blunder: text = "\(g.label): \(san)."
+        case .mistake, .blunder: text = bestSan.isEmpty ? "\(g.label): \(san)." : "\(g.label): \(san). \(bestSan) was the move."
         }
         bubble.show(text: text, tone: g.isBad ? .warn : .good, grade: g)
     }
 
     /// A mistake or blunder: show what goes wrong and offer to take it back.
-    private func offerTakeBack(_ g: Grade, move: Move, before: Position, after: Engine.Analysis) {
-        let moverBefore = pre.map { Coach.winPercent($0.a.score) } ?? 50
-        let why = Coach.whyBad(after: game.position, reply: after.move, replyScore: after.score,
-                               moverWinBefore: moverBefore, moverWinAfter: Coach.winPercent(-after.score))
+    private func offerTakeBack(_ g: Grade, move: Move, before: Position, pre: Engine.Analysis, post: Engine.Analysis) {
+        let why = Coach.whyBad(after: game.position, reply: post.move, replyScore: post.score,
+                               moverWinBefore: Coach.winPercent(pre.score), moverWinAfter: Coach.winPercent(-post.score))
         var arrows: [Arrow] = []
-        if let r = after.move { arrows.append(Arrow(from: r.from, to: r.to, color: Arrow.red)) }
+        if let r = post.move { arrows.append(Arrow(from: r.from, to: r.to, color: Arrow.red)) }
         boardView.setArrows(arrows)
-        let better = pre?.a.move.map { "Better was \(before.san($0))." } ?? ""
+        let better = pre.move.map { "Better was \(before.san($0))." } ?? ""
         Feedback.illegal.play()
         bubble.show(text: "\(g.label). \(why) \(better)", tone: .bad, grade: g,
                     actions: [("Take back", .primary, { [weak self] in self?.takeBack() }),
@@ -238,46 +335,49 @@ final class GameVC: UIViewController, BoardViewDelegate {
         boardView.setArrows([]); boardView.setBadges([])
         generation += 1
         game.undo()
-        Store.save(game.saved(whiteBottom: whiteBottom, coach: coachOn))
         boardView.show(game.position.board, lastMove: lastMovePair(), check: checkSquare(), animated: true)
-        refreshAfterMove(save: false)
+        refreshAfterMove()
         bubble.show(text: "Taken back. Have another look — the coach is ready with a hint.", tone: .neutral)
         prepareCoach()
     }
 
     private func keepPlaying() {
         boardView.setArrows([])
+        bubble.clearFeedback()
         updateBubbleIdle()
         if game.botLevel != nil { startBotTurn() } else { prepareCoach() }
     }
 
-    /// Run the coach's search on the position you're about to move in (for grading, hints, threats).
+    /// Analyse the position you're about to move in (for grading, hints, threats). Skipped in Low Power Mode
+    /// / when the phone is hot — grading then simply waits for the search when you move.
     private func prepareCoach() {
         updateBubbleIdleIfQuiet()
-        guard coachOn, !gameOver, game.humanToMove else { return }
-        let ply = game.moveCount
-        if let p = pre, p.ply == ply { return }
-        let gen = generation
+        guard coachOn, !gameOver, game.humanToMove, !Power.saving else { return }
         let pos = game.position.copy()
-        EngineService.shared.run({ $0.analyse(pos, timeMs: 600) }) { [weak self] a in
-            guard let self = self, gen == self.generation, ply == self.game.moveCount else { return }
-            self.pre = (ply, a)
-        }
+        EngineService.shared.run({ $0.analyse(pos, depth: Engine.Depth.coach) }) { _ in }
     }
 
     // MARK: Bot
 
     /// The bot's turn: search off the main thread, then wait out a calm "thinking" pause so the reply never
-    /// snaps back instantly — 1–2.5 s on Normal, whatever the level.
+    /// snaps back instantly — 1–2.5 s on Normal, whatever the level, and never more than its clock allows.
     private func startBotTurn(since: Date = Date()) {
-        guard !gameOver, let level = game.botLevel, !game.humanToMove else { return }
+        guard !gameOver, let level = game.botLevel, !game.humanToMove, !botThinking else { return }
         botThinking = true
         refreshCards()
         let gen = generation
         let pos = game.position.copy()
         let legalCount = pos.legalMoves().count
-        let target = thinkTime(level, forced: legalCount <= 1)
-        EngineService.shared.run({ $0.bestMove(for: pos, level: level) }) { [weak self] mv in
+        var target = thinkTime(level, forced: legalCount <= 1)
+        var budget: Int? = nil
+        if let c = clock {
+            // Spend about 1/30 of what's left plus most of the increment; never flag on purpose.
+            let left = c.time(game.sideToMove)
+            let alloc = max(0.1, min(left / 30 + Double(c.control.inc) * 0.7, left * 0.5))
+            target = min(target, alloc)
+            budget = max(50, Int(alloc * 700))
+        }
+        EngineService.shared.run({ $0.bestMove(for: pos, level: level, budgetMs: budget) }) { [weak self] mv in
             guard let self = self, gen == self.generation else { return }
             let wait = max(0, target - Date().timeIntervalSince(since))
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
@@ -304,7 +404,11 @@ final class GameVC: UIViewController, BoardViewDelegate {
     }
 
     private func playBotMove(_ mv: Move) {
+        guard !gameOver else { return }
+        let mover = game.sideToMove
         guard game.play(mv) != nil else { return }
+        clock?.moved(mover)
+        refreshClocks()
         if viewPly != nil { viewPly = nil; bubble.clearFeedback() }    // snap back to the live game
         busy = true
         boardView.setBadges([])
@@ -314,24 +418,63 @@ final class GameVC: UIViewController, BoardViewDelegate {
             guard let self = self else { return }
             self.busy = false
             self.refreshAfterMove()
-            let r = self.game.result()
-            if case .ongoing = r { self.updateBubbleIdleIfQuiet(); self.prepareCoach() } else { self.finish(r) }
+            if let end = GameEnd(self.game.result()) { self.finish(end) } else { self.updateBubbleIdleIfQuiet(); self.prepareCoach() }
         }
     }
 
     private func playMoveFeedback() {
+        guard let last = game.history.last else { return }
         if game.position.isCheck { Feedback.check.play() }
-        else if game.history.last?.captured != nil { Feedback.capture.play() }
+        else if last.move.promo != nil { Feedback.promote.play() }
+        else if last.move.flag == .castle { Feedback.castle.play() }
+        else if last.captured != nil { Feedback.capture.play() }
         else { Feedback.move.play() }
+    }
+
+    // MARK: Clock
+
+    private func refreshClocks() {
+        guard let c = clock else { topCard.setClock(nil, running: false, low: false); bottomCard.setClock(nil, running: false, low: false); return }
+        let bottomColor: Color = whiteBottom ? .white : .black
+        for (card, color) in [(bottomCard, bottomColor), (topCard, bottomColor.other)] {
+            let t = c.time(color)
+            card.setClock(t, running: c.running == color, low: t <= c.lowThreshold)
+        }
+    }
+
+    private func isHumanColor(_ c: Color) -> Bool {
+        if case .bot(_, let hw) = game.mode { return c == (hw ? .white : .black) }
+        return true
+    }
+
+    private func lowTime(_ c: Color) {
+        guard isHumanColor(c) else { return }
+        Feedback.lowTime.play()
+    }
+
+    private func flagged(_ c: Color) {
+        guard !gameOver else { return }
+        generation += 1
+        let winner = c.other
+        // FIDE: if the side with time left can't possibly checkmate, running out of time is a draw.
+        if game.position.cannotMate(winner) { finish(GameEnd(winner: nil, reason: .flagDraw)) }
+        else { finish(GameEnd(winner: winner, reason: .flag)) }
     }
 
     // MARK: After a move: cards, list, save (all after the glide)
 
-    private func refreshAfterMove(save: Bool = true) {
+    private func refreshAfterMove() {
         refreshCards()
         moveStrip.set(sans: game.sans, current: game.moveCount)
         refreshMenu()
-        if save { Store.save(game.saved(whiteBottom: whiteBottom, coach: coachOn)) }
+        saveGame()
+    }
+
+    private func saveGame() {
+        guard !gameOver else { return }
+        var s = game.saved(whiteBottom: whiteBottom, coach: coachOn)
+        s.clock = clock?.snapshot
+        Store.save(s)
     }
 
     private func refreshCards() {
@@ -350,29 +493,38 @@ final class GameVC: UIViewController, BoardViewDelegate {
                            captured: lost(color.other), capturedColor: color.other, advantage: myAdv,
                            active: toMove, thinking: thinking)
         }
+        refreshClocks()
     }
 
     private func playerInfo(_ c: Color) -> (String, String, String, UIColor) {
+        let tc = game.timeControl.isTimed ? " · \(game.timeControl.label)" : ""
         switch game.mode {
         case .passPlay:
-            return (c == .white ? "White" : "Black", "Pass & play", c == .white ? "circle" : "circle.fill", Palette.text)
+            return (c == .white ? "White" : "Black", "Pass & play" + tc, c == .white ? "circle" : "circle.fill", Palette.text)
         case .bot(let level, let humanWhite):
-            if c == (humanWhite ? .white : .black) { return ("You", c == .white ? "Playing White" : "Playing Black", "person.fill", Palette.accent) }
+            if c == (humanWhite ? .white : .black) { return ("You", (c == .white ? "Playing White" : "Playing Black") + tc, "person.fill", Palette.accent) }
             return (level.botName, level.blurb, level.symbol, level.tint)
+        }
+    }
+
+    private func name(_ c: Color) -> String {
+        switch game.mode {
+        case .passPlay: return c == .white ? "White" : "Black"
+        case .bot(let level, let hw): return c == (hw ? .white : .black) ? "You" : level.botName
         }
     }
 
     // MARK: Bubble
 
     private func updateBubbleIdle() {
-        if gameOver { bubble.show(text: game.result().description, tone: .neutral); return }
+        if gameOver, let e = lastEnd { bubble.show(text: e.describe(name), tone: .neutral, symbol: "flag.checkered"); return }
         if let line = openingLine() { bubble.show(text: line, tone: .neutral, symbol: "book.closed.fill"); return }
         let who: String
         switch game.mode {
         case .passPlay: who = game.sideToMove == .white ? "White to move." : "Black to move."
-        case .bot: who = game.humanToMove ? "Your move." : "The bot is thinking…"
+        case .bot: who = game.humanToMove ? "Your move." : "\(game.botLevel?.botName ?? "The bot") is thinking…"
         }
-        let extra = coachOn ? " Coach is on — tap Hint any time." : ""
+        let extra = coachOn && game.humanToMove ? " Coach is on — tap Hint any time." : ""
         bubble.show(text: (game.position.isCheck ? "Check! " : "") + who + extra, tone: game.position.isCheck ? .warn : .neutral)
     }
 
@@ -386,15 +538,27 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     // MARK: Controls
 
+    private func setToolbar(over: Bool) {
+        if over {
+            hintButton.set(symbol: "chart.line.uptrend.xyaxis", title: "Review")
+            threatButton.isEnabled = false
+        } else {
+            hintButton.set(symbol: "lightbulb", title: "Hint")
+            threatButton.isEnabled = true
+        }
+        hintButton.isEnabled = true
+        undoButton.isEnabled = !timed          // no take-backs against a running clock
+    }
+
     private func undoTapped() {
-        guard game.moveCount > 0, !busy else { return }
+        guard !timed, game.moveCount > 0, !busy else { return }
         if viewPly != nil { showLive(animated: true) }
         generation += 1
         botThinking = false
-        if gameOver { gameOver = false; dismissResult() }
+        if gameOver { gameOver = false; lastEnd = nil; dismissResult(); setToolbar(over: false) }
         game.undo()
         if case .bot = game.mode, !game.humanToMove, game.moveCount > 0 { game.undo() }
-        hintStep = 0; pre = nil
+        hintStep = 0
         boardView.clearAnnotations()
         boardView.show(game.position.board, lastMove: lastMovePair(), check: checkSquare(), animated: true)
         refreshAfterMove()
@@ -407,28 +571,22 @@ final class GameVC: UIViewController, BoardViewDelegate {
         if gameOver { openReview(); return }
         guard !botThinking, !busy, viewPly == nil, game.humanToMove else { return }
         let ply = game.moveCount
-        guard let p = pre, p.ply == ply, let m = p.a.move else {
-            // Not prepared yet (coach off, or still thinking): look now.
-            bubble.show(text: "Looking for a good move…", tone: .neutral, busy: true)
-            let gen = generation
-            let pos = game.position.copy()
-            EngineService.shared.run({ $0.analyse(pos, timeMs: 700) }) { [weak self] a in
-                guard let self = self, gen == self.generation, ply == self.game.moveCount else { return }
-                self.pre = (ply, a)
-                self.hintTapped()
+        let gen = generation
+        let pos = game.position.copy()
+        bubble.show(text: "Looking for a good move…", tone: .neutral, busy: true)
+        EngineService.shared.run({ $0.analyse(pos, depth: Engine.Depth.hint) }) { [weak self] a in
+            guard let self = self, gen == self.generation, ply == self.game.moveCount, let m = a.move else { return }
+            self.hintStep += 1
+            if self.hintStep == 1 {
+                self.boardView.setMarks([m.from: Palette.gold.withAlphaComponent(0.55)])
+                self.bubble.show(text: "Hint: " + Coach.nudge(m, in: self.game.position, score: a.score) + " Tap Hint again for the move.",
+                                 tone: .neutral, symbol: "lightbulb.fill")
+            } else {
+                self.boardView.setMarks([:])
+                self.boardView.setArrows([Arrow(from: m.from, to: m.to, color: Arrow.green)])
+                self.bubble.show(text: "Try " + Coach.describe(m, in: self.game.position, score: a.score) + ".", tone: .good, symbol: "lightbulb.fill")
+                self.hintStep = 0
             }
-            return
-        }
-        hintStep += 1
-        if hintStep == 1 {
-            boardView.setMarks([m.from: Palette.gold.withAlphaComponent(0.55)])
-            bubble.show(text: "Hint: " + Coach.nudge(m, in: game.position, score: p.a.score) + " Tap Hint again for the move.",
-                        tone: .neutral, symbol: "lightbulb.fill")
-        } else {
-            boardView.setMarks([:])
-            boardView.setArrows([Arrow(from: m.from, to: m.to, color: Arrow.green)])
-            bubble.show(text: "Try " + Coach.describe(m, in: game.position, score: p.a.score) + ".", tone: .good, symbol: "lightbulb.fill")
-            hintStep = 0
         }
     }
 
@@ -442,8 +600,9 @@ final class GameVC: UIViewController, BoardViewDelegate {
         bubble.show(text: "Checking what your opponent wants…", tone: .neutral, busy: true)
         let gen = generation
         let pos = game.position.copy()
+        let d = Engine.Depth.threat
         EngineService.shared.run({ engine -> (Engine.Analysis, Engine.Analysis) in
-            (engine.analyse(q, timeMs: 380), engine.analyse(pos, timeMs: 250, maxDepth: 4))
+            (engine.analyse(q, depth: d), engine.analyse(pos, depth: d))
         }) { [weak self] pair in
             guard let self = self, gen == self.generation else { return }
             let (threat, now) = pair
@@ -470,7 +629,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         whiteBottom.toggle()
         boardView.whiteBottom = whiteBottom
         refreshCards()
-        Store.save(game.saved(whiteBottom: whiteBottom, coach: coachOn))
+        saveGame()
     }
 
     // MARK: Looking back through the moves
@@ -503,20 +662,26 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     private func refreshMenu() {
         var items: [UIMenuElement] = []
-        items.append(UIAction(title: "New game", image: .sym("plus", 15)) { [weak self] _ in self?.navigationController?.popViewController(animated: true) })
+        items.append(UIAction(title: "New game", image: .sym("plus", 15)) { [weak self] _ in self?.newGame(swap: false) })
         items.append(UIAction(title: coachOn ? "Turn coach off" : "Turn coach on", image: .sym("graduationcap", 15)) { [weak self] _ in
             guard let self = self else { return }
             self.coachOn.toggle()
             self.refreshMenu()
             self.bubble.clearFeedback()
             self.updateBubbleIdle()
+            self.saveGame()
             if self.coachOn { self.prepareCoach() }
         })
-        if !gameOver, game.position.isThreefold || game.position.isFiftyMove {
-            items.append(UIAction(title: "Claim draw", image: .sym("equal.circle", 15)) { [weak self] _ in self?.claimDraw() })
-        }
-        if case .bot = game.mode, !gameOver, game.moveCount > 0 {
-            items.append(UIAction(title: "Resign", image: .sym("flag", 15), attributes: .destructive) { [weak self] _ in self?.resign() })
+        if !gameOver, game.moveCount > 0 {
+            switch game.mode {
+            case .bot:
+                items.append(UIAction(title: "Offer a draw", image: .sym("equal.circle", 15)) { [weak self] _ in self?.offerDrawToBot() })
+                items.append(UIAction(title: "Resign", image: .sym("flag", 15), attributes: .destructive) { [weak self] _ in self?.resign() })
+            case .passPlay:
+                items.append(UIAction(title: "Agree to a draw", image: .sym("equal.circle", 15)) { [weak self] _ in self?.agreeDrawPassPlay() })
+                let side = game.sideToMove == .white ? "White" : "Black"
+                items.append(UIAction(title: "\(side) resigns", image: .sym("flag", 15), attributes: .destructive) { [weak self] _ in self?.resign() })
+            }
         }
         items.append(UIAction(title: "Settings", image: .sym("gearshape", 15)) { [weak self] _ in
             self?.navigationController?.pushViewController(SettingsVC(), animated: true)
@@ -524,53 +689,97 @@ final class GameVC: UIViewController, BoardViewDelegate {
         navigationItem.rightBarButtonItem?.menu = UIMenu(children: items)
     }
 
+    /// Resign: in a bot game you resign; in pass & play the side to move resigns.
     private func resign() {
-        guard case .bot(_, let humanWhite) = game.mode else { return }
+        guard !gameOver else { return }
+        let loser: Color
+        switch game.mode {
+        case .bot(_, let humanWhite): loser = humanWhite ? .white : .black
+        case .passPlay: loser = game.sideToMove
+        }
         generation += 1; botThinking = false
-        finish(.checkmate(winner: humanWhite ? .black : .white), resigned: true)
+        finish(GameEnd(winner: loser.other, reason: .resign))
     }
 
-    private func claimDraw() {
-        generation += 1; botThinking = false
-        finish(.threefold)
+    private func agreeDrawPassPlay() {
+        let offerer = game.sideToMove == .white ? "White" : "Black"
+        let other = game.sideToMove == .white ? "Black" : "White"
+        let a = UIAlertController(title: "\(offerer) offers a draw", message: "\(other), do you accept?", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Decline", style: .cancel))
+        a.addAction(UIAlertAction(title: "Accept draw", style: .default) { [weak self] _ in
+            guard let self = self, !self.gameOver else { return }
+            self.generation += 1
+            self.finish(GameEnd(winner: nil, reason: .agreed))
+        })
+        present(a, animated: true)
+    }
+
+    /// The bot accepts a draw only when it isn't better: it's clearly losing, or the game is level and long.
+    private func offerDrawToBot() {
+        guard !gameOver, let level = game.botLevel else { return }
+        let gen = generation
+        let pos = game.position.copy()
+        let botColor = game.humanToMove ? game.sideToMove.other : game.sideToMove
+        let moves = game.moveCount
+        bubble.show(text: "\(level.botName) is considering your draw offer…", tone: .neutral, busy: true)
+        EngineService.shared.run({ $0.analyse(pos, depth: Engine.Depth.threat) }) { [weak self] a in
+            guard let self = self, gen == self.generation, !self.gameOver else { return }
+            let botScore = pos.side == botColor ? a.score : -a.score
+            if botScore < -150 || (abs(botScore) <= 40 && moves >= 40) {
+                self.generation += 1; self.botThinking = false
+                self.finish(GameEnd(winner: nil, reason: .agreed))
+            } else {
+                self.bubble.show(text: "\(level.botName) declines the draw — \(botScore > 40 ? "it thinks it's better." : "it wants to play on.")",
+                                 tone: .neutral, symbol: "equal.circle")
+            }
+        }
+    }
+
+    private func newGame(swap: Bool) {
+        clock?.stop()
+        let fresh = game.fresh(swapColours: swap)
+        var wb = whiteBottom
+        switch fresh.mode {
+        case .passPlay: wb = true
+        case .bot(_, let hw): wb = hw
+        }
+        Store.save(nil)
+        let vc = GameVC(game: fresh, whiteBottom: wb, coach: coachOn)
+        if var stack = navigationController?.viewControllers { stack.removeLast(); stack.append(vc); navigationController?.setViewControllers(stack, animated: true) }
     }
 
     // MARK: End of the game
 
-    private func finish(_ r: Position.Result, resigned: Bool = false, recorded: Bool = false) {
+    private func finish(_ end: GameEnd) {
         gameOver = true
+        lastEnd = end
         botThinking = false
+        clock?.pause()
         refreshCards(); refreshMenu()
-        hintButton.set(symbol: "chart.line.uptrend.xyaxis", title: "Review")
-        threatButton.isEnabled = false
+        setToolbar(over: true)
         Store.save(nil)
-        let (title, subtitle, symbol, tint) = resultWords(r, resigned: resigned)
-        bubble.show(text: subtitle, tone: .neutral, symbol: "flag.checkered")
-        if !recorded {
-            recordStats(r)
-            let res: String
-            switch r { case .checkmate(let w): res = w == .white ? "1-0" : "0-1"; default: res = "1/2-1/2" }
+        let text = end.describe(name)
+        bubble.show(text: text, tone: .neutral, symbol: "flag.checkered")
+        if !game.recorded {
+            game.recorded = true
+            recordStats(end)
             var humanWhite = true
             if case .bot(_, let hw) = game.mode { humanWhite = hw }
             Store.recordGame(GameRecord(date: Date(), mode: game.botLevel == nil ? "pass" : "bot", level: game.botLevel?.rawValue,
-                                        humanWhite: humanWhite, moves: game.ucis, result: res, summary: subtitle))
-            if case .checkmate = r { Feedback.win.play() }
+                                        humanWhite: humanWhite, moves: game.ucis, result: end.pgnResult, summary: text))
+            if end.winner != nil { Feedback.end.play() }
         }
-        showResult(title: title, subtitle: subtitle, symbol: symbol, tint: tint)
+        let (title, symbol, tint) = resultWords(end)
+        showResult(title: title, subtitle: text, symbol: symbol, tint: tint)
     }
 
-    private func resultWords(_ r: Position.Result, resigned: Bool) -> (String, String, String, UIColor) {
-        let desc = resigned ? "You resigned." : r.description
+    private func resultWords(_ e: GameEnd) -> (String, String, UIColor) {
+        guard let w = e.winner else { return ("Draw", "equal.circle.fill", Palette.subtext) }
         switch game.mode {
-        case .passPlay:
-            if case .checkmate(let w) = r { return ("\(w == .white ? "White" : "Black") wins", desc, "crown.fill", Palette.gold) }
-            return ("Draw", desc, "equal.circle.fill", Palette.subtext)
+        case .passPlay: return ("\(w == .white ? "White" : "Black") wins", "crown.fill", Palette.gold)
         case .bot(_, let humanWhite):
             let me: Color = humanWhite ? .white : .black
-            if case .checkmate(let w) = r {
-                return w == me ? ("You won!", desc, "crown.fill", Palette.gold) : ("You lost", desc, "flag.fill", Palette.danger)
-            }
-            return ("Draw", desc, "equal.circle.fill", Palette.subtext)
+            return w == me ? ("You won!", "crown.fill", Palette.gold) : ("You lost", "flag.fill", Palette.danger)
         }
     }
 
@@ -585,7 +794,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
         let card = UIView()
         card.backgroundColor = Palette.card
-        card.roundCorners(24)
+        card.roundCorners(20)
         card.layer.borderWidth = 1; card.layer.borderColor = Palette.stroke.cgColor
         host.addSubview(card)
 
@@ -593,12 +802,13 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let icon = UIImageView(image: .sym(symbol, 28, .bold)); icon.tintColor = tint; icon.contentMode = .center
         let t = UILabel(); t.text = title; t.font = .sf(26, .bold); t.textColor = Palette.text; t.textAlignment = .center
         let s = UILabel(); s.text = subtitle; s.font = .sf(15, .regular); s.textColor = Palette.subtext; s.textAlignment = .center; s.numberOfLines = 2
+        s.adjustsFontSizeToFitWidth = true; s.minimumScaleFactor = 0.8
         let review = Pill("Game Review", symbol: "chart.line.uptrend.xyaxis", style: .primary) { [weak self] in self?.openReview() }
-        let again = Pill("Rematch", symbol: "arrow.clockwise") { [weak self] in self?.rematch() }
+        let again = Pill("Rematch", symbol: "arrow.clockwise") { [weak self] in self?.newGame(swap: true) }
         let home = Pill("Home", symbol: "house") { [weak self] in self?.navigationController?.popViewController(animated: true) }
         for v in [badge, icon, t, s, review, again, home] as [UIView] { card.addSubview(v) }
 
-        let w = min(330, view.bounds.width - 40)
+        let w = min(330, view.bounds.width - 32)
         card.frame = CGRect(x: (view.bounds.width - w) / 2, y: 0, width: w, height: 300)
         card.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         badge.frame = CGRect(x: (w - 60) / 2, y: 22, width: 60, height: 60); icon.frame = badge.frame
@@ -610,10 +820,10 @@ final class GameVC: UIViewController, BoardViewDelegate {
         home.frame = CGRect(x: 18 + half + 10, y: 234, width: half, height: 46)
 
         host.alpha = 0
-        card.transform = CGAffineTransform(scaleX: 0.88, y: 0.88)
+        card.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
         view.addSubview(host)
         resultSheet = host
-        UIView.animate(withDuration: 0.4, delay: 0.15, usingSpringWithDamping: 0.75, initialSpringVelocity: 0.5, options: []) {
+        UIView.animate(withDuration: 0.3, delay: 0.1, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.5, options: []) {
             host.alpha = 1; card.transform = .identity
         }
     }
@@ -631,26 +841,14 @@ final class GameVC: UIViewController, BoardViewDelegate {
         navigationController?.pushViewController(ReviewVC(startFEN: game.startFEN, moves: game.moves, humanWhite: humanWhite), animated: true)
     }
 
-    private func rematch() {
-        let fresh: Game
-        var wb = whiteBottom
-        switch game.mode {
-        case .passPlay: fresh = Game(mode: .passPlay); wb = true
-        case .bot(let level, let humanWhite):
-            fresh = Game(mode: .bot(level: level, humanWhite: !humanWhite)); wb = !humanWhite   // swap colours
-        }
-        let vc = GameVC(game: fresh, whiteBottom: wb, coach: coachOn)
-        if var stack = navigationController?.viewControllers { stack.removeLast(); stack.append(vc); navigationController?.setViewControllers(stack, animated: true) }
-    }
-
-    private func recordStats(_ r: Position.Result) {
+    private func recordStats(_ e: GameEnd) {
         switch game.mode {
         case .passPlay:
             Store.recordPassPlay()
         case .bot(let level, let humanWhite):
             let humanColor: Color = humanWhite ? .white : .black
             var outcome = 2
-            if case .checkmate(let winner) = r { outcome = winner == humanColor ? 0 : 1 }
+            if let w = e.winner { outcome = w == humanColor ? 0 : 1 }
             Store.recordBot(level: level.rawValue, outcome: outcome)
         }
     }
@@ -666,52 +864,6 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     private func lastMovePair() -> (Int, Int)? { game.history.last.map { ($0.move.from, $0.move.to) } }
     private func checkSquare() -> Int? { game.position.isCheck ? game.position.kingSquare[game.sideToMove.rawValue] : nil }
-
-    // MARK: Promotion
-
-    private func presentPromotion(color: Color, completion: @escaping (Kind?) -> Void) {
-        let overlay = UIView(frame: view.bounds)
-        overlay.alpha = 0
-        let dimmer = UIControl(frame: overlay.bounds)
-        dimmer.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-        dimmer.addAction(UIAction { [weak self] _ in self?.dismissOverlay(overlay); completion(nil) }, for: .touchUpInside)
-        overlay.addSubview(dimmer)
-
-        let card = UIView()
-        card.backgroundColor = Palette.card
-        card.roundCorners(20)
-        card.layer.borderWidth = 1; card.layer.borderColor = Palette.stroke.cgColor
-        overlay.addSubview(card)
-        let title = UILabel()
-        title.text = "Promote to"
-        title.textColor = Palette.text
-        title.font = .sf(17, .semibold)
-        title.textAlignment = .center
-        card.addSubview(title)
-
-        let cardW: CGFloat = min(320, view.bounds.width - 40)
-        let cellW = (cardW - 24 - 30) / 4
-        for (i, k) in [Kind.queen, .rook, .bishop, .knight].enumerated() {
-            let b = PressControl()
-            b.backgroundColor = Palette.card2
-            b.roundCorners(14)
-            let iv = UIImageView(image: Pieces.image(for: Piece(color: color, kind: k), cell: cellW - 8))
-            iv.frame = CGRect(x: 4, y: 4, width: cellW - 8, height: cellW - 8)
-            b.addSubview(iv)
-            b.frame = CGRect(x: 12 + CGFloat(i) * (cellW + 10), y: 50, width: cellW, height: cellW)
-            b.addAction(UIAction { [weak self] _ in self?.dismissOverlay(overlay); completion(k) }, for: .touchUpInside)
-            card.addSubview(b)
-        }
-        card.frame = CGRect(x: (view.bounds.width - cardW) / 2, y: 0, width: cardW, height: 62 + cellW)
-        card.center = boardView.center
-        title.frame = CGRect(x: 12, y: 14, width: cardW - 24, height: 24)
-        view.addSubview(overlay)
-        UIView.animate(withDuration: 0.18) { overlay.alpha = 1 }
-    }
-
-    private func dismissOverlay(_ overlay: UIView) {
-        UIView.animate(withDuration: 0.15, animations: { overlay.alpha = 0 }) { _ in overlay.removeFromSuperview() }
-    }
 }
 
 // MARK: - Bot personalities (names and blurbs for the four levels)
@@ -744,16 +896,32 @@ extension Game {
     }
 }
 
-// Describe a game result in words (used by the status line and the end card).
+extension Position {
+    /// True if `c` has nothing left that could ever deliver checkmate (a bare king, or king + one minor piece
+    /// against a bare king). Used for the "flag but can't win" draw rule.
+    func cannotMate(_ c: Color) -> Bool {
+        var minors = 0, others = 0, opponentPieces = 0
+        for sq in 0..<64 {
+            guard let p = board[sq], p.kind != .king else { continue }
+            if p.color == c {
+                if p.kind == .knight || p.kind == .bishop { minors += 1 } else { others += 1 }
+            } else { opponentPieces += 1 }
+        }
+        if others > 0 || minors > 1 { return false }
+        return minors == 0 || opponentPieces == 0
+    }
+}
+
+// Describe a game result in words (used by Review and saved summaries).
 extension Position.Result {
     var description: String {
         switch self {
         case .ongoing: return ""
         case .checkmate(let w): return "Checkmate — \(w == .white ? "White" : "Black") wins."
         case .stalemate: return "Stalemate — it's a draw."
-        case .threefold: return "Draw by repetition."
+        case .threefold: return "Draw by threefold repetition."
         case .fiftyMove: return "Draw by the fifty-move rule."
-        case .insufficient: return "Draw — not enough material to mate."
+        case .insufficient: return "Draw — not enough material to checkmate."
         }
     }
 }

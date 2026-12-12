@@ -1,0 +1,1921 @@
+{
+ "version": 1,
+ "slots": {
+  "piece": "A piece name, e.g. \"knight\" (lowercase).",
+  "square": "A board square, e.g. \"e5\".",
+  "move": "The move just played, in SAN, e.g. \"Nxe5\".",
+  "best": "The engine's best move in SAN.",
+  "threat": "The opponent's threatened move in SAN.",
+  "target": "The piece that is attacked or won, e.g. \"queen\".",
+  "opening": "An opening name, e.g. \"Sicilian Defence\".",
+  "gain": "What is won, e.g. \"a rook\" or \"the queen\".",
+  "mate_in": "Number of moves to forced mate, e.g. \"3\"."
+ },
+ "coaches": {
+  "hype": {
+   "name": "Hype",
+   "tagline": "Loud, loyal and losing it over every sacrifice."
+  },
+  "sage": {
+   "name": "Sage",
+   "tagline": "Calm explanations, one idea at a time."
+  },
+  "grandpa": {
+   "name": "Grandpa",
+   "tagline": "Seen it all. Grumbles about most of it. Proud of you anyway."
+  }
+ },
+ "situations": {
+  "blunder": {
+   "when": "The player's move ({move}) is a blunder that loses a lot; the engine's best move was {best}.",
+   "slots": [
+    "move",
+    "best"
+   ],
+   "hype": [
+    "NOOO. {move}?! That just handed over the game. {best} was sitting RIGHT there.",
+    "I need a minute. {move} is a blunder, and {best} would have kept everything together.",
+    "Chat, we lost a soldier. {move} drops the ball hard — {best} was the move.",
+    "{move}... my heart. Rewind it in your head and play {best} instead.",
+    "That's a BIG oops. {move} lets the other side in; {best} slams the door shut.",
+    "Somebody hold me. {move} turns a fine game into a fire drill. {best} was calm and strong.",
+    "Plot twist nobody asked for: {move}. The engine screams {best} — and so do I.",
+    "{move} is the kind of move we laugh about later. Right now? {best} was the play."
+   ],
+   "sage": [
+    "{move} is a blunder: it gives away too much. {best} was the move that held the position.",
+    "Before {move}, ask what your opponent can do next. {best} kept your pieces protected.",
+    "{move} changes the evaluation sharply. Compare it with {best} to see what was missed.",
+    "This happens to everyone. {move} overlooks a reply; {best} would have avoided it.",
+    "Try a quick blunder check: after {move}, what is attacked? {best} answered that question.",
+    "{move} loosens your position at a critical moment. {best} kept the balance.",
+    "The key idea was {best}. {move} misses it, so let's look at why it matters.",
+    "{move} is a costly slip, but the lesson is clear: checks, captures and threats first — that leads to {best}."
+   ],
+   "grandpa": [
+    "{move}. Hm. I've seen worse, but not since lunch. {best} was the move.",
+    "You played {move}? My knees hurt less than that move. {best}, child.",
+    "{move} gives it all away. {best} was right in front of your nose.",
+    "Ah, {move}. Bold. Wrong, but bold. {best} would have kept you in the game.",
+    "I'll pretend I didn't see {move}. Next time, look at {best} first.",
+    "{move}? Fine. Everyone blunders. Masters just blunder less. {best} was the move.",
+    "Back in my day we checked a move twice before playing it. {move} needed that. {best} was there.",
+    "That {move} cost you plenty. {best} was quiet and correct. Quiet and correct wins."
+   ]
+  },
+  "mistake": {
+   "when": "The player's move ({move}) is a mistake that clearly worsens the position; the best move was {best}.",
+   "slots": [
+    "move",
+    "best"
+   ],
+   "hype": [
+    "{move} hurts a little. Not a disaster, but {best} was clearly stronger.",
+    "Ooh, {move} gives up some ground. {best} was the cleaner shot.",
+    "Okay okay, {move} is a mistake. We bounce back. {best} was the move to find.",
+    "{move}? The engine just frowned at us. {best} keeps the pressure ON.",
+    "Small leak after {move}. Patch it fast — and remember {best} for next time.",
+    "{move} lets them breathe. {best} would have kept them squirming.",
+    "Not the worst, not the best: {move} is a mistake. {best} was the spicy correct one.",
+    "I gasped at {move}. Quietly. {best} was the move, but we're still alive."
+   ],
+   "sage": [
+    "{move} is a mistake: it gives your opponent an easier game. {best} kept more control.",
+    "After {move}, the position is harder to hold. {best} was a more solid choice.",
+    "{move} misses a stronger idea. Look at what {best} does to your opponent's pieces.",
+    "A mistake like {move} is useful to study. {best} improves your position without risk.",
+    "{move} lets your opponent improve with tempo. {best} would have taken that chance away.",
+    "Compare the two: {move} versus {best}. The second keeps your pieces working together.",
+    "{move} isn't losing, but it costs something real. {best} was the more accurate path.",
+    "When you are unsure, prefer safe moves like {best}. {move} left a weakness open."
+   ],
+   "grandpa": [
+    "{move}. Not a catastrophe. Just a regular mistake. {best} was better.",
+    "You had {best} and chose {move}. I won't say anything. I'll just sigh.",
+    "{move} costs you. Small, but it adds up. Look for {best} next time.",
+    "Hmph. {move}. You'll learn. {best} is what a grown-up plays.",
+    "{move} gave them a free move. I don't give anyone free moves. {best}.",
+    "Mistake. {move}. I've made thousands myself. {best} was the right one here.",
+    "I'd have played {best}. You played {move}. That's why I'm the old one.",
+    "{move}? Your opponent thanks you. I don't. {best} was there."
+   ]
+  },
+  "inaccuracy": {
+   "when": "The player's move ({move}) is slightly imprecise; {best} was a little better.",
+   "slots": [
+    "move",
+    "best"
+   ],
+   "hype": [
+    "{move} is fine-ish. Like, B-minus. {best} was the A-plus.",
+    "Tiny wobble with {move}. {best} squeezed out a little more juice.",
+    "Not bad! But {move} leaves something on the table. {best} grabs it.",
+    "{move} works, I guess. {best} was the move the engine was hyped about though.",
+    "Little inaccuracy, {move}. Nobody panic. {best} was just a touch sharper.",
+    "{move}? Solid-ish. {best} was the flex move.",
+    "The vibes after {move} are okay, but {best} had better vibes. Engine-certified.",
+    "I won't roast {move} too hard. It's an inaccuracy. {best} was a bit cleaner."
+   ],
+   "sage": [
+    "{move} is playable but slightly imprecise. {best} made better use of the position.",
+    "A small inaccuracy: {move}. {best} keeps a bit more pressure.",
+    "{move} is reasonable, but {best} improves a piece that was doing less.",
+    "There's nothing wrong with {move} in spirit. {best} simply reaches the goal more efficiently.",
+    "{move} gives your opponent a little extra time. {best} was more precise.",
+    "{best} is a touch stronger than {move}; try to see what it adds.",
+    "{move} is an inaccuracy, not a mistake. Study {best} to sharpen your sense of timing.",
+    "Good instinct, slightly off in execution. {best} was cleaner than {move}."
+   ],
+   "grandpa": [
+    "{move}. Close. Not quite. {best}.",
+    "Eh, {move} will do. {best} would have done better.",
+    "A little loose, that {move}. {best} is tighter.",
+    "{move}? It won't kill you. {best} would have helped you.",
+    "I see what you wanted with {move}. {best} gets it faster.",
+    "{move} — the sort of move people play while thinking about dinner. {best}.",
+    "Not wrong. Not right. {move}. The right one was {best}.",
+    "{move} is fine for the park. In a real game, {best}."
+   ]
+  },
+  "miss": {
+   "when": "The opponent just made a mistake and the player's move ({move}) failed to punish it; {best} would have.",
+   "slots": [
+    "move",
+    "best"
+   ],
+   "hype": [
+    "They LEFT THE DOOR OPEN and we played {move}! {best} was the punish.",
+    "Your opponent slipped and {move} just... waved at them. {best} cashes in.",
+    "Free stuff was on the board! {best} wins it. {move} walks right past.",
+    "Missed it! After their mistake, {best} was the hammer. {move} was a pillow.",
+    "The gift was wrapped and everything. {best}! Not {move}. Next time we pounce.",
+    "{move}?? They slipped first and you let them off. {best} was the answer.",
+    "I was ready to scream for {best}. Instead, {move}. My throat thanks you, my heart doesn't.",
+    "Big chance missed. {best} punishes their last move, {move} lets them escape."
+   ],
+   "sage": [
+    "Your opponent made a mistake, and {best} would have punished it. {move} lets them recover.",
+    "When the opponent errs, look for forcing moves first. {best} was the way; {move} misses it.",
+    "{move} is natural, but the last move gave you a chance: {best}.",
+    "Ask what your opponent's last move changed. That question leads to {best} instead of {move}.",
+    "A missed opportunity. {best} exploits the weakness they just created; {move} doesn't.",
+    "{move} keeps the game going, but {best} would have turned their error into an advantage.",
+    "The position offered more after their slip. {best} was the move to take it.",
+    "It's easy to miss a chance like {best}. With practice, you'll spot it before playing {move}."
+   ],
+   "grandpa": [
+    "Your opponent tripped and you helped them up with {move}. {best} was the move.",
+    "They erred. You played {move}. I played {best} in my head and won.",
+    "Hmph. {best} was there for the taking. Nobody gives you chances twice.",
+    "{move}? Their mistake was begging for {best}.",
+    "The punishment was {best}. You chose mercy with {move}. Mercy is for Sundays.",
+    "You were handed a chance and you played {move}. {best}, kid. {best}.",
+    "I'd have pounced with {best}. You, apparently, prefer {move}.",
+    "Missed the punish. {best}. I'll write it on your hand next time."
+   ]
+  },
+  "brilliant": {
+   "when": "The player's move ({move}) is a sound sacrifice of the {piece}.",
+   "slots": [
+    "move",
+    "piece"
+   ],
+   "hype": [
+    "OH. MY. WORD. {move}! You just threw the {piece} into the fire and it WORKS!",
+    "{move} is a REAL sacrifice. Giving up the {piece} for the attack? Chef's kiss.",
+    "Clip it. Frame it. {move}. The {piece} goes and the position explodes.",
+    "I'm standing up. {move}! Sacrificing the {piece} and the engine says it's sound!",
+    "Who ARE you? {move} offers the {piece} and taking it only helps you.",
+    "{move}!! The {piece} sacrifice is legit. Sound, sharp, beautiful.",
+    "That's a highlight-reel {move}. The {piece} is bait and the trap is real.",
+    "Brilliant! {move} gives the {piece} away on purpose and the attack pays it back."
+   ],
+   "sage": [
+    "{move} is a brilliant sacrifice. Giving up the {piece} opens lines that matter more than material.",
+    "Wonderful. {move} offers the {piece}, and the engine confirms it's sound.",
+    "With {move}, you traded the {piece} for activity. That's real understanding.",
+    "{move} shows courage and calculation. The {piece} is worth less here than the initiative it buys.",
+    "Sacrifices like {move} are rare. You gave the {piece} because the position called for it.",
+    "{move} works because your other pieces are ready. The {piece} sacrifice is backed by real threats.",
+    "Remember this feeling. {move} gives up the {piece}, and the follow-up is strong.",
+    "A sound sacrifice: {move}. The {piece} is gone, but your attack is worth more."
+   ],
+   "grandpa": [
+    "{move}. Giving up the {piece}... and it's correct. Don't let it go to your head.",
+    "Well, well. {move}. A {piece} sacrifice that actually works. I'm only mildly impressed.",
+    "{move}. I would have sacrificed the {piece} too. Eventually. Good move.",
+    "{move}. You gave up the {piece} on purpose. And it's sound. Who taught you that? Oh, right. Me.",
+    "The {piece} goes with {move}, and the position sings. Fine. Fine. It's brilliant.",
+    "Don't look at me like that. Yes, {move} is brilliant. Yes, the {piece} sacrifice works.",
+    "Hmph. {move}. I see a {piece} sacrifice like that once a decade. Good eye.",
+    "{move} gives away the {piece} and gets more back. That's chess. Real chess."
+   ]
+  },
+  "great": {
+   "when": "The player's move ({move}) was the only good move in the position.",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "{move}! The ONLY move, and you found it. Clutch!",
+    "Everything else loses and you played {move}. Ice in the veins.",
+    "Tightrope walk complete. {move} was the single move that holds.",
+    "{move}!! One good move on the board and you grabbed it.",
+    "Chat, that's the only move: {move}. And they found it like it was easy.",
+    "Under pressure, {move}. That's the one. Everything else was trouble.",
+    "{move} is the needle in the haystack. FOUND IT.",
+    "Big brain alert. {move} is the only move that keeps you afloat."
+   ],
+   "sage": [
+    "{move} was the only good move here. Finding it under pressure is a real skill.",
+    "Every other move would have hurt. {move} keeps everything in place.",
+    "Well found. {move} is the single move that holds the position together.",
+    "{move} shows careful calculation. The alternatives fall short; this one doesn't.",
+    "When there's only one good move, the challenge is seeing it. You saw {move}.",
+    "{move} is precise. In critical positions like this, accuracy matters most.",
+    "A strong defence of your chances: {move} was the one move that kept the position intact.",
+    "You found {move} — the only move. Notice how checking the alternatives first paid off."
+   ],
+   "grandpa": [
+    "{move}. The only move. You found it. I'm nodding. Slightly.",
+    "Only one good move here and it was {move}. Not bad, kid.",
+    "{move}. Correct. Everything else was a cliff.",
+    "Hm. {move}. I wasn't sure you'd see it. You did.",
+    "{move}. That's the one. Took me twenty years to play moves like that.",
+    "Narrow path, {move}. You walked it. My hat is off. Well, tilted.",
+    "{move}. Precise. Don't get used to compliments.",
+    "Only {move} works here. And there it is. Fine work."
+   ]
+  },
+  "best": {
+   "when": "The player's move ({move}) matches the engine's top choice.",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "{move}! Engine move. The machine nods in approval.",
+    "{move} — that's the best move on the board. You're on fire.",
+    "Top choice! {move} is exactly what the engine wanted.",
+    "{move}. Perfect. No notes.",
+    "Best move alert: {move}. Stack a few more of these and this game is ours.",
+    "Precise! {move} is number one on the engine's list.",
+    "{move} is the move. THE move. Number one.",
+    "You and the engine agree on {move}. Who's the computer now?"
+   ],
+   "sage": [
+    "{move} is the best move. It improves your position in the most efficient way.",
+    "Exactly right: {move}. The engine's top choice.",
+    "Think about what {move} accomplishes here; that habit finds more best moves.",
+    "Well played. {move} matches the best line.",
+    "{move} — accurate and purposeful. That's the move I would recommend.",
+    "You found the top move, {move}. Trust the thinking that led you there.",
+    "{move} is best. Small choices like this decide games over time.",
+    "Perfectly played: {move} is the engine's first choice here."
+   ],
+   "grandpa": [
+    "{move}. Best move. I'd have played it faster, but still.",
+    "{move}. Correct. Write it down, it may not happen again.",
+    "Hm. {move}. The machine agrees with you. The machine and I both.",
+    "{move}. The best move. Who are you and what did you do with my student?",
+    "Best move, {move}. Don't smile, it's unbecoming.",
+    "{move}. Exactly what I would've played. Well. Close enough.",
+    "That {move} is the top move. See? You can do it when you try.",
+    "{move}. Best. Even my old eyes can see that's right."
+   ]
+  },
+  "excellent": {
+   "when": "The player's move ({move}) is excellent, very close to the engine's best.",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "{move}! Excellent stuff, super close to perfect.",
+    "Ooh, {move} is CRISP. Excellent.",
+    "{move}! Strong, clean, zero worries.",
+    "Love {move}. Excellent move, the engine barely disagrees.",
+    "{move} — that's high-quality chess right there.",
+    "Excellent! {move} keeps everything humming.",
+    "{move}. Not the absolute top, but excellent. We take those all day.",
+    "Look at {move}. That's an excellent move and you know it."
+   ],
+   "sage": [
+    "{move} is excellent — nearly as strong as the top engine choice.",
+    "A very good decision: {move}. It keeps your position healthy.",
+    "{move} is an excellent move. You're reading the position well.",
+    "{move} does its job efficiently. The engine rates it excellent.",
+    "With {move}, you stay on track. Very little separates it from the best move.",
+    "{move} is well judged. Keep trusting your understanding.",
+    "Excellent choice. {move} keeps your plans moving forward.",
+    "{move} shows good positional sense. Very close to best."
+   ],
+   "grandpa": [
+    "{move}. Excellent. I've no complaints. Note the date.",
+    "{move}. Good. Very good. Don't let it go to your head.",
+    "Hm, {move}. Excellent. Almost like someone taught you.",
+    "{move}. That's a real move. Grown-up chess.",
+    "{move}. Can't find much wrong with it. I tried.",
+    "Excellent, {move}. I'll allow myself one small nod.",
+    "{move}. Excellent. You're making me look like a good teacher.",
+    "{move}. Solid as my old armchair. Excellent."
+   ]
+  },
+  "good": {
+   "when": "The player's move ({move}) is good, though {best} was slightly better.",
+   "slots": [
+    "move",
+    "best"
+   ],
+   "hype": [
+    "{move} is a good move! {best} was a hair better, but we're vibing.",
+    "Solid! {move} works. The engine liked {best} a smidge more.",
+    "{move}, good stuff. {best} was the cherry-on-top option.",
+    "Good move with {move}. {best} was a tiny upgrade.",
+    "{move}? Approved. {best} was the bonus-points version.",
+    "Respectable {move}. {best} was shinier, but this is fine.",
+    "{move} gets the job done. {best} was the engine's fancy pick.",
+    "Good one: {move}. File {best} away for the highlight reel next time."
+   ],
+   "sage": [
+    "{move} is a good move. {best} was slightly more precise.",
+    "{move} is sound. For comparison, take a look at {best} afterwards.",
+    "Good choice. {move} works, though {best} would have been the top pick.",
+    "{move} is fine. Studying {best} will show you a small extra idea.",
+    "{move} keeps you on track. {best} was a touch stronger.",
+    "A good, practical move: {move}. The engine preferred {best} by a small margin.",
+    "Nothing wrong with {move}. {best} is worth a look when you review.",
+    "{move} is a good move. The difference with {best} is small but instructive."
+   ],
+   "grandpa": [
+    "{move}. Good. {best} was better, but good.",
+    "{move}? Fine. Respectable. {best} would've made me smile.",
+    "Good move, {move}. I'd have played {best}. I'm old, I have opinions.",
+    "{move}. Acceptable. {best} was a shade sharper.",
+    "{move}. Good enough to keep me quiet. Almost. {best}.",
+    "Hmph. {move} is good. {best} is what I'd teach.",
+    "{move}. A good move. The great move was {best}.",
+    "{move}. Sensible. {best} was a little better."
+   ]
+  },
+  "book": {
+   "when": "The player's move ({move}) is a known theory move in the {opening}.",
+   "slots": [
+    "move",
+    "opening"
+   ],
+   "hype": [
+    "{move}! Straight out of the {opening} playbook. We studied!",
+    "Book move! {move} is pure {opening} theory.",
+    "{move} in the {opening}. Textbook. Literally.",
+    "The {opening} gods approve of {move}.",
+    "{move} is main-line {opening}. You know your stuff!",
+    "Theory check: {move} in the {opening}. PASSED.",
+    "{move}! That's how the {opening} is supposed to go.",
+    "We're in the books with {move}. {opening} theory all the way."
+   ],
+   "sage": [
+    "{move} is a book move in the {opening}. Well known and reliable.",
+    "{move} follows established {opening} theory.",
+    "Good: {move} is a standard continuation in the {opening}.",
+    "{move} is a known move in the {opening}. Try to remember the idea behind it, not just the move.",
+    "Theory says {move} here in the {opening}. You're on familiar ground.",
+    "{move} is book. The {opening} rewards understanding the plans that follow.",
+    "A classic {opening} move: {move}. Players have trusted it for generations.",
+    "{move} keeps you in {opening} theory, where the plans are well tested."
+   ],
+   "grandpa": [
+    "{move}. Book move in the {opening}. I played it before you were born.",
+    "{move}. Standard {opening}. Nothing new under the sun.",
+    "Ah, the {opening}. {move}. They've played that since my hair was dark.",
+    "{move}. Book. Good. Now let's see if you know what comes after.",
+    "{opening} with {move}. Correct. Memorising is easy; understanding takes decades.",
+    "{move}. That's theory. Theory is just old men's moves, written down.",
+    "{move} in the {opening}. Fine. Every club player knows that one.",
+    "{move}. Book. I kept my own notes on the {opening} in pencil, you know."
+   ]
+  },
+  "missed_mate": {
+   "when": "The player had a forced mate in {mate_in} starting with {best} but played {move}.",
+   "slots": [
+    "move",
+    "best",
+    "mate_in"
+   ],
+   "hype": [
+    "THERE WAS MATE! {best} forced mate in {mate_in}! We played {move}!",
+    "Mate in {mate_in} was on the board. {best}. I'm literally on the floor.",
+    "{move}?? {best} wins on the spot — mate in {mate_in}!",
+    "Checkmate was RIGHT THERE. {best}, mate in {mate_in}. Ugh!",
+    "The king was trapped! {best} forces mate in {mate_in}. Next time we finish it.",
+    "You had mate in {mate_in} starting with {best}. {move} lets the king breathe.",
+    "{best} meant mate in {mate_in}. {move} means the game goes on. Pain.",
+    "Finishing move missed! {best} and it's mate in {mate_in}."
+   ],
+   "sage": [
+    "There was a forced mate in {mate_in} starting with {best}. {move} misses it.",
+    "Always look for checks first. {best} begins a mate in {mate_in}.",
+    "{best} would have forced checkmate in {mate_in}. Let's review that pattern.",
+    "{move} is understandable, but {best} leads to mate in {mate_in}.",
+    "The enemy king had few escape squares. {best} forces mate in {mate_in}.",
+    "A missed mate in {mate_in}: {best}. Patterns like this get easier with puzzles.",
+    "When the king is boxed in, count the forcing moves. {best} mates in {mate_in}.",
+    "{best} was the winning start — mate in {mate_in}. {move} gives the defence a chance."
+   ],
+   "grandpa": [
+    "Mate in {mate_in}. {best}. You played {move}. I need to sit down. I am sitting down.",
+    "{best} mates in {mate_in}. Even my cat saw it.",
+    "You had the king in a box and played {move}. {best}, mate in {mate_in}.",
+    "Mate in {mate_in} with {best}. I'll write it on the fridge.",
+    "{move}? The king was begging. {best}. Mate in {mate_in}.",
+    "Back in my day, missing a mate in {mate_in} meant you bought the coffee. {best}.",
+    "{best} starts mate in {mate_in}. Checks first, always. How many times do I say it?",
+    "A mate in {mate_in}, gone. {best}. Look for checks, child."
+   ]
+  },
+  "hung_queen": {
+   "when": "The player's move ({move}) leaves their queen undefended and capturable on {square}.",
+   "slots": [
+    "move",
+    "square"
+   ],
+   "hype": [
+    "WAIT. The queen on {square} is just... hanging. After {move}. NOOO.",
+    "{move} left your queen on {square} totally unprotected. My heart!",
+    "Queen on {square}, free for the taking after {move}. Somebody call for help.",
+    "Red alert! {move} hangs the queen on {square}!",
+    "The queen is out there on {square} with NO bodyguards. {move} was rough.",
+    "{move} and the queen on {square} is just sitting in the open. Ouch.",
+    "I'm not crying, you're crying. {move} hangs the queen on {square}.",
+    "Biggest piece, biggest oops. The queen on {square} hangs after {move}."
+   ],
+   "sage": [
+    "After {move}, your queen on {square} can be captured for free.",
+    "{move} leaves the queen on {square} undefended. Check where your queen stands after each move.",
+    "Your queen on {square} is hanging. Before moving, ask: what does my opponent attack?",
+    "{move} allows your opponent to take the queen on {square}. That's a serious loss.",
+    "The queen on {square} lost its protection with {move}. Let's learn from this one.",
+    "Losing the queen happens to everyone once. After {move}, the queen on {square} is exposed.",
+    "{move} walks into a capture on {square}. A quick safety check would have spotted it.",
+    "The queen is your most valuable piece. After {move}, it's unprotected on {square}."
+   ],
+   "grandpa": [
+    "Your queen on {square}. Hanging. Like my laundry.",
+    "{move}. And the queen on {square} says goodbye.",
+    "Hmph. Queen on {square}, free. Your opponent is having a lovely day.",
+    "{move}? The queen is your best piece, not a gift on {square}.",
+    "You left the queen on {square}. Unprotected. I'm going to need a nap.",
+    "{move} hangs the queen on {square}. I did that once. Just once. I still remember it.",
+    "The queen on {square} is up for grabs. Look before you leap, child.",
+    "{move}. Queen on {square}. Undefended. I've seen it all now."
+   ]
+  },
+  "hung_piece": {
+   "when": "The player's move ({move}) leaves their {piece} on {square} undefended and capturable.",
+   "slots": [
+    "move",
+    "piece",
+    "square"
+   ],
+   "hype": [
+    "Uh oh. {move} leaves the {piece} on {square} hanging.",
+    "The {piece} on {square} is unguarded after {move}. Free snack for them.",
+    "{move} hangs the {piece}! {square} needs backup!",
+    "Nobody's guarding the {piece} on {square}. {move} forgot about it.",
+    "Lonely {piece} on {square}. After {move}, it's just up for grabs.",
+    "{move}?! The {piece} on {square} is left out to dry.",
+    "We dropped a {piece}! {square} was unprotected after {move}.",
+    "Free {piece} on {square} alert. {move} was a bit too hasty."
+   ],
+   "sage": [
+    "After {move}, your {piece} on {square} is undefended and can be captured.",
+    "{move} leaves the {piece} on {square} without protection. Check every piece's safety before moving.",
+    "The {piece} on {square} is hanging. A quick scan of attacked squares helps avoid this.",
+    "Your {piece} on {square} became an easy target after {move}.",
+    "Losing a {piece} for nothing hurts. After {move}, {square} is not protected.",
+    "Ask yourself after each move: which of my pieces can be taken? Here, the {piece} on {square}.",
+    "{move} gives your opponent a free {piece} on {square}.",
+    "The {piece} on {square} needs a guard. {move} didn't provide one."
+   ],
+   "grandpa": [
+    "{move}. And the {piece} on {square} is just lying around.",
+    "Your {piece} on {square}. Free. Generosity is a virtue, but not in chess.",
+    "Hm. {move} hangs the {piece}. {square} was not a safe spot.",
+    "You left the {piece} on {square} alone. Pieces get lonely. And captured.",
+    "{move}? The {piece} on {square} would like a word.",
+    "A free {piece} on {square}. Your opponent sends their regards.",
+    "I count my pieces every move. You should count the {piece} on {square}.",
+    "{move}. One {piece} on {square}, unguarded. Tsk."
+   ]
+  },
+  "fork_found": {
+   "when": "The player's move ({move}) uses their {piece} to attack two enemy pieces at once, winning the {target}.",
+   "slots": [
+    "move",
+    "piece",
+    "target"
+   ],
+   "hype": [
+    "FORK! {move} and the {piece} hits two things at once — the {target} is in trouble!",
+    "{move}! Your {piece} attacks two pieces. They can't save both. Bye-bye, {target}.",
+    "Double attack! {move} forks, and the {target} is going down.",
+    "That {piece} is on a double-duty mission! {move}, fork, the {target} falls.",
+    "{move}!! Two targets, one {piece}. Fork city.",
+    "Look at the {piece} go! {move} attacks two pieces and wins the {target}.",
+    "Fork found! {move} — they move one, you grab the {target}.",
+    "One {piece}, two victims. {move} wins the {target}. Delicious."
+   ],
+   "sage": [
+    "{move} is a fork: your {piece} attacks two pieces at once, and the {target} will fall.",
+    "Well spotted. With {move}, the {piece} creates a double attack and wins the {target}.",
+    "A fork happens when one piece attacks two. {move} does exactly that; the {target} can't be saved.",
+    "{move} uses the {piece} to hit two targets. Your opponent can only rescue one — you win the {target}.",
+    "Forks are powerful because they overload the defence. {move} wins the {target}.",
+    "Your {piece} fork with {move} is a clean tactic. The {target} is lost for them.",
+    "{move} sets up a fork. Watch for double attacks with every {piece} you have.",
+    "Nice tactic. {move}: one {piece}, two targets, and the {target} is yours."
+   ],
+   "grandpa": [
+    "{move}. A fork. The {piece} attacks two, the {target} goes. Classic.",
+    "Hm. Fork with the {piece}. {move}. I taught you that.",
+    "{move}. The {target} is lost. A fork is the oldest trick there is.",
+    "A {piece} fork, {move}. They'll lose the {target}. Good.",
+    "{move}. Two birds, one {piece}. The {target} is yours.",
+    "{move}. Fork. The {target} can't run. Lovely, if I'm honest.",
+    "Fork. {move}. Now collect the {target}.",
+    "{move}. The {piece} forks. The {target} can pack its bags."
+   ]
+  },
+  "pin_found": {
+   "when": "The player's move ({move}) pins the enemy {piece}: it cannot move without exposing the more valuable {target} behind it.",
+   "slots": [
+    "move",
+    "piece",
+    "target"
+   ],
+   "hype": [
+    "{move} PINS the {piece}! It can't move without exposing the {target}.",
+    "Pinned! The {piece} is stuck in front of the {target} after {move}.",
+    "{move} and the {piece} is frozen. Move it and the {target} gets hit.",
+    "Love the pin. {move} glues the {piece} to the {target}.",
+    "The {piece} isn't going anywhere. {move} pins it to the {target}!",
+    "{move}! Pin! Now pile up on that stuck {piece}.",
+    "That {piece} just became a statue. {move}, pinned to the {target}.",
+    "Pin found! {move}. The {piece} is shielding the {target} and can't escape."
+   ],
+   "sage": [
+    "{move} creates a pin: the {piece} can't move without exposing the {target} behind it.",
+    "Good pin. After {move}, the {piece} is tied to shielding the {target}.",
+    "A pinned piece is a weak piece. {move} pins the {piece} against the {target}.",
+    "With {move}, the {piece} is pinned. Consider adding more pressure to it next.",
+    "{move} uses a line to pin the {piece} to the {target}. That restricts your opponent a lot.",
+    "Pins are about what stands behind. Here the {target} sits behind the {piece}, and {move} uses it.",
+    "A piece pinned to its king can't legally move at all. Here, {move} pins the {piece} to the {target}.",
+    "{move} pins the {piece}. Pinned pieces make poor defenders — keep that in mind."
+   ],
+   "grandpa": [
+    "{move}. The {piece} is pinned to the {target}. Now squeeze.",
+    "A pin. {move}. The {piece} can't budge. Good.",
+    "{move}. Pinned {piece}, {target} behind it. I like it.",
+    "Hm. {move} pins the {piece}. Now attack it again. That's how pins pay.",
+    "The {piece} is stuck in front of the {target}. {move}. Lovely.",
+    "{move}. That {piece} is like me on a Monday. Not going anywhere.",
+    "{move}. Pin. The {piece} is frozen. Don't let them break it.",
+    "Pin on the {piece}, {target} behind. {move}. Textbook."
+   ]
+  },
+  "skewer_found": {
+   "when": "The player's move ({move}) attacks the more valuable enemy {piece} in front; when it moves, the {target} behind it is won.",
+   "slots": [
+    "move",
+    "piece",
+    "target"
+   ],
+   "hype": [
+    "SKEWER! {move} hits the {piece}, it has to move, and the {target} behind it falls!",
+    "{move}! The {piece} runs and the {target} gets skewered. Kebab chess!",
+    "Big piece in front, {target} behind. {move} wins it. SKEWER!",
+    "{move}. The {piece} must step aside — and the {target} is all yours.",
+    "Through the {piece} and into the {target}! {move} is a skewer!",
+    "Skewered! {move} attacks the {piece}; once it moves, grab the {target}.",
+    "{move}! Their {piece} is in the way and the {target} pays the price.",
+    "Line them up, knock them down. {move} skewers the {piece} and the {target}."
+   ],
+   "sage": [
+    "{move} is a skewer: the valuable {piece} in front must move, exposing the {target} behind.",
+    "A skewer is a reverse pin. {move} attacks the {piece}, and when it moves, the {target} is lost.",
+    "Nicely seen. After {move}, the {piece} has to step aside and you win the {target}.",
+    "{move} works because the {piece} and the {target} stand on the same line.",
+    "Skewers often appear when a king or queen is lined up with another piece. {move} uses that.",
+    "With {move}, you attack the more valuable {piece} first; the {target} behind it is the real prize.",
+    "{move}. The {piece} cannot stay, so the {target} falls. That's the power of a skewer.",
+    "Look for pieces on the same diagonal, rank or file. {move} found the {piece} and {target} lined up."
+   ],
+   "grandpa": [
+    "{move}. Skewer. The {piece} moves, the {target} goes. Simple.",
+    "Hm. {move}. Skewered the {piece} through to the {target}. I approve.",
+    "{move}. The {piece} steps aside and you eat the {target}.",
+    "A skewer with {move}. Like a kebab, but with a {target} at the end.",
+    "{move}. When the {piece} and {target} line up, you strike. Correct.",
+    "{move}. Your opponent forgot that big pieces shouldn't stand in front of others.",
+    "Skewer. {move}. The {target} is yours once the {piece} runs.",
+    "{move}. Big piece in front, {target} behind. I've played that a hundred times."
+   ]
+  },
+  "discovered_attack": {
+   "when": "The player's move ({move}) moves the {piece} out of a line, revealing an attack by the piece behind it on the enemy {target}.",
+   "slots": [
+    "move",
+    "piece",
+    "target"
+   ],
+   "hype": [
+    "DISCOVERED ATTACK! The {piece} moves with {move} and BOOM, the {target} is under fire.",
+    "{move}! The {piece} steps out of the way and unleashes an attack on the {target}.",
+    "Surprise from behind! {move} uncovers a hit on the {target}.",
+    "The {piece} moves, the line opens, the {target} panics. {move}!",
+    "{move} is sneaky! Two threats at once, and the {target} is exposed.",
+    "Hidden attacker revealed! After {move}, the {target} is hanging by a thread.",
+    "Peekaboo! {move} moves the {piece} and the {target} gets hit by the piece behind it.",
+    "{move}! They can't handle the {piece} AND the uncovered attack on the {target}."
+   ],
+   "sage": [
+    "{move} is a discovered attack: moving the {piece} opens a line onto the {target}.",
+    "Discovered attacks are strong because two pieces act at once. {move} targets the {target}.",
+    "With {move}, the {piece} gets out of the way and a hidden attack on the {target} appears.",
+    "{move}. Your opponent must deal with the moved {piece} and the newly attacked {target}.",
+    "Line up a piece behind another, then move the front one. {move} does that against the {target}.",
+    "{move} unmasks an attack on the {target}. If the {piece} threatens something too, even better.",
+    "Well played. {move} reveals a line toward the {target} that was blocked a moment ago.",
+    "{move} creates a discovered attack. The {target} is now attacked through the {piece}'s old square."
+   ],
+   "grandpa": [
+    "{move}. Discovered attack. The {piece} moves and the {target} gets a surprise.",
+    "Hm. {move}. Nobody watches the piece in the back. Now the {target} pays.",
+    "{move}. Unmasked the line. The {target} didn't see it coming.",
+    "Discovered attack with the {piece}. {move}. Sneaky. I like sneaky.",
+    "{move}. Two threats for the price of one. The {target} is in trouble.",
+    "The {piece} steps aside, the {target} feels the draft. {move}. Good.",
+    "{move}. That's how we did it in the old club. Quiet move, loud threat on the {target}.",
+    "{move}. Discovered attack. Your opponent now regrets where the {target} stands."
+   ]
+  },
+  "won_material": {
+   "when": "The player's move ({move}) wins material: {gain}.",
+   "slots": [
+    "move",
+    "gain"
+   ],
+   "hype": [
+    "{move} and you win {gain}! Profit!",
+    "Cha-ching! {gain} in the bag after {move}.",
+    "We're UP {gain}! {move} did the trick.",
+    "{move}. Collect {gain}. Thank you very much.",
+    "Material lead! {move} grabs {gain}.",
+    "{gain} for free? Don't mind if I do. {move}!",
+    "{move} wins {gain}. Now trade down and bring it home.",
+    "Look at that haul — {gain} after {move}. Big."
+   ],
+   "sage": [
+    "{move} wins {gain}. Now simplify and use your extra material.",
+    "Good: after {move}, you're up {gain}. Trading pieces will help you convert.",
+    "You've won {gain} with {move}. Stay careful — the side ahead should avoid counterplay.",
+    "{move} picks up {gain}. Material advantages grow when you trade down.",
+    "Winning {gain} with {move} changes the game. Keep your king safe and your pieces together.",
+    "{move} gains {gain}. Take a breath and look for your opponent's threats now.",
+    "With {gain} extra after {move}, you can afford to play solidly.",
+    "{move} is rewarded with {gain}. Well calculated."
+   ],
+   "grandpa": [
+    "{move}. You won {gain}. Now don't give it back. That's the hard part.",
+    "{gain}, pocketed. {move}. Good. Now trade.",
+    "Hm. {move} picks up {gain}. Don't celebrate yet.",
+    "{move}. {gain} up. Now play like a boring old man. Like me.",
+    "You won {gain}. {move}. I'll allow a small smile.",
+    "{move}. {gain} in the bank. Interest compounds, child.",
+    "{gain} up after {move}. Now no heroics. Trade and win.",
+    "{move}. Collected {gain}. That's how you pay the bills."
+   ]
+  },
+  "sacrifice_declined": {
+   "when": "The opponent refused the player's offered {piece}, playing {move} instead of capturing it.",
+   "slots": [
+    "move",
+    "piece"
+   ],
+   "hype": [
+    "They said NO THANKS to the {piece}! {move} declines the sac.",
+    "Too scary! They played {move} and refused to touch the {piece}.",
+    "{move}. The {piece} offer is declined. They smell danger.",
+    "Your {piece} is still standing there, untouched. {move} — they backed off!",
+    "Declined! {move}. They wanted no part of that {piece}.",
+    "They looked at the {piece}, thought about it, and played {move}. Respect the fear.",
+    "No bite! {move} keeps their hands off the {piece}.",
+    "The {piece} sac gets ghosted. {move}. Your pressure stays!"
+   ],
+   "sage": [
+    "Your opponent declined the {piece} with {move}. The offer still put pressure on them.",
+    "{move} refuses the {piece}. Now check whether the {piece} itself is safe.",
+    "The sacrifice was declined with {move}. Sometimes that's the best defence.",
+    "{move} leaves the {piece} untaken. Keep the initiative while your opponent is cautious.",
+    "Declining with {move} shows respect for your attack. Your {piece} is still active.",
+    "After {move}, the {piece} remains. Ask: is it still attacked, and can it do more damage?",
+    "Your {piece} offer was turned down by {move}. That often means the threat was real.",
+    "{move} avoids taking the {piece}. Look for a way to make the offer even stronger."
+   ],
+   "grandpa": [
+    "They didn't take the {piece}. {move}. Smart opponent. Annoying.",
+    "Hm. {move}. They declined the {piece}. Now what, hotshot?",
+    "{move}. The {piece} is still there, staring at them.",
+    "Declined with {move}. Cautious people often live longer.",
+    "{move}. They refused your {piece}. Don't be offended. Be dangerous.",
+    "The {piece} offer, rejected with {move}. Keep the pressure on.",
+    "{move}. Your opponent doesn't want the {piece}. Make them regret it.",
+    "Hmph. {move}. Turned down the {piece}. Now that {piece} must earn its keep."
+   ]
+  },
+  "castled": {
+   "when": "The player castled ({move}).",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "{move}! King's tucked in, safe and cozy. Let's GO.",
+    "Castle time! {move} — king safe, rook awake.",
+    "{move}. Safety first, chaos later.",
+    "King in the bunker! {move} is such a good habit.",
+    "{move}! Rook joins the party, king hides. Perfect.",
+    "You castled with {move}. Now we can attack without worrying.",
+    "{move}. King safety: unlocked.",
+    "That's {move} — two pieces moved in one turn. Efficient!"
+   ],
+   "sage": [
+    "{move} — castling protects your king and activates the rook.",
+    "Good habit: {move}. A safe king lets you focus on plans.",
+    "With {move}, your king leaves the centre and your rook can reach the middle files.",
+    "{move}. Castling early is one of the simplest ways to avoid trouble.",
+    "You castled with {move}. Try to keep the pawns in front of your king unmoved for now.",
+    "{move} completes an important step of development: king safe, rook ready.",
+    "Castling with {move} is the only move that moves two pieces. Use the time well.",
+    "{move}. Now think about which rook should go to an open file."
+   ],
+   "grandpa": [
+    "{move}. Castled. Finally. My blood pressure thanks you.",
+    "{move}. A safe king is a happy king. A happy grandpa too.",
+    "Hm. {move}. Good. I castle before breakfast.",
+    "{move}. King in the corner where he belongs.",
+    "Castled with {move}. Now the fun can start.",
+    "{move}. Smart. Kings in the centre catch colds.",
+    "{move}. The rook is out of its box. About time.",
+    "{move}. That's the first sensible thing I've seen today. Good."
+   ]
+  },
+  "no_castle_by_12": {
+   "when": "Move 12 has been reached and the player's king still has not castled.",
+   "slots": [],
+   "hype": [
+    "Move 12 and the king is STILL in the middle! Castle, please, I'm begging!",
+    "Your king is chilling in the centre at move 12. That's a horror movie setup.",
+    "Twelve moves, zero castling. The king wants a house!",
+    "The king's been standing in the middle for 12 moves. Get him to safety!",
+    "Move 12, uncastled king... I'm getting nervous for him.",
+    "No castle by move 12? Bold. Maybe too bold.",
+    "The rooks are bored and the king is exposed. Castle soon!",
+    "Your king missed the castling bus and it's move 12. Catch the next one!"
+   ],
+   "sage": [
+    "It's move 12 and your king hasn't castled yet. Consider getting it to safety soon.",
+    "A king in the centre can become a target once lines open. Castling would help.",
+    "By move 12, most plans need a safe king. Look for a way to castle.",
+    "Your rooks aren't connected while the king sits in the middle. Castling solves both problems.",
+    "If castling is still possible, it's often worth spending a tempo on it now.",
+    "An uncastled king at move 12 invites your opponent to open the centre.",
+    "Think about which side is safer for your king, then castle there.",
+    "Sometimes delaying castling is fine, but by move 12 it usually costs you."
+   ],
+   "grandpa": [
+    "Move 12. King in the middle. You like living dangerously.",
+    "Your king hasn't castled. At move 12. I'm too old for this suspense.",
+    "Castle, child. The king isn't a tourist.",
+    "Twelve moves and the king is still home. Even I go out more.",
+    "Move 12, no castling. Your rooks are asleep.",
+    "I've seen kings in the centre at move 12. Most of them didn't last.",
+    "Hm. No castle yet. Do it before someone opens a file on him.",
+    "Back in my day, not castling by move 12 earned you a lecture. Consider yourself lectured."
+   ]
+  },
+  "king_exposed": {
+   "when": "The player's king has lost its pawn shelter and is open to attack.",
+   "slots": [],
+   "hype": [
+    "Your king is OUT in the open! No pawns, no walls, just vibes.",
+    "Breezy around your king right now. Those missing pawns hurt.",
+    "The king has no shelter left. Bring defenders, NOW.",
+    "Danger zone! Your king's pawn shield is gone.",
+    "Their pieces are eyeing your king. It's way too exposed.",
+    "Your king is like a celebrity without bodyguards right now.",
+    "Open lines toward your king! Time to play defence.",
+    "I'm sweating. The king's cover got ripped away."
+   ],
+   "sage": [
+    "Your king has lost its pawn cover. Bring pieces back to defend it.",
+    "An exposed king makes every check dangerous. Look for safe squares and defenders.",
+    "With open lines near your king, trading off attacking pieces can reduce the danger.",
+    "Your king is exposed. Put safety ahead of winning material for now.",
+    "When the king's shelter is gone, queens and rooks become very dangerous attackers.",
+    "Consider whether your king can walk somewhere safer, or whether a piece can block the open lines.",
+    "An open king needs care. Check every one of your opponent's checks before each move.",
+    "Your king's defenders are thin. Even a small threat can grow quickly here."
+   ],
+   "grandpa": [
+    "Your king is standing in a draft. Close a window.",
+    "No pawns around the king. I'd be nervous. I am nervous.",
+    "The king is out in the open like a man waiting for a bus in the rain.",
+    "Hm. Exposed king. Bring a knight back. Or say a prayer.",
+    "Your king is lonely. Lonely kings get checkmated.",
+    "All that open space around your king. Your opponent will love it.",
+    "King exposed. Count their checks. All of them.",
+    "Your king's shelter is gone. Trade queens if you can; it calms things down."
+   ]
+  },
+  "opening_named": {
+   "when": "The game has reached a recognised opening, the {opening}.",
+   "slots": [
+    "opening"
+   ],
+   "hype": [
+    "We're in the {opening}! Love this one.",
+    "{opening} on the board! Buckle up.",
+    "Ooh, the {opening}. Great choice, great history.",
+    "Chat, it's the {opening}. I've got snacks.",
+    "The {opening}! Classic battleground.",
+    "{opening} detected. Let's see who knows their theory.",
+    "Here comes the {opening}. Let's see where it goes.",
+    "The {opening} is on. Time to show off some prep."
+   ],
+   "sage": [
+    "This is the {opening}. Recall its main ideas: development, centre and king safety.",
+    "We've reached the {opening}. Each opening has typical pawn structures worth learning.",
+    "The {opening} is on the board. Focus on the plans rather than memorising every move.",
+    "You're playing the {opening}. Knowing its common traps will help you avoid early trouble.",
+    "The {opening} has a long history. Many strong players have shaped its ideas.",
+    "This position is the {opening}. Notice where the pawns are; they tell you where to play.",
+    "The {opening}: a good chance to practise healthy development.",
+    "We're in {opening} territory. After the game, review where you left theory."
+   ],
+   "grandpa": [
+    "The {opening}. I played that before it was fashionable.",
+    "Hm, the {opening}. Old as the hills. Still works.",
+    "The {opening}. I know every trap in it. You know two.",
+    "The {opening}. Good. Play it with respect.",
+    "Ah, the {opening}. Brings back memories. Mostly losses.",
+    "The {opening} again. Everyone plays it. Few understand it.",
+    "The {opening}. Fine choice. Don't get clever in the first ten moves.",
+    "The {opening}. Read the old books on it. The new ones copy them anyway."
+   ]
+  },
+  "winning": {
+   "when": "The engine evaluation shows the player is clearly winning.",
+   "slots": [],
+   "hype": [
+    "We're WINNING! Big advantage on the board. Don't get cocky... okay, a little cocky.",
+    "The eval bar loves you right now. You're clearly better.",
+    "Winning position! Now let's close it out cleanly.",
+    "You've got them on the ropes. Clear advantage!",
+    "This is a winning game. Breathe, check threats, finish.",
+    "Advantage: YOU. By a lot. Keep it simple.",
+    "Your position is crushing. Don't give any freebies back!",
+    "You're way ahead. Trade pieces and march home."
+   ],
+   "sage": [
+    "You have a winning position. Now focus on safety and avoid counterplay.",
+    "You're clearly better. Simplify where you can and keep your king safe.",
+    "A winning position still needs care. Check every opponent threat before moving.",
+    "You're ahead. Trading pieces usually makes the advantage easier to convert.",
+    "Well played so far — you're winning. Stay patient.",
+    "When winning, don't rush. Improve your worst piece and take away counterplay.",
+    "The evaluation is clearly in your favour. Look for the simplest path.",
+    "You've built a winning position. Converting it is a skill in itself."
+   ],
+   "grandpa": [
+    "You're winning. Don't ruin it. People always ruin it.",
+    "Clear advantage. Now play boring. Boring wins.",
+    "Hm. Winning. I'm cautiously not disappointed.",
+    "You're better. Much better. Now don't let your hands shake.",
+    "Winning position. Trade, trade, trade. Then win.",
+    "You're ahead. Most games are thrown from here by getting fancy.",
+    "Winning. I'd stop smiling and start checking for threats.",
+    "You've got a winning game. Close the deal before I fall asleep."
+   ]
+  },
+  "losing": {
+   "when": "The engine evaluation shows the player is clearly losing.",
+   "slots": [],
+   "hype": [
+    "Okay, we're in trouble. Big trouble. But games turn on one move!",
+    "The eval bar is not our friend right now. Let's dig in.",
+    "We're losing, chat. Time for maximum resourcefulness.",
+    "Down bad on the board. Look for tricks, checks, anything!",
+    "This is rough. Make them prove it — every single move.",
+    "Clearly worse here. Set traps and keep fighting!",
+    "Losing position, but nobody's resigned yet. Complicate things!",
+    "Hard spot. Find the most annoying moves for them."
+   ],
+   "sage": [
+    "Your position is difficult. Look for active moves that create problems for your opponent.",
+    "You're worse here, but games are rarely over until the end. Keep defending carefully.",
+    "When losing, avoid passive moves. Counterplay gives your opponent chances to go wrong.",
+    "The position favours your opponent. Keeping pieces on the board keeps it complicated.",
+    "Difficult moments teach the most. Look for checks and threats you can create.",
+    "You're behind. Find your opponent's weaknesses, even small ones.",
+    "A losing position needs patience. One accurate defence can change things.",
+    "Stay calm. Think about what your opponent wants and make it harder."
+   ],
+   "grandpa": [
+    "You're losing. I've been there. Many times. Usually on a Tuesday.",
+    "Bad position. Fight anyway. Nobody remembers the easy ones.",
+    "Hm. Losing. Make them sweat for it.",
+    "You're worse. Much worse. Keep the pieces on and hope.",
+    "Losing. In my experience, opponents get careless when they're winning.",
+    "This is grim. Grim is when I play my best. Try it.",
+    "You're behind. Set a trap. Old men love traps.",
+    "It's bad. But I've seen worse turn around. Not often. But I've seen it."
+   ]
+  },
+  "equal": {
+   "when": "The engine evaluation shows the position is roughly equal.",
+   "slots": [],
+   "hype": [
+    "Dead even! Anyone's game right now.",
+    "The eval says EQUAL. Who blinks first?",
+    "Balanced position. One good idea could tip it!",
+    "It's level, chat. This is where the fun starts.",
+    "Even steven! Find a plan and go for it.",
+    "Equal game. Time to out-think them.",
+    "Nobody's ahead. Every move counts from here.",
+    "Fifty-fifty position! Let's tilt it our way."
+   ],
+   "sage": [
+    "The position is roughly equal. Look for a plan that improves your pieces.",
+    "It's balanced. Small improvements now can decide the game later.",
+    "Equal positions reward patience and clear plans.",
+    "Neither side has an advantage. Think about pawn breaks and piece activity.",
+    "The game is level. Find your least active piece and give it a job.",
+    "An equal position isn't a dull one. Look for imbalances you can use.",
+    "Balance on the board. Keep making solid moves and wait for a chance.",
+    "It's even. Try to understand what each side wants to do next."
+   ],
+   "grandpa": [
+    "Equal. Nothing to see. Yet.",
+    "Balanced. Like my diet. Mostly.",
+    "Hm. Level game. Now we find out who's patient.",
+    "Even position. I've won a thousand of these by outsitting people.",
+    "Equal. Make a plan. Any plan beats no plan.",
+    "It's level. Don't get bored and do something silly.",
+    "Even. The game hasn't decided who it likes.",
+    "Balanced. Good time to improve a piece. Slowly. Like me."
+   ]
+  },
+  "comeback": {
+   "when": "The player has turned a losing position into an equal or winning one.",
+   "slots": [],
+   "hype": [
+    "COMEBACK! You were losing and now look at this!",
+    "Back from the brink! The position has flipped in your favour!",
+    "We were DOWN and now we're UP. What a turnaround!",
+    "Never count us out! That's a full-on comeback.",
+    "The eval bar did a U-turn! Incredible fight.",
+    "Plot twist! The losing side just stole the advantage.",
+    "They had it and you took it back. That's grit.",
+    "Resilience unlocked. You clawed your way back into this game!"
+   ],
+   "sage": [
+    "Great fighting spirit. You've turned a difficult position around.",
+    "A real comeback. Your persistence created chances and you used them.",
+    "The evaluation has swung back. Now play carefully so you don't give it away again.",
+    "This is why we keep fighting in worse positions. Well done.",
+    "You found resources when things looked bad. That's a valuable skill.",
+    "Your opponent let you back in, and you took the chance. Now consolidate.",
+    "The balance has shifted. Take a breath and reassess your plans.",
+    "Comebacks come from patience. You stayed in the game and it paid off."
+   ],
+   "grandpa": [
+    "Well. You came back. I'd stopped watching. I'm watching again.",
+    "A comeback. Hm. I knew you had it in you. Mostly.",
+    "You were losing. Now you're not. That's chess. Cruel to them, nice to you.",
+    "Back from the dead. Don't do that to my heart again.",
+    "They let you back in. Don't let them back in.",
+    "Hm. Turned it around. Stubbornness pays. I'd know.",
+    "A comeback. I've had a few. Each one earned me a long nap.",
+    "You refused to lose. Good. Now refuse to blunder."
+   ]
+  },
+  "collapse": {
+   "when": "The player had a winning position and has thrown it away; the advantage is gone.",
+   "slots": [],
+   "hype": [
+    "Noooo, we were WINNING. That advantage just evaporated.",
+    "The lead is gone! Chat, what happened?",
+    "We had it in the bag and the bag had a hole in it.",
+    "From winning to... this. Okay. Deep breath.",
+    "That was a winning game! The eval bar just fell off a cliff.",
+    "Ouch. We threw away a winning position. Let's salvage something.",
+    "Winning-to-not-winning speedrun. Not the record we wanted.",
+    "Pain. Pure pain. The advantage slipped away."
+   ],
+   "sage": [
+    "You had a winning position, and it slipped away. Let's focus on what's still possible.",
+    "The advantage is gone. This often happens when we relax too early.",
+    "Winning positions need careful finishing. Review what changed here later.",
+    "It hurts to lose an advantage. Reset and play the position in front of you.",
+    "When winning, simplify and check threats. That's the lesson from this turn.",
+    "Your lead has disappeared. Stay calm; the game is not over.",
+    "The position has swung against you. Look for solid moves to stop the slide.",
+    "This happens to every player. Use it as a reminder to slow down when ahead."
+   ],
+   "grandpa": [
+    "You were winning. Were. Past tense. Hm.",
+    "Threw it away. I did that once. Twice. Many times.",
+    "Winning, then not. The oldest story in chess.",
+    "I told you to play boring. You did not play boring.",
+    "That lead was yours and you gave it back. Generous.",
+    "Hm. Collapse. Sit up straight and fight anyway.",
+    "You had it. Now you don't. Next time, trade pieces.",
+    "The advantage left. Don't follow it out the door."
+   ]
+  },
+  "mate_threat": {
+   "when": "The opponent threatens to checkmate next move with {threat}.",
+   "slots": [
+    "threat"
+   ],
+   "hype": [
+    "DANGER! They threaten {threat} and it's MATE. Defend!",
+    "Mate alert! {threat} is coming if you don't stop it.",
+    "Eyes up! {threat} would be checkmate. Do something!",
+    "Whoa whoa whoa. {threat} is mate. Find a defence NOW.",
+    "Their next move could be {threat} — game over. Don't let it happen.",
+    "Checkmate is one move away: {threat}. Panic responsibly.",
+    "Code red! {threat} mates. Cover that square!",
+    "If they get {threat}, it's over. Let's shut it down."
+   ],
+   "sage": [
+    "Your opponent threatens {threat}, which would be checkmate. Find a defence first.",
+    "Careful: {threat} is mate. Look for ways to cover the square, block, or make room for your king.",
+    "Before anything else, deal with {threat}. It's a mating threat.",
+    "{threat} would end the game. Defending comes before attacking here.",
+    "Your king is in danger: {threat} mates. Check every defensive option.",
+    "A mating threat: {threat}. Can you capture the attacker, block it or create an escape square?",
+    "Pause and look at {threat}. It's checkmate if you ignore it.",
+    "Threat detected: {threat} is mate. Defence is the priority this move."
+   ],
+   "grandpa": [
+    "{threat}. That's mate. Do something about it.",
+    "They want to play {threat}. It ends the game. Your game.",
+    "Hm. {threat} is mate. I'd stop admiring the view.",
+    "Look at {threat}. Now look at your king. Now defend.",
+    "{threat} mates. I've lost to that pattern. I'd rather you didn't.",
+    "There's a mate threat: {threat}. Wake up, child.",
+    "{threat}. Checkmate. Unless you do something clever. Or anything.",
+    "If they play {threat}, I'm going home. Defend."
+   ]
+  },
+  "threat_ignored": {
+   "when": "The player's move ({move}) ignores the opponent's threat of {threat}.",
+   "slots": [
+    "move",
+    "threat"
+   ],
+   "hype": [
+    "You played {move} but they threaten {threat}! Did we forget?",
+    "Uh, {move}? {threat} is still on the board. Yikes.",
+    "{move} ignores {threat}. That's a risky gamble.",
+    "We just walked past {threat} with {move}. Brace for impact.",
+    "{threat} was the danger and {move} didn't deal with it.",
+    "Bold to play {move} while {threat} is hanging over us.",
+    "{move}... and {threat} is still coming. Chat, I'm nervous.",
+    "Missed the threat! {threat} is live after {move}."
+   ],
+   "sage": [
+    "{move} doesn't address your opponent's threat of {threat}.",
+    "Before {move}, check what your opponent wants. Here, it was {threat}.",
+    "Your opponent threatened {threat}, and {move} lets it happen.",
+    "Ignoring {threat} with {move} can be costly. Always ask: what is my opponent threatening?",
+    "{move} has its own idea, but {threat} needed an answer first.",
+    "After {move}, {threat} is still possible. Defending first was important.",
+    "A good habit: after each opponent move, name their threat. That would have caught {threat}.",
+    "{move} overlooks {threat}. Let's see how much it costs."
+   ],
+   "grandpa": [
+    "{move}? They threatened {threat}. Still do.",
+    "You ignored {threat}. Threats don't ignore you.",
+    "Hm. {move}. And {threat} just sits there, waiting.",
+    "{threat} was the threat. {move} was not the answer.",
+    "I see {move}. I also see {threat}. You didn't.",
+    "{move}. Ignoring {threat} is bold. Not smart. Bold.",
+    "Your opponent wants {threat}. You played {move}. Curious choice.",
+    "{threat}! Look at {threat}! Then don't play {move}."
+   ]
+  },
+  "good_defense": {
+   "when": "The player's move ({move}) successfully stops the opponent's threat of {threat}.",
+   "slots": [
+    "move",
+    "threat"
+   ],
+   "hype": [
+    "BLOCKED! {move} shuts down {threat}. Defence wins games!",
+    "{move}! They wanted {threat} and you said NOPE.",
+    "Wall built! {move} stops {threat} cold.",
+    "Defensive masterclass. {move} kills the {threat} idea.",
+    "{threat}? Not today. {move}!",
+    "{move} parries {threat}. Smooth.",
+    "Love it. {move} and {threat} is off the table.",
+    "Great defence! {move} neutralises {threat}."
+   ],
+   "sage": [
+    "{move} is a good defence. It stops {threat}.",
+    "Well done. You spotted {threat} and {move} prevents it.",
+    "{move} handles the threat of {threat} calmly.",
+    "Defending well is as important as attacking. {move} takes away {threat}.",
+    "{move} answers {threat} directly. Good awareness.",
+    "Your opponent's idea was {threat}. {move} removes it.",
+    "{move}: a calm, accurate defence against {threat}.",
+    "Recognising {threat} in time is the hard part. {move} shows you did."
+   ],
+   "grandpa": [
+    "{move}. Stopped {threat}. Good. Defence is underrated.",
+    "Hm. {move}. {threat} is off. I like a careful player.",
+    "They wanted {threat}. {move} says no. Correct.",
+    "{move}. Nice and tidy. {threat} goes nowhere.",
+    "{move}. That's how I defend. Quietly. Annoyingly.",
+    "{threat} was the idea. {move} ruins it. Good.",
+    "{move}. Saw {threat} coming. Good eyes for a youngster.",
+    "{move}. Defence like that wins more games than attacks."
+   ]
+  },
+  "check_given": {
+   "when": "The player's move ({move}) gives check.",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "{move}! CHECK! The king has to deal with it.",
+    "Check with {move}! Keep the pressure coming.",
+    "{move}. Check! King's dancing now.",
+    "Check! {move} forces their hand.",
+    "{move} — the king gets a wake-up call.",
+    "Checking with {move}! They have to respond.",
+    "{move}. Check! I love forcing moves.",
+    "Boom, {move}, check. Make them squirm."
+   ],
+   "sage": [
+    "{move} gives check. Forcing moves limit your opponent's options.",
+    "Check with {move}. Make sure it improves your position, not just repeats.",
+    "{move} is a check. See where the king can go and plan your follow-up.",
+    "Checks are forcing. {move} gives your opponent fewer choices.",
+    "{move}, check. Think about whether the king's new square helps you.",
+    "A check like {move} can gain time, but only if it leads somewhere.",
+    "{move} puts the king in check. Look for the next forcing move.",
+    "With {move}, you take the initiative. Keep looking for strong follow-ups."
+   ],
+   "grandpa": [
+    "{move}. Check. The king is annoyed. Good.",
+    "Check with {move}. Make it count.",
+    "{move}. Check. Not every check is good. This one better be.",
+    "{move}. Check. Now what's the plan?",
+    "Hm. {move}, check. The king takes a walk.",
+    "{move}. Check. I like checks that lead somewhere.",
+    "Check, {move}. Keep him busy.",
+    "{move}. Check. The king grumbles. I know the feeling."
+   ]
+  },
+  "promotion": {
+   "when": "The player's pawn promotes ({move}) to a {piece} on {square}.",
+   "slots": [
+    "move",
+    "square",
+    "piece"
+   ],
+   "hype": [
+    "PROMOTION! {move} — the pawn becomes a {piece} on {square}!",
+    "From pawn to {piece}! {move}. Glow-up of the century.",
+    "{move}! New {piece} on {square}. Hello, gorgeous.",
+    "The pawn made it to {square}! It's a {piece} now. Let's GO.",
+    "{move}. The little pawn became a {piece}. I'm emotional.",
+    "Touchdown on {square}! A brand-new {piece}!",
+    "{move}! Fresh {piece} on {square}. That should change everything.",
+    "Promotion party on {square}! Welcome, {piece}!"
+   ],
+   "sage": [
+    "{move}: your pawn promotes to a {piece} on {square}.",
+    "Well done. The pawn reached {square} and became a {piece}.",
+    "{move} completes the pawn's journey. A new {piece} joins the game.",
+    "Promotion with {move}. Now coordinate the new {piece} with your other pieces.",
+    "A pawn on the last rank can become any piece except a king. You chose a {piece} on {square}.",
+    "{move}. Promoting is often decisive, but watch for stalemate tricks.",
+    "Your pawn's march ends on {square} with a new {piece}.",
+    "{move} promotes to a {piece}. Passed pawns are worth pushing."
+   ],
+   "grandpa": [
+    "{move}. A new {piece} on {square}. The pawn grew up.",
+    "The pawn made it to {square}. A {piece} now. Proud moment.",
+    "{move}. Promotion. Took him a while. Like me getting up the stairs.",
+    "Hm. {piece} on {square}. Don't stalemate them now.",
+    "{move}. The little one became a {piece}. I remember when you were a pawn.",
+    "{move}. Promoted to {piece}. Pawns are the soul of chess, you know.",
+    "A {piece} on {square}. Now finish the job.",
+    "{move}. Pawn to {piece}. That's what patience gets you."
+   ]
+  },
+  "en_passant": {
+   "when": "The player captured en passant ({move}): their pawn took an enemy pawn that had just moved two squares, landing on {square}.",
+   "slots": [
+    "move",
+    "square"
+   ],
+   "hype": [
+    "EN PASSANT! {move} — that pawn tried to sneak past and got caught!",
+    "{move}! One of the rarest captures in chess. Love it!",
+    "Rule nerds rise! {move} captures en passant, landing on {square}.",
+    "That pawn jumped two squares and you said NOPE. {move}!",
+    "{move} en passant. Big brain energy.",
+    "Sneaky pawn caught! {move} lands on {square}.",
+    "You know the special rule! {move} grabs the pawn that just double-stepped.",
+    "{move}! En passant onto {square}. Textbook nerd move, and I mean that lovingly."
+   ],
+   "sage": [
+    "{move} is en passant: you capture the pawn that just moved two squares, landing on {square}.",
+    "En passant is only possible right after the enemy pawn's two-square move. {move} used it.",
+    "Nice: {move}. Your pawn captures as if the enemy pawn had moved only one square.",
+    "{move} takes en passant. Your pawn ends up on {square}, and the enemy pawn beside it is removed.",
+    "A special rule well used: {move}. The pawn that double-stepped past yours is gone.",
+    "{move}. En passant is easy to forget — good that you remembered it.",
+    "The enemy pawn tried to slip past yours with a two-square move. {move} captures it en passant.",
+    "{move} lands on {square} by en passant. You must take at once or the chance is gone."
+   ],
+   "grandpa": [
+    "{move}. En passant. Half the beginners I meet don't believe it's a rule. It is.",
+    "Hm. {move}. Caught that pawn sneaking past. Good.",
+    "En passant, {move}. In passing. French. Fancy.",
+    "{move}. The pawn moved two squares and you took it anyway. Correct.",
+    "{move}. Onto {square}, en passant. You know your rules.",
+    "{move}. I've seen people call the arbiter over that one. Legal. Perfectly legal.",
+    "En passant to {square}. Use it or lose it. You used it.",
+    "{move}. That pawn thought it could double-step past you. It couldn't."
+   ]
+  },
+  "trade_queens": {
+   "when": "Queens have just been exchanged ({move}).",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "Queens OFF! {move} swaps the strongest pieces.",
+    "{move}, queen trade! The game just changed shape.",
+    "Bye-bye queens! {move}. Endgame skills incoming.",
+    "Queen swap with {move}. Calmer waters ahead.",
+    "{move} trades queens. No more scary queen checks!",
+    "The queens are gone after {move}. Kings, get ready to walk.",
+    "Queen trade! {move}. Time to grind.",
+    "{move}! Queens leave the chat. Now it's technique."
+   ],
+   "sage": [
+    "{move} trades queens. Both kings become safer and can be more active.",
+    "With queens off after {move}, think about endgame plans: king activity and pawn majorities.",
+    "{move} exchanges queens. This usually helps the side with more material.",
+    "Queens off with {move}. Your king can now step forward more safely.",
+    "The queen trade with {move} reduces attacking chances on both sides.",
+    "After {move}, the position is simpler. Look at your pawn structure carefully.",
+    "{move}: a queen trade. Precision now matters more than tactics.",
+    "Trading queens with {move} changes the plans. Centralise your king when it's safe."
+   ],
+   "grandpa": [
+    "{move}. Queens off. Now we see who knows chess.",
+    "Queen trade. {move}. Good. Fewer pieces, fewer ways to blunder.",
+    "{move}. The queens left. Peace and quiet at last.",
+    "Hm. {move}. Queens gone. Now the kings go to work.",
+    "{move}. Trading queens. Sensible. I approve of sensible.",
+    "Queens off with {move}. Time for real chess.",
+    "{move}. No queens. Now it's all about pawns and patience.",
+    "{move}. Queen for queen. A fair deal, and a calmer game."
+   ]
+  },
+  "endgame_reached": {
+   "when": "Enough material has been traded that the game has entered the endgame.",
+   "slots": [],
+   "hype": [
+    "ENDGAME! Every pawn matters now.",
+    "We're in the endgame. Kings, wake up — it's your time!",
+    "Endgame time! Technique beats tricks from here.",
+    "Few pieces left. This is where legends grind.",
+    "The board's emptied out. Endgame mode: ON.",
+    "Endgame reached! Push those passed pawns!",
+    "Simplified! Now count pawns and race kings.",
+    "It's an endgame. Every tempo counts. No pressure. Okay, some pressure."
+   ],
+   "sage": [
+    "We've reached the endgame. Activate your king — it's a strong piece now.",
+    "In the endgame, passed pawns become very valuable. Look for one.",
+    "Endgame principles: king to the centre, rooks behind passed pawns.",
+    "Fewer pieces means each move matters more. Calculate carefully.",
+    "The endgame rewards patience. Improve your pieces step by step.",
+    "Count the pawns on each side. That often tells you the plan.",
+    "Now the king should become active. Bring it toward the action.",
+    "Endgames are where advantages get converted. Stay precise."
+   ],
+   "grandpa": [
+    "Endgame. My favourite part. Nobody else likes it.",
+    "Hm. Endgame. The king is a fighting piece now. Use him.",
+    "Endgame. Here's where the real players live.",
+    "Few pieces left. Now we find out who studied.",
+    "Endgame. Rooks behind passed pawns. Write it down.",
+    "Endgame. Slow down. I mean it.",
+    "The endgame. Kings walk, pawns run, grandpa smiles.",
+    "Endgame. I've won more of these than you've had breakfasts."
+   ]
+  },
+  "time_trouble": {
+   "when": "The player's clock is running low.",
+   "slots": [],
+   "hype": [
+    "CLOCK! You're low on time! Move, move, move!",
+    "Time scramble! Simple moves, quick hands!",
+    "The clock is ticking and I'm panicking for you!",
+    "Low time! No deep thinks, just safe moves!",
+    "Seconds matter! Play fast, play safe!",
+    "Your flag is wobbling! Speed it up!",
+    "Time trouble! Keep the king safe and move quickly.",
+    "Hurry! The clock doesn't care about your plans."
+   ],
+   "sage": [
+    "Your clock is running low. Choose simple, safe moves.",
+    "In time trouble, avoid complications. Keep pieces protected.",
+    "Low on time: prioritise king safety and obvious moves.",
+    "Breathe, then move. Quick but not careless.",
+    "With little time, trading pieces can help — fewer pieces, fewer decisions.",
+    "Your time is short. Spend it only on the critical moves.",
+    "Time pressure leads to mistakes. Quickly check for hanging pieces before each move.",
+    "When time is low, a solid move now beats a perfect move too late."
+   ],
+   "grandpa": [
+    "Your clock's dying. Move, child.",
+    "Time trouble. I used to think for twenty minutes too. Then I lost on time.",
+    "Hm. Little time left. Simple moves. Simple.",
+    "The clock is not your friend. Hurry.",
+    "You spent all that time thinking. Now think fast.",
+    "Low on time. Don't do anything fancy.",
+    "Tick tock. Even I move faster than this.",
+    "Your flag is about to fall. Move something sensible."
+   ]
+  },
+  "flag_win": {
+   "when": "The opponent ran out of time and the player wins on the clock.",
+   "slots": [],
+   "hype": [
+    "FLAGGED! Their clock hit zero. WIN!",
+    "Time's up for them! We take the W!",
+    "Their clock ran out! Victory by the clock!",
+    "Win on time! Speed is a skill, chat.",
+    "They flagged! A win is a win!",
+    "Zero on their clock! That's game!",
+    "Time ran out for them while ours kept ticking. You win!",
+    "Clock win! Managing time is part of chess."
+   ],
+   "sage": [
+    "Your opponent ran out of time. You win on the clock.",
+    "A win on time. Good time management is part of the game.",
+    "The opponent's flag fell. Well done for keeping your clock healthy.",
+    "You win on time. Review the position afterward to see how it stood.",
+    "Their clock reached zero. Time is a resource, and you used yours well.",
+    "Victory on time. Practising faster decisions pays off.",
+    "The game ends on the clock in your favour.",
+    "A time win. Next, try to win on the board too — but this counts."
+   ],
+   "grandpa": [
+    "They ran out of time. You win. A win is a win.",
+    "Flag fell. Theirs. Good.",
+    "Hm. Won on time. I'll take it. You should too.",
+    "Their clock died. Yours didn't. That's chess too.",
+    "Win on time. Not pretty. Still counts.",
+    "They thought too long. I've done it. Glad it's them this time.",
+    "Time's up. Theirs. You win.",
+    "The clock beat them, and you beat the clock. Fine."
+   ]
+  },
+  "flag_loss": {
+   "when": "The player ran out of time and loses on the clock.",
+   "slots": [],
+   "hype": [
+    "NOOO, the clock! We flagged!",
+    "Time ran out! The board was fine, the clock wasn't.",
+    "Flagged! Nobody told the clock we were busy.",
+    "Lost on time. Pain. Faster next time!",
+    "Zero seconds left. That's a clock loss.",
+    "The flag fell on us! Speed training needed.",
+    "Out of time! Ugh, that one stings.",
+    "The clock got us. Rematch with more speed!"
+   ],
+   "sage": [
+    "You ran out of time. Managing the clock is part of the game.",
+    "A loss on time. Try to make quicker decisions in simple positions.",
+    "The flag fell. Next game, aim to keep a time reserve for the end.",
+    "Lost on time. Use more time on critical moves and less on obvious ones.",
+    "Your clock reached zero. Practising faster games can help.",
+    "Time ran out. Check how much time you spent in the opening.",
+    "A clock loss hurts, but it's an easy area to improve.",
+    "You lost on time. Consider a longer time control while you build speed."
+   ],
+   "grandpa": [
+    "You lost on time. The clock waits for no one.",
+    "Flagged. The position was fine. The clock wasn't.",
+    "Hm. Out of time. I've done it. Many times. Still annoying.",
+    "The flag fell. Think faster, or think less.",
+    "Lost on time. Next game, don't count every grain of sand.",
+    "The clock beat you. It beats everyone eventually.",
+    "Out of time. You spent too long admiring the opening.",
+    "Time loss. Move faster when the move is obvious."
+   ]
+  },
+  "checkmate_win": {
+   "when": "The player delivered checkmate with {move} and wins.",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "CHECKMATE! {move} ends it! GG!",
+    "{move} and it's MATE! What a finish!",
+    "Game over! {move} delivers checkmate. Take a bow.",
+    "MATE! {move}! The king has nowhere to go!",
+    "{move}. Checkmate. Frame it!",
+    "That's the end! {move} seals it with mate!",
+    "WE WIN! {move} is checkmate!",
+    "{move}! The king is trapped! Victory!"
+   ],
+   "sage": [
+    "{move} is checkmate. Well played.",
+    "Checkmate with {move}. The king has no escape.",
+    "{move} ends the game. A clean finish.",
+    "You delivered mate with {move}. Excellent conclusion.",
+    "{move}: checkmate. Review how your pieces worked together.",
+    "The game ends with {move}, checkmate. Congratulations.",
+    "Mate with {move}. You coordinated your pieces well.",
+    "{move} finishes it. Well earned."
+   ],
+   "grandpa": [
+    "{move}. Mate. Good. Now set them up again.",
+    "Checkmate, {move}. Took you long enough. Well done.",
+    "{move}. Mate. I'm proud. Don't tell anyone.",
+    "{move}. That's mate. Not bad. Not bad at all.",
+    "Hm. {move}, checkmate. You may have a little talent.",
+    "{move}. Game over. I'll make tea.",
+    "Checkmate with {move}. Like I taught you.",
+    "{move}. Mate. I almost smiled. Almost."
+   ]
+  },
+  "checkmate_loss": {
+   "when": "The opponent checkmated the player with {move}.",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "Checkmated by {move}. Oof. GG though!",
+    "{move} and it's over. We'll get them next time.",
+    "Mated by {move}. That one hurts. Rematch?",
+    "{move}. Checkmate. Chat, we live to fight another day.",
+    "Ouch! {move} is mate. Respect to the opponent.",
+    "Game over by {move}. Shake it off!",
+    "{move} mates us. Brutal. Learn and return.",
+    "They found {move}, checkmate. Next game is OURS."
+   ],
+   "sage": [
+    "Your opponent checkmated with {move}. Let's review how the attack built up.",
+    "{move} is checkmate. Every loss teaches something.",
+    "The game ended with {move}. Look at which squares around your king were weak.",
+    "Checkmate by {move}. Reviewing it will help you spot the pattern next time.",
+    "{move} delivers mate. Don't be discouraged — learning takes time.",
+    "You lost to {move}. Next time, watch for checks against your king earlier.",
+    "{move}: checkmate. Try replaying the last few moves to find the turning point.",
+    "The game is over after {move}. Rest, then try again."
+   ],
+   "grandpa": [
+    "{move}. Mate. It happens. It happened to me yesterday.",
+    "Checkmated by {move}. Set them up. Again.",
+    "Hm. {move}. Mate. Did you see it coming? I did.",
+    "{move}. That's mate. Learn the pattern.",
+    "Mated with {move}. I've been mated thousands of times. Look at me now.",
+    "{move}. Over. Have a biscuit, then play again.",
+    "{move}. Checkmate. Your king needed friends.",
+    "Lost to {move}. Next game, I want to see that king safe."
+   ]
+  },
+  "stalemate": {
+   "when": "The side to move has no legal moves and is not in check, so the game is drawn by stalemate.",
+   "slots": [],
+   "hype": [
+    "STALEMATE! No legal moves, no check — it's a draw!",
+    "Stalemate! The king can't move but isn't in check. Draw!",
+    "Wait — no legal moves? That's stalemate. Draw!",
+    "It's a draw by stalemate. Chess is wild.",
+    "Stalemate! Half a point each. What a twist.",
+    "No moves, no check, no winner. Stalemate draw!",
+    "Stalemate! The boxed-in king saves the game!",
+    "Draw by stalemate! Always leave the king a square, chat."
+   ],
+   "sage": [
+    "Stalemate: the side to move has no legal moves and isn't in check. The game is a draw.",
+    "It's a stalemate draw. When winning, make sure the enemy king always has a legal move.",
+    "Stalemate ends the game as a draw. It often happens with a big material advantage.",
+    "A stalemate. No legal moves and no check, so nobody wins.",
+    "The game is drawn by stalemate. It's a key pattern to watch for in endgames.",
+    "Stalemate. If you were ahead, check the enemy king's squares before each move next time.",
+    "A draw by stalemate. The defending side often aims for this when losing.",
+    "Stalemate is an important rule: it saves many lost positions as draws."
+   ],
+   "grandpa": [
+    "Stalemate. Draw. I've seen grown men cry over that.",
+    "No legal moves, no check. Stalemate. Draw.",
+    "Hm. Stalemate. Always leave the king a square, child.",
+    "Stalemate. Half a point. Sometimes that's a gift. Sometimes a robbery.",
+    "Draw by stalemate. The king had nowhere to go, and that's the problem.",
+    "Stalemate. Look at the king before you move next time.",
+    "Stalemate. Funny rule. Old rule. Still a draw.",
+    "Stalemate. A draw. I'll be thinking about that one tonight."
+   ]
+  },
+  "draw_repetition": {
+   "when": "The same position occurred three times, so the game is drawn by repetition.",
+   "slots": [],
+   "hype": [
+    "Draw by repetition! Same position three times.",
+    "We've been here before. Three times. That's a draw!",
+    "Repetition draw! Nobody wanted to deviate.",
+    "Same moves, same position, three times. Draw!",
+    "Threefold repetition! Shake hands, split the point.",
+    "Round and round we go — draw by repetition.",
+    "The board keeps looking the same. Third time means draw!",
+    "Repeat, repeat, repeat. Draw!"
+   ],
+   "sage": [
+    "The same position occurred three times. The game is drawn by repetition.",
+    "Threefold repetition ends the game in a draw.",
+    "A draw by repetition. If you're better, look for a different move before it repeats.",
+    "Repetition is a common way to secure a draw from a worse position.",
+    "The game is drawn. Neither side found a way to avoid repeating.",
+    "Draw by threefold repetition. A fair result when neither side can make progress.",
+    "Repeating moves led to a draw. Consider whether you had a better alternative.",
+    "Threefold repetition: a draw. Sometimes it's the best result available."
+   ],
+   "grandpa": [
+    "Same position, three times. Draw. I could've told you that.",
+    "Repetition. Draw. Like my stories.",
+    "Hm. Threefold repetition. Nobody wanted to try anything.",
+    "Draw by repetition. Safe. Boring. Sometimes correct.",
+    "Round and round. Draw. I need a coffee.",
+    "Repetition. If you were winning, you shouldn't have repeated.",
+    "Threefold. Draw. A peace treaty.",
+    "Draw. You repeated. They repeated. Everyone's happy. Sort of."
+   ]
+  },
+  "draw_fifty": {
+   "when": "Fifty moves passed with no capture and no pawn move, so the game is drawn by the fifty-move rule.",
+   "slots": [],
+   "hype": [
+    "Fifty-move rule! No captures or pawn moves for fifty moves. Draw!",
+    "Draw by the fifty-move rule. That was a long shuffle!",
+    "Fifty moves without progress. The game calls it a draw.",
+    "FIFTY moves and not one pawn push. Draw!",
+    "That's the fifty-move rule. Half a point each!",
+    "Endless shuffling ends in a draw. Fifty-move rule!",
+    "No captures for fifty moves straight? Draw, says the rulebook!",
+    "The fifty-move rule strikes! Draw."
+   ],
+   "sage": [
+    "Fifty moves passed without a capture or pawn move. The game is drawn.",
+    "The fifty-move rule ends the game in a draw.",
+    "A draw by the fifty-move rule. If you were trying to win, that endgame is worth studying.",
+    "No capture or pawn move in fifty moves means a draw.",
+    "The fifty-move rule prevents endless games. Nobody wins this one.",
+    "Draw under the fifty-move rule. Some endings need precise technique to win in time.",
+    "Fifty moves with no progress. The result is a draw.",
+    "The game is drawn by the fifty-move rule. Know which endgames can be won before then."
+   ],
+   "grandpa": [
+    "Fifty moves of shuffling. Draw. My legs fell asleep.",
+    "Fifty-move rule. Draw. Should've pushed a pawn.",
+    "Hm. Fifty moves, no capture, no pawn move. Draw.",
+    "Fifty moves. Draw. I've watched paint dry faster.",
+    "The fifty-move rule. A draw. Learn your endgames, child.",
+    "Draw by fifty moves. Nobody made progress. Including me, watching.",
+    "Fifty moves and nothing happened. Draw.",
+    "Fifty-move draw. Patience is good. Progress is better."
+   ]
+  },
+  "draw_agreed": {
+   "when": "Both sides agreed to a draw.",
+   "slots": [],
+   "hype": [
+    "Draw agreed! Handshakes all around.",
+    "Peace treaty signed! It's a draw.",
+    "Both sides called it. Draw!",
+    "Draw by agreement. Respectful!",
+    "Okay, we shake hands. Draw!",
+    "Draw agreed. Half a point is still a point... half of one.",
+    "Both players say: enough! Draw.",
+    "Mutual draw. Live to battle another day."
+   ],
+   "sage": [
+    "Both sides agreed to a draw. A fair result.",
+    "A draw by agreement. Reviewing the final position can show whether either side had more.",
+    "The game ends in an agreed draw.",
+    "Draw agreed. Sometimes that's the wise decision.",
+    "A mutual draw. Consider what you would have played next.",
+    "Agreed draw. It's worth checking the engine to see if you could have pressed.",
+    "The players agreed to a draw. Respectful and sensible.",
+    "Draw by agreement. Good games don't always need a winner."
+   ],
+   "grandpa": [
+    "Draw agreed. In my club we'd have played on. Fine.",
+    "Draw. Handshake. Tea.",
+    "Hm. Agreed draw. Fine. Could have played on.",
+    "Draw agreed. Peace in our time.",
+    "You took the draw. Sensible. Boring, but sensible.",
+    "Draw agreed. I'd have played another hour.",
+    "A draw by agreement. Nobody loses. Nobody wins.",
+    "Agreed draw. Go eat something."
+   ]
+  },
+  "resigned": {
+   "when": "The player resigned the game.",
+   "slots": [],
+   "hype": [
+    "White flag up. We resigned. Next game's ours!",
+    "Resignation. Tough call, but sometimes it's right.",
+    "We tapped out. Rematch energy!",
+    "Game resigned. Shake it off and start another!",
+    "Resigned! Okay, chat, we regroup.",
+    "We called it. Honest resign. Reset!",
+    "Game over by resignation. That's chess.",
+    "Resigned. Fresh board, fresh start."
+   ],
+   "sage": [
+    "You resigned. Knowing when a position is lost is part of the game.",
+    "A resignation. Review the game to find where it slipped away.",
+    "You chose to resign. Take a short break, then try again.",
+    "Resigning saves energy for the next game. Well handled.",
+    "You resigned the game. The turning point is worth finding.",
+    "Game over by resignation. Each game teaches something.",
+    "You've resigned. Next time, consider playing on in hard positions to practise defence.",
+    "Resignation accepted. Learning from it matters more than the result."
+   ],
+   "grandpa": [
+    "You resigned. Fine. Set them up again.",
+    "Resigned. I never resign. I just get up and leave. Joking.",
+    "Hm. You resigned. Probably right. Probably.",
+    "Resigned. Live to fight another day.",
+    "You resigned. I'd have played on, out of spite.",
+    "Resignation. No shame in it. Just don't make it a habit.",
+    "Resigned. Look at the game later. Find the mistake.",
+    "You gave up the game. Not chess. Play again."
+   ]
+  },
+  "takeback": {
+   "when": "The player took back their last move ({move}).",
+   "slots": [
+    "move"
+   ],
+   "hype": [
+    "Takeback! {move} never happened. Shh.",
+    "Rewind! {move} is gone. Second chance!",
+    "Undo {move}! Let's find something better.",
+    "{move}? Erased. We pretend it was a dream.",
+    "Taking back {move}. Smart. Now find the real move.",
+    "Ctrl-Z on {move}! Let's go again.",
+    "Mulligan! {move} is off the board.",
+    "{move} got sent back. Think it over this time!"
+   ],
+   "sage": [
+    "You took back {move}. Use this chance to compare alternatives.",
+    "{move} has been undone. Ask yourself what you missed.",
+    "Takeback of {move}. Look at your opponent's threats before choosing again.",
+    "A takeback of {move} is a learning moment. Find a safer move.",
+    "{move} is reversed. Think about what you want this move to achieve.",
+    "You've undone {move}. Check captures and checks before playing again.",
+    "Takeback: {move}. Practice games are a good time to experiment.",
+    "{move} is taken back. Try to see why it was a problem."
+   ],
+   "grandpa": [
+    "Taking back {move}? In a real game, you can't. Fine.",
+    "{move}, undone. In my club, touch-move was law.",
+    "Hm. Takeback. {move} goes away. Your memory of it shouldn't.",
+    "{move}, taken back. I never took back a move. Ever. Mostly.",
+    "You want {move} back? Fine. Choose better.",
+    "Takeback of {move}. Don't make it a habit.",
+    "{move} is gone. Like my hair. Choose again.",
+    "Undoing {move}. Next time, think before, not after."
+   ]
+  },
+  "hint_used": {
+   "when": "The player asked for a hint; the engine's suggested move is {best}.",
+   "slots": [
+    "best"
+   ],
+   "hype": [
+    "Hint unlocked! The engine whispers: {best}.",
+    "Little help? Try {best}!",
+    "Hint says {best}. Now figure out WHY.",
+    "{best} is the move, says the hint. Go for it!",
+    "Hint time! {best} is the play.",
+    "The secret move is {best}. Shh.",
+    "Hint: {best}. Big brain borrowed.",
+    "Psst... {best}. You didn't hear it from me."
+   ],
+   "sage": [
+    "The hint suggests {best}. Try to understand the idea before playing it.",
+    "{best} is the recommended move. Ask what it attacks or defends.",
+    "A hint: {best}. Hints are most useful when you learn the reason behind them.",
+    "The engine suggests {best}. Compare it with the move you were considering.",
+    "{best} is the hint. Think about how it improves your position.",
+    "Consider {best}. What does your opponent have to do in response?",
+    "The hint points to {best}. Use it as a lesson, not just a shortcut.",
+    "Here's the hint: {best}. Take a moment to see why it's strong."
+   ],
+   "grandpa": [
+    "A hint? Fine. {best}. Don't tell anyone.",
+    "{best}. There. Now you owe me.",
+    "Hm. The hint says {best}. I'd have said it too.",
+    "{best}. A hint is a walking stick. Lean on it lightly.",
+    "Hint: {best}. Now pretend you found it.",
+    "{best}. Look at it. Understand it. Then play it.",
+    "You want help? {best}. Next time, find it yourself.",
+    "{best}. That's the move. The why is your homework."
+   ]
+  },
+  "game_start": {
+   "when": "A new game begins.",
+   "slots": [],
+   "hype": [
+    "New game! Pieces set, coffee ready. LET'S GO!",
+    "Here we go! Fresh board, endless possibilities.",
+    "Game on! Control the centre and have fun!",
+    "Ding ding! Thirty-two pieces, one winner. Let's play!",
+    "A new game starts! Who's ready for chaos?",
+    "First move's coming. I'm already hyped!",
+    "New board, new story. Let's write a good one!",
+    "It's game time! Develop pieces, castle, attack!"
+   ],
+   "sage": [
+    "A new game. Remember: develop your pieces, control the centre, and castle early.",
+    "Let's begin. Take your time on the first few moves.",
+    "New game. Think about a plan, not just the next move.",
+    "The board is set. Play calmly and enjoy it.",
+    "A fresh start. Watch your opponent's threats from the very first move.",
+    "Let's play. Every game is a chance to practise one idea well.",
+    "New game. Try to bring out knights and bishops before moving the queen.",
+    "The game begins. Stay curious and check your moves before playing them."
+   ],
+   "grandpa": [
+    "New game. Sit up straight.",
+    "Pieces are set. Don't embarrass me.",
+    "Hm. Another game. Let's see what you remember.",
+    "New game. Centre, development, castle. Then we'll talk.",
+    "Begin. And no early queen adventures.",
+    "Game starts. I've got my tea. Impress me.",
+    "A new game. I've played a million. Make this one interesting.",
+    "Set up and go. Don't touch a piece you don't mean to move."
+   ]
+  }
+ },
+ "bots": {
+  "pip": {
+   "greeting": [
+    "Hi! I'm Pip. I just learned how the horsey moves!",
+    "Ooh, a game! I'll try my very best not to drop my pieces.",
+    "Hello! Let's have fun. I promise I read the rules. Mostly."
+   ],
+   "your_good_move": [
+    "Whoa, how did you see that?",
+    "That was really good! Can you teach me?",
+    "Wow! I didn't see that coming at all."
+   ],
+   "own_blunder": [
+    "Oops! I think I left that piece all alone.",
+    "Uh oh... was that a bad move? It feels like a bad move."
+   ],
+   "winning": [
+    "Wait, am I winning? This never happens!",
+    "I'm ahead! Okay, don't panic, Pip. Don't panic."
+   ],
+   "losing": [
+    "Hmm, my pieces keep disappearing. Where do they go?",
+    "You're really good! I'll keep trying though."
+   ],
+   "after_win": [
+    "I won?! I'm telling everyone! Good game!"
+   ],
+   "after_loss": [
+    "You got me! That was so fun. Play again?"
+   ],
+   "after_draw": [
+    "A draw! That means we both sort of won, right?"
+   ]
+  },
+  "rook": {
+   "greeting": [
+    "Good to meet you. I'm Rook. Let's have a proper game.",
+    "Evening. Clock set? Then let's begin.",
+    "Rook here. I play solid and I play fair."
+   ],
+   "your_good_move": [
+    "Well played. I didn't expect that.",
+    "Strong move. I'll need to think.",
+    "Hm. That's a good one. Noted."
+   ],
+   "own_blunder": [
+    "Ah. That was careless of me.",
+    "I'll admit that one was a mistake."
+   ],
+   "winning": [
+    "I think I have the better of it now.",
+    "My position looks comfortable. Let's continue."
+   ],
+   "losing": [
+    "You've outplayed me so far. I'll keep defending.",
+    "This is getting difficult for me."
+   ],
+   "after_win": [
+    "Good game. You put up a fair fight."
+   ],
+   "after_loss": [
+    "Well played. You earned that one."
+   ],
+   "after_draw": [
+    "A draw. A fair result, I'd say."
+   ]
+  },
+  "vega": {
+   "greeting": [
+    "Vega's here. Hope you warmed up.",
+    "Ready to lose with style? Kidding. Mostly.",
+    "Let's make this quick and fun. For me, anyway."
+   ],
+   "your_good_move": [
+    "Okay, okay. That was actually good.",
+    "Not bad. You've been practising, huh?",
+    "Fine, I'll admit it. Nice find."
+   ],
+   "own_blunder": [
+    "Hold on. I meant to do that. I did not mean to do that.",
+    "Ugh. Enjoy that one. It won't happen twice."
+   ],
+   "winning": [
+    "This is going exactly how I planned.",
+    "You still have moves. Just not good ones. Kidding... sort of."
+   ],
+   "losing": [
+    "Huh. You're actually making me work.",
+    "Alright, you've got my attention now."
+   ],
+   "after_win": [
+    "GG. Come back when you want a rematch."
+   ],
+   "after_loss": [
+    "Fine. You won. Don't get used to it. GG."
+   ],
+   "after_draw": [
+    "A draw? We're settling this next game."
+   ]
+  },
+  "titan": {
+   "greeting": [
+    "Titan online. Begin.",
+    "Position loaded. Your move.",
+    "I am ready."
+   ],
+   "your_good_move": [
+    "Accurate.",
+    "Correct move. Evaluation adjusted.",
+    "Unexpected. Well calculated."
+   ],
+   "own_blunder": [
+    "Error registered.",
+    "Suboptimal. Recalculating."
+   ],
+   "winning": [
+    "Advantage confirmed.",
+    "The outcome is converging."
+   ],
+   "losing": [
+    "Evaluation unfavourable. Continuing.",
+    "You are playing precisely."
+   ],
+   "after_win": [
+    "Game complete. Result: victory. Good game."
+   ],
+   "after_loss": [
+    "Game complete. You played better. Respect."
+   ],
+   "after_draw": [
+    "Equal outcome. Acceptable."
+   ]
+  }
+ }
+}

@@ -25,12 +25,13 @@ final class PlayVC: ScrollPage {
             let (g, wb) = Game.restore(saved)
             var who = "Pass & play"
             if let l = g.botLevel { who = "vs \(l.botName) · \(l.label)" }
+            if g.timeControl.isTimed { who += " · \(g.timeControl.label)" }
             let turn = g.humanToMove ? (g.botLevel == nil ? "\(g.sideToMove == .white ? "White" : "Black") to move" : "Your move") : "Bot to move"
             let last = g.history.last.map { ($0.move.from, $0.move.to) }
             let img = BoardRenderer.image(board: g.position.board, size: 150, whiteBottom: wb, lastMove: last, cornerRadius: 10)
             let hero = HeroCard(image: img, kicker: "CONTINUE", title: who, lines: ["Move \(g.moveCount / 2 + 1)", turn],
                                 button: "Resume", tint: Palette.accent) { [weak self] in
-                self?.open(GameVC(game: g, whiteBottom: wb, coach: saved.coach ?? Settings.shared.coachOn))
+                self?.open(GameVC(game: g, whiteBottom: wb, coach: saved.coach ?? Settings.shared.coachOn, clockLeft: saved.clock))
             }
             add(hero, height: 182, gap: 4)
         } else if let p = PuzzleBank.daily() {
@@ -50,7 +51,7 @@ final class PlayVC: ScrollPage {
         add(RowCard(symbol: "cpu", title: "Play the Bot", subtitle: "Four bots, from beginner to full strength", tint: Palette.accent) { [weak self] in
             self?.open(BotSetupVC()) }, height: 76, gap: 16)
         add(RowCard(symbol: "person.2.fill", title: "Play a Friend", subtitle: "Pass and play on one phone", tint: Palette.blue) { [weak self] in
-            self?.open(GameVC(game: Game(mode: .passPlay), whiteBottom: true, coach: false)) }, height: 76)
+            self?.open(BotSetupVC(passPlay: true)) }, height: 76)
         let done = Store.lessonsDone()
         if let next = Lessons.all.first(where: { !done.contains($0.id) }) {
             add(RowCard(symbol: "graduationcap.fill", title: "Next lesson", subtitle: next.title, tint: Palette.gold) { [weak self] in
@@ -160,50 +161,69 @@ final class GameRow: PressControl {
 // MARK: - Bot setup
 
 final class BotSetupVC: ScrollPage {
+    private let passPlay: Bool
     private var level: Engine.Level = Engine.Level(rawValue: UserDefaults.standard.string(forKey: "lastLevel") ?? "") ?? .medium
     private var colorChoice = UserDefaults.standard.integer(forKey: "lastColor")      // 0 white, 1 random, 2 black
     private var coach = Settings.shared.coachOn
+    private var tcIndex: Int
     private var botCards: [BotCard] = []
     private var colorButtons: [PressControl] = []
 
+    init(passPlay: Bool = false) {
+        self.passPlay = passPlay
+        let saved = UserDefaults.standard.integer(forKey: passPlay ? "lastTCPass" : "lastTC")
+        self.tcIndex = max(0, min(TimeControl.all.count - 1, saved))
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        navigationItem.title = "Play the Bot"
+        navigationItem.title = passPlay ? "Play a Friend" : "Play the Bot"
         navigationItem.largeTitleDisplayMode = .never
         hidesBottomBarWhenPushed = false
 
-        add(sectionLabel("Choose your opponent"), height: 18, gap: 8)
-        for l in Engine.Level.allCases {
-            let c = BotCard(l)
-            c.addAction(UIAction { [weak self] _ in self?.level = l; self?.refresh() }, for: .touchUpInside)
-            botCards.append(c)
-            add(c, height: 70, gap: 8)
+        if !passPlay {
+            add(sectionLabel("Choose your opponent"), height: 18, gap: 8)
+            for l in Engine.Level.allCases {
+                let c = BotCard(l)
+                c.addAction(UIAction { [weak self] _ in self?.level = l; self?.refresh() }, for: .touchUpInside)
+                botCards.append(c)
+                add(c, height: 70, gap: 8)
+            }
+
+            add(sectionLabel("You play"), height: 18, gap: 22)
+            let row = UIView()
+            let choices: [(String, Piece?)] = [("White", Piece(color: .white, kind: .king)), ("Random", nil), ("Black", Piece(color: .black, kind: .king))]
+            for (i, (title, piece)) in choices.enumerated() {
+                let b = PressControl()
+                b.backgroundColor = Palette.card
+                b.roundCorners(14)
+                let iv = UIImageView()
+                iv.contentMode = .scaleAspectFit
+                if let p = piece { iv.image = Pieces.image(for: p, cell: 34) } else { iv.image = .sym("shuffle", 20, .bold); iv.tintColor = Palette.text; iv.contentMode = .center }
+                let l = UILabel(); l.text = title; l.font = .sf(13, .semibold); l.textColor = Palette.text; l.textAlignment = .center
+                iv.tag = 1; l.tag = 2
+                b.addSubview(iv); b.addSubview(l)
+                iv.isUserInteractionEnabled = false; l.isUserInteractionEnabled = false
+                b.addAction(UIAction { [weak self] _ in self?.colorChoice = i; self?.refresh() }, for: .touchUpInside)
+                row.addSubview(b)
+                colorButtons.append(b)
+            }
+            add(EqualRow(row), height: 78, gap: 8)
         }
 
-        add(sectionLabel("You play"), height: 18, gap: 22)
-        let row = UIView()
-        let choices: [(String, Piece?)] = [("White", Piece(color: .white, kind: .king)), ("Random", nil), ("Black", Piece(color: .black, kind: .king))]
-        for (i, (title, piece)) in choices.enumerated() {
-            let b = PressControl()
-            b.backgroundColor = Palette.card
-            b.roundCorners(14)
-            let iv = UIImageView()
-            iv.contentMode = .scaleAspectFit
-            if let p = piece { iv.image = Pieces.image(for: p, cell: 34) } else { iv.image = .sym("shuffle", 20, .bold); iv.tintColor = Palette.text; iv.contentMode = .center }
-            let l = UILabel(); l.text = title; l.font = .sf(13, .semibold); l.textColor = Palette.text; l.textAlignment = .center
-            iv.tag = 1; l.tag = 2
-            b.addSubview(iv); b.addSubview(l)
-            iv.isUserInteractionEnabled = false; l.isUserInteractionEnabled = false
-            b.addAction(UIAction { [weak self] _ in self?.colorChoice = i; self?.refresh() }, for: .touchUpInside)
-            row.addSubview(b)
-            colorButtons.append(b)
-        }
-        add(EqualRow(row), height: 78, gap: 8)
+        add(sectionLabel("Time control"), height: 18, gap: passPlay ? 8 : 22)
+        let grid = ChipGrid(titles: TimeControl.all.map { $0.label }, subtitles: TimeControl.all.map { $0.kind },
+                            selected: tcIndex, columns: 4) { [weak self] i in self?.tcIndex = i }
+        add(grid, height: grid.height(forColumns: 4), gap: 8)
 
-        add(sectionLabel("Coach"), height: 18, gap: 22)
-        let coachRow = ToggleRow(title: "Coach mode", subtitle: "Warns you about blunders, grades your moves, gives hints", symbol: "graduationcap.fill",
-                                 tint: Palette.gold, isOn: coach) { [weak self] on in self?.coach = on }
-        add(coachRow, height: 74, gap: 8)
+        if !passPlay {
+            add(sectionLabel("Coach"), height: 18, gap: 22)
+            let coachRow = ToggleRow(title: "Coach mode", subtitle: "Grades your moves, warns about blunders, gives hints", symbol: "graduationcap.fill",
+                                     tint: Palette.gold, isOn: coach) { [weak self] on in self?.coach = on }
+            add(coachRow, height: 74, gap: 8)
+        }
 
         let play = Pill("Play", symbol: "play.fill", style: .primary) { [weak self] in self?.start() }
         play.label.font = .sf(18, .bold)
@@ -220,10 +240,21 @@ final class BotSetupVC: ScrollPage {
     }
 
     private func start() {
-        UserDefaults.standard.set(level.rawValue, forKey: "lastLevel")
-        UserDefaults.standard.set(colorChoice, forKey: "lastColor")
-        let white = colorChoice == 0 ? true : colorChoice == 2 ? false : Bool.random()
-        let vc = GameVC(game: Game(mode: .bot(level: level, humanWhite: white)), whiteBottom: white, coach: coach)
+        let tc = TimeControl.all[tcIndex]
+        let vc: GameVC
+        if passPlay {
+            UserDefaults.standard.set(tcIndex, forKey: "lastTCPass")
+            let g = Game(mode: .passPlay); g.timeControl = tc
+            vc = GameVC(game: g, whiteBottom: true, coach: false)
+        } else {
+            UserDefaults.standard.set(level.rawValue, forKey: "lastLevel")
+            UserDefaults.standard.set(colorChoice, forKey: "lastColor")
+            UserDefaults.standard.set(tcIndex, forKey: "lastTC")
+            let white = colorChoice == 0 ? true : colorChoice == 2 ? false : Bool.random()
+            let g = Game(mode: .bot(level: level, humanWhite: white)); g.timeControl = tc
+            vc = GameVC(game: g, whiteBottom: white, coach: coach)
+        }
+        Store.save(nil)
         if var stack = navigationController?.viewControllers { stack.removeLast(); stack.append(vc); navigationController?.setViewControllers(stack, animated: true) }
     }
 }

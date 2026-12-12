@@ -103,10 +103,9 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         guard !cancelled else { return }
         if i >= positions.count { finishAnalysis(); return }
         let pos = positions[i]
-        let ms = positions.count > 90 ? 220 : 320
         progressLabel.text = "Analysing \(i + 1) of \(positions.count)"
         progress.progress = Float(i) / Float(positions.count)
-        EngineService.shared.run({ $0.analyse(pos, timeMs: ms) }) { [weak self] a in
+        EngineService.shared.run({ $0.analyse(pos, depth: Engine.Depth.quick) }) { [weak self] a in
             guard let self = self, !self.cancelled else { return }
             self.analyses[i] = a
             self.analyse(i + 1)
@@ -265,8 +264,15 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
     }
     func boardMove(from: Int, to: Int, wasDrag: Bool) {
         let i = ply - 1
+        pickMove(in: positions[i], from: from, to: to, over: boardView) { [weak self] m in
+            guard let self = self else { return }
+            guard let m = m else { self.boardView.show(self.positions[i].board, lastMove: nil, check: nil, animated: false); return }
+            self.retryMove(m, at: i)
+        }
+    }
+
+    private func retryMove(_ m: Move, at i: Int) {
         let p = positions[i].copy()
-        guard let m = p.legalMoves().first(where: { $0.from == from && $0.to == to && ($0.promo == nil || $0.promo == .queen) }) else { return }
         _ = p.make(m)
         Feedback.move.play()
         boardView.show(p.board, lastMove: (m.from, m.to), check: nil, animated: true)
@@ -274,7 +280,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         let best = analyses[i]?.move
         let pi = positions[i]
         if m == best {
-            Feedback.win.play()
+            Feedback.correct.play()
             boardView.setBadges([(m.to, "★", Grade.best.color)])
             comment.show(text: "That's it! \(pi.san(m)) is the best move.", tone: .good, grade: .best,
                          actions: [("Continue review", .primary, { [weak self] in self?.endRetry() })])
@@ -282,7 +288,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
         }
         comment.show(text: "Checking \(pi.san(m))…", tone: .neutral, busy: true)
         let before = Coach.winPercent(analyses[i]?.score ?? 0)
-        EngineService.shared.run({ $0.analyse(p, timeMs: 400) }) { [weak self] a in
+        EngineService.shared.run({ $0.analyse(p, depth: Engine.Depth.hint) }) { [weak self] a in
             guard let self = self else { return }
             let after = 100 - Coach.winPercent(a.score)
             if before - after <= 4 {
@@ -291,7 +297,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
                                   tone: .good, grade: .excellent,
                                   actions: [("Continue review", .primary, { [weak self] in self?.endRetry() })])
             } else {
-                Feedback.illegal.play()
+                Feedback.wrong.play()
                 self.boardView.setBadges([(m.to, "✗", Grade.blunder.color)])
                 self.comment.show(text: "Not quite — that still loses ground. Try again?", tone: .bad,
                                   actions: [("Try again", .primary, { [weak self] in self?.retry() }),

@@ -50,6 +50,7 @@ final class PlayerCard: UIView {
     private let capturedIV = UIImageView()
     private let advL = UILabel()
     private let dots = ThinkingDots()
+    private let clock = UILabel()
     private var capturedKey = ""
 
     override init(frame: CGRect) {
@@ -61,7 +62,10 @@ final class PlayerCard: UIView {
         subL.font = .sf(12, .regular); subL.textColor = Palette.subtext
         advL.font = .sfNum(12, .semibold); advL.textColor = Palette.subtext
         capturedIV.contentMode = .left
-        for v in [avatar, nameL, subL, capturedIV, advL, dots] { addSubview(v) }
+        clock.font = .sfNum(17, .semibold); clock.textAlignment = .center
+        clock.layer.cornerRadius = 8; clock.layer.masksToBounds = true
+        clock.isHidden = true
+        for v in [avatar, nameL, subL, capturedIV, advL, dots, clock] { addSubview(v) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -88,18 +92,33 @@ final class PlayerCard: UIView {
         setNeedsLayout()
     }
 
+    /// The chess clock on the right of the card (nil = untimed game, hidden).
+    func setClock(_ seconds: Double?, running: Bool, low: Bool) {
+        guard let t = seconds else { clock.isHidden = true; setNeedsLayout(); return }
+        clock.isHidden = false
+        let text = GameClock.format(t)
+        if clock.text != text { clock.text = text }
+        clock.backgroundColor = running ? (low ? Palette.danger : Palette.text) : Palette.card2
+        clock.textColor = running ? (low ? .white : Palette.bg) : (low ? Palette.danger : Palette.subtext)
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let h = bounds.height
         avatar.frame = CGRect(x: 12, y: (h - 34) / 2, width: 34, height: 34)
         avatarIcon.frame = avatar.bounds
         let x: CGFloat = 56
-        nameL.frame = CGRect(x: x, y: h / 2 - 18, width: bounds.width - x - 80, height: 19)
-        subL.frame = CGRect(x: x, y: h / 2 + 2, width: bounds.width - x - 80, height: 15)
-        let cw = capturedIV.image?.size.width ?? 0
+        let clockW: CGFloat = clock.isHidden ? 0 : 76
+        if !clock.isHidden { clock.frame = CGRect(x: bounds.width - 12 - clockW, y: (h - 32) / 2, width: clockW, height: 32) }
+        let right = bounds.width - 12 - clockW - (clock.isHidden ? 0 : 8)
+        dots.frame = CGRect(x: right - 40, y: (h - 20) / 2, width: 40, height: 20)
+        let textW = max(40, right - 48 - x)
+        nameL.frame = CGRect(x: x, y: h / 2 - 18, width: textW, height: 19)
+        subL.frame = CGRect(x: x, y: h / 2 + 2, width: textW, height: 15)
+        let cw = min(capturedIV.image?.size.width ?? 0, max(0, textW - 30))
         capturedIV.frame = CGRect(x: x, y: h / 2 + 1, width: cw, height: 16)
         advL.frame = CGRect(x: x + cw + 4, y: h / 2 + 1, width: 40, height: 16)
-        dots.frame = CGRect(x: bounds.width - 52, y: (h - 20) / 2, width: 40, height: 20)
     }
 }
 
@@ -273,8 +292,7 @@ final class CoachBubble: UIView {
         label.font = .sf(14, .regular)
         label.textColor = Palette.text
         label.numberOfLines = 0
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.8
+        label.lineBreakMode = .byTruncatingTail
         panel.addSubview(chip); panel.addSubview(label)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -304,7 +322,8 @@ final class CoachBubble: UIView {
         for p in pills { p.removeFromSuperview() }
         pills = actions.map { a in
             let p = Pill(a.0, style: a.1, action: a.2)
-            p.label.font = .sf(14, .semibold)
+            p.label.font = .sf(13, .semibold)
+            p.roundCorners(10)
             panel.addSubview(p)
             return p
         }
@@ -315,24 +334,33 @@ final class CoachBubble: UIView {
 
     func clearFeedback() { hasFeedback = false; for p in pills { p.removeFromSuperview() }; pills.removeAll(); setNeedsLayout() }
 
+    /// Lays out inside its own bounds and never grows: the game screen gives it a fixed slot, so it can't
+    /// cover the move list or the player card. Long text steps down a font size (15 → 12 pt) to fit.
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width
-        let textW = w - 56 - 12
-        let fit = label.sizeThatFits(CGSize(width: textW, height: 200)).height
-        let textH = min(max(20, ceil(fit)), 96)
-        let pillsH: CGFloat = pills.isEmpty ? 0 : 44
-        let needed = max(bounds.height, textH + 22 + pillsH)
-        // Grows upward over the move list when it needs the room (e.g. "Take back?").
-        panel.frame = CGRect(x: 0, y: bounds.height - needed, width: w, height: needed)
-        chip.frame = CGRect(x: 12, y: 11, width: 32, height: 32)
+        let w = bounds.width, h = bounds.height
+        panel.frame = bounds
+        let pillsH: CGFloat = pills.isEmpty ? 0 : 32
+        let chipS: CGFloat = h >= 60 ? 32 : 26
+        let textX: CGFloat = 12 + chipS + 10
+        let textW = max(40, w - textX - 12)
+        let textBlock = h - (pillsH > 0 ? pillsH + 8 : 0)
+        let avail = max(18, textBlock - 12)
+        var size: CGFloat = 15
+        while size > 12 {
+            label.font = .sf(size, .regular)
+            if ceil(label.sizeThatFits(CGSize(width: textW, height: 400)).height) <= avail { break }
+            size -= 1
+        }
+        label.font = .sf(size, .regular)
+        let fit = min(avail, ceil(label.sizeThatFits(CGSize(width: textW, height: 400)).height))
+        label.frame = CGRect(x: textX, y: max(6, (textBlock - fit) / 2), width: textW, height: fit)
+        chip.frame = CGRect(x: 12, y: max(6, (textBlock - chipS) / 2), width: chipS, height: chipS)
         chipIcon.frame = chip.bounds; chipText.frame = chip.bounds.insetBy(dx: 2, dy: 0); spinner.frame = chip.bounds
-        let textBlock = needed - pillsH
-        label.frame = CGRect(x: 56, y: max(8, (textBlock - textH) / 2), width: textW, height: textH)
         if !pills.isEmpty {
             let pw = (w - 24 - 8 * CGFloat(pills.count - 1)) / CGFloat(pills.count)
             for (i, p) in pills.enumerated() {
-                p.frame = CGRect(x: 12 + CGFloat(i) * (pw + 8), y: needed - pillsH - 2, width: pw, height: 38)
+                p.frame = CGRect(x: 12 + CGFloat(i) * (pw + 8), y: h - pillsH - 8, width: pw, height: pillsH)
             }
         }
     }
@@ -466,5 +494,124 @@ final class TileRow: UIView {
         let gap: CGFloat = 10
         let w = (bounds.width - gap * CGFloat(tiles.count - 1)) / CGFloat(tiles.count)
         for (i, t) in tiles.enumerated() { t.frame = CGRect(x: CGFloat(i) * (w + gap), y: 0, width: w, height: bounds.height) }
+    }
+}
+
+// MARK: - Promotion picker (games, lessons, puzzles and review all use this one)
+
+extension UIViewController {
+    /// Resolve a from→to gesture into a legal move of `p`. A pawn reaching the last rank asks which piece to
+    /// promote to. `nil` = no such move, or the picker was dismissed.
+    func pickMove(in p: Position, from: Int, to: Int, over anchor: UIView, completion: @escaping (Move?) -> Void) {
+        let cands = p.legalMoves().filter { $0.from == from && $0.to == to }
+        guard let first = cands.first else { completion(nil); return }
+        guard cands.count > 1, let color = p.board[from]?.color else { completion(first); return }
+        presentPromotionPicker(color: color, over: anchor) { kind in
+            completion(kind.flatMap { k in cands.first(where: { $0.promo == k }) })
+        }
+    }
+
+    func presentPromotionPicker(color: Color, over anchor: UIView, completion: @escaping (Kind?) -> Void) {
+        let overlay = UIView(frame: view.bounds)
+        overlay.alpha = 0
+        func close() { UIView.animate(withDuration: 0.15, animations: { overlay.alpha = 0 }) { _ in overlay.removeFromSuperview() } }
+        let dimmer = UIControl(frame: overlay.bounds)
+        dimmer.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        dimmer.addAction(UIAction { _ in close(); completion(nil) }, for: .touchUpInside)
+        overlay.addSubview(dimmer)
+
+        let card = UIView()
+        card.backgroundColor = Palette.card
+        card.roundCorners(20)
+        card.layer.borderWidth = 1; card.layer.borderColor = Palette.stroke.cgColor
+        overlay.addSubview(card)
+        let title = UILabel()
+        title.text = "Promote to"
+        title.textColor = Palette.text
+        title.font = .sf(17, .semibold)
+        title.textAlignment = .center
+        card.addSubview(title)
+
+        let cardW: CGFloat = min(320, view.bounds.width - 32)
+        let cellW = (cardW - 24 - 30) / 4
+        for (i, k) in [Kind.queen, .rook, .bishop, .knight].enumerated() {
+            let b = PressControl()
+            b.backgroundColor = Palette.card2
+            b.roundCorners(14)
+            let iv = UIImageView(image: Pieces.image(for: Piece(color: color, kind: k), cell: cellW - 8))
+            iv.frame = CGRect(x: 4, y: 4, width: cellW - 8, height: cellW - 8)
+            iv.isUserInteractionEnabled = false
+            b.addSubview(iv)
+            b.frame = CGRect(x: 12 + CGFloat(i) * (cellW + 10), y: 50, width: cellW, height: cellW)
+            b.addAction(UIAction { _ in close(); completion(k) }, for: .touchUpInside)
+            card.addSubview(b)
+        }
+        card.frame = CGRect(x: (view.bounds.width - cardW) / 2, y: 0, width: cardW, height: 62 + cellW)
+        card.center = anchor.superview?.convert(anchor.center, to: view) ?? view.center
+        title.frame = CGRect(x: 12, y: 14, width: cardW - 24, height: 24)
+        view.addSubview(overlay)
+        UIView.animate(withDuration: 0.18) { overlay.alpha = 1 }
+    }
+}
+
+// MARK: - Chip grid (time controls and other small choices)
+
+final class ChipGrid: UIView {
+    private var chips: [PressControl] = []
+    private var selected: Int
+    private let columns: Int
+    private let onSelect: (Int) -> Void
+    private let rowH: CGFloat = 52, gap: CGFloat = 8
+
+    init(titles: [String], subtitles: [String]? = nil, selected: Int, columns: Int, onSelect: @escaping (Int) -> Void) {
+        self.selected = selected
+        self.columns = columns
+        self.onSelect = onSelect
+        super.init(frame: .zero)
+        for (i, t) in titles.enumerated() {
+            let c = PressControl()
+            c.roundCorners(12)
+            let l = UILabel(); l.text = t; l.font = .sfNum(16, .semibold); l.textAlignment = .center
+            l.adjustsFontSizeToFitWidth = true; l.minimumScaleFactor = 0.7
+            l.tag = 1; l.isUserInteractionEnabled = false
+            c.addSubview(l)
+            if let s = subtitles?[i] {
+                let sl = UILabel(); sl.text = s; sl.font = .sf(11, .medium); sl.textAlignment = .center
+                sl.tag = 2; sl.isUserInteractionEnabled = false
+                c.addSubview(sl)
+            }
+            c.addAction(UIAction { [weak self] _ in self?.select(i) }, for: .touchUpInside)
+            addSubview(c); chips.append(c)
+        }
+        refresh()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func height(forColumns n: Int) -> CGFloat {
+        let rows = (chips.count + n - 1) / n
+        return CGFloat(rows) * rowH + CGFloat(max(0, rows - 1)) * gap
+    }
+
+    private func select(_ i: Int) { selected = i; refresh(); onSelect(i) }
+
+    private func refresh() {
+        for (i, c) in chips.enumerated() {
+            let on = i == selected
+            c.backgroundColor = on ? Palette.text : Palette.card
+            (c.viewWithTag(1) as? UILabel)?.textColor = on ? Palette.bg : Palette.text
+            (c.viewWithTag(2) as? UILabel)?.textColor = on ? Palette.bg.withAlphaComponent(0.7) : Palette.subtext
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = (bounds.width - gap * CGFloat(columns - 1)) / CGFloat(columns)
+        for (i, c) in chips.enumerated() {
+            let r = i / columns, col = i % columns
+            c.frame = CGRect(x: CGFloat(col) * (w + gap), y: CGFloat(r) * (rowH + gap), width: w, height: rowH)
+            let hasSub = c.viewWithTag(2) != nil
+            c.viewWithTag(1)?.frame = CGRect(x: 4, y: hasSub ? 8 : 0, width: w - 8, height: hasSub ? 22 : rowH)
+            c.viewWithTag(2)?.frame = CGRect(x: 4, y: 30, width: w - 8, height: 14)
+        }
     }
 }

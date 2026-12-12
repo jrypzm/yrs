@@ -102,15 +102,28 @@ final class LearnVC: ScrollPage {
             }
             add(card, height: 76, gap: 12)
         }
+        var pending: [(LessonRow, Lesson)] = []
         for cat in Lessons.categories {
             add(sectionLabel(cat), height: 18, gap: 22)
             for lesson in lessons where lesson.cat == cat {
-                let row = LessonRow(lesson: lesson, done: done.contains(lesson.id), thumb: thumb(lesson))
+                let row = LessonRow(lesson: lesson, done: done.contains(lesson.id), thumb: thumbs[lesson.id])
                 row.addAction(UIAction { [weak self] _ in self?.open(lesson) }, for: .touchUpInside)
                 add(row, height: 72, gap: 8)
+                if thumbs[lesson.id] == nil { pending.append((row, lesson)) }
             }
         }
         view.setNeedsLayout()
+        fillThumbs(pending)
+    }
+
+    /// Board thumbnails are drawn a few at a time after the screen is up, so opening Learn never stalls.
+    private func fillThumbs(_ list: [(LessonRow, Lesson)]) {
+        guard !list.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            for (row, l) in list.prefix(4) { row.setThumb(self.thumb(l)) }
+            self.fillThumbs(Array(list.dropFirst(4)))
+        }
     }
 
     private func thumb(_ l: Lesson) -> UIImage {
@@ -170,11 +183,15 @@ final class ProgressRing: UIView {
 }
 
 final class LessonRow: PressControl {
-    init(lesson: Lesson, done: Bool, thumb: UIImage) {
+    private let iv = UIImageView()
+    func setThumb(_ img: UIImage) { iv.image = img }
+
+    init(lesson: Lesson, done: Bool, thumb: UIImage?) {
         super.init(frame: .zero)
         backgroundColor = Palette.card
         roundCorners(16)
-        let iv = UIImageView(image: thumb); iv.frame = CGRect(x: 10, y: 10, width: 52, height: 52)
+        iv.image = thumb; iv.frame = CGRect(x: 10, y: 10, width: 52, height: 52)
+        iv.backgroundColor = Palette.card2; iv.layer.cornerRadius = 8; iv.layer.masksToBounds = true
         let t = UILabel(); t.text = lesson.title; t.font = .sf(16, .semibold); t.textColor = Palette.text
         let s = UILabel(); s.text = lesson.summary; s.font = .sf(13, .regular); s.textColor = Palette.subtext
         let check = UIImageView(image: .sym(done ? "checkmark.circle.fill" : "chevron.right", done ? 20 : 13, .bold))
@@ -203,6 +220,7 @@ final class LessonVC: UIViewController, BoardViewDelegate {
     private var step = 0
     private var timer: Timer?
     private var playing = true
+    private var loops = 0
 
     // "Your turn"
     private var trying = false
@@ -264,10 +282,20 @@ final class LessonVC: UIViewController, BoardViewDelegate {
 
         tryButton.setAction { [weak self] in self?.startTry() }
         practiceButton.setAction { [weak self] in self?.practice() }
-        let count = PuzzleBank.count(theme: lesson.theme ?? "")
-        practiceButton.label.text = count > 0 ? "Practice (\(count))" : "Practice"
-        practiceButton.isEnabled = count > 0
-        practiceButton.alpha = count > 0 ? 1 : 0.4
+        // Counting puzzles parses the bundled puzzle file: do it off the main thread so the lesson appears at once.
+        practiceButton.isEnabled = false
+        practiceButton.alpha = 0.4
+        let theme = lesson.theme ?? ""
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let count = PuzzleBank.countSafely(theme: theme)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.practiceButton.label.text = count > 0 ? "Practice (\(count))" : "Practice"
+                self.practiceButton.isEnabled = count > 0
+                self.practiceButton.alpha = count > 0 ? 1 : 0.4
+                self.practiceButton.setNeedsLayout()
+            }
+        }
         tryButton.isHidden = lesson.exercise == nil
 
         body.axis = .vertical; body.spacing = 12
@@ -359,7 +387,14 @@ final class LessonVC: UIViewController, BoardViewDelegate {
         let delay: TimeInterval = step == moves.count ? 2.8 : (step == 0 ? 2.2 : 1.7)
         timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             guard let self = self, self.playing, !self.trying else { return }
-            self.go(self.step >= self.moves.count ? 0 : self.step + 1)
+            // Play the idea twice, then rest on the final position: a static screen uses no CPU.
+            if self.step >= self.moves.count {
+                self.loops += 1
+                if self.loops >= 2 || Power.saving { self.pause(); return }
+                self.go(0)
+            } else {
+                self.go(self.step + 1)
+            }
             self.schedule()
         }
     }
@@ -367,7 +402,7 @@ final class LessonVC: UIViewController, BoardViewDelegate {
     private func togglePlay() {
         playing.toggle()
         playButton.set(symbol: playing ? "pause.fill" : "play.fill", title: "")
-        if playing { if step >= moves.count { go(0) }; schedule() } else { timer?.invalidate() }
+        if playing { loops = 0; if step >= moves.count { go(0) }; schedule() } else { timer?.invalidate() }
     }
 
     private func pause() {
@@ -424,8 +459,15 @@ final class LessonVC: UIViewController, BoardViewDelegate {
 
     func boardMove(from: Int, to: Int, wasDrag: Bool) {
         guard trying, let p = tryPos, tryIndex < tryMoves.count else { return }
-        let candidates = p.legalMoves().filter { $0.from == from && $0.to == to }
-        guard let m = candidates.first(where: { $0.promo == nil || $0.promo == .queen }) else { return }
+        pickMove(in: p, from: from, to: to, over: boardView) { [weak self] m in
+            guard let self = self else { return }
+            guard let m = m else { self.boardView.show(p.board, lastMove: nil, check: nil, animated: false); return }
+            self.tryMove(m, in: p)
+        }
+    }
+
+    private func tryMove(_ m: Move, in p: Position) {
+        guard trying, tryIndex < tryMoves.count else { return }
         let expected = tryMoves[tryIndex]
         // Accept the book move, or any move that mates on the last step.
         let isLast = tryIndex == tryMoves.count - 1
@@ -442,7 +484,7 @@ final class LessonVC: UIViewController, BoardViewDelegate {
             let alt = probe.copy()
             let san = p.san(m), expSan = p.san(exp)
             EngineService.shared.run({ e -> (Int, Int) in
-                (e.analyse(alt, timeMs: 350).score, e.analyse(viaExpected, timeMs: 350).score)
+                (e.analyse(alt, depth: Engine.Depth.hint).score, e.analyse(viaExpected, depth: Engine.Depth.hint).score)
             }) { [weak self] scores in
                 guard let self = self, self.trying else { return }
                 // Both scores are from the opponent's side; lower is better for you.
@@ -456,10 +498,10 @@ final class LessonVC: UIViewController, BoardViewDelegate {
                                       actions: [("Show \(expSan)", .primary, { [weak self] in
                                           guard let self = self else { return }
                                           self.undoWrong()
-                                          DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.boardMove(from: exp.from, to: exp.to, wasDrag: false) }
+                                          DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.tryMove(exp, in: p) }
                                       })])
                 } else {
-                    Feedback.illegal.play()
+                    Feedback.wrong.play()
                     self.boardView.setBadges([(m.to, "✗", Grade.blunder.color)])
                     self.caption.show(text: "Not quite — \(san) doesn't do it. Look again!", tone: .bad,
                                       actions: [("Try again", .primary, { [weak self] in self?.undoWrong() }), ("Hint", .secondary, { [weak self] in self?.undoWrong(); self?.hint() })])
@@ -506,7 +548,7 @@ final class LessonVC: UIViewController, BoardViewDelegate {
 
     private func solved() {
         boardView.interactive = false
-        Feedback.win.play()
+        Feedback.correct.play()
         Store.markLesson(lesson.id)
         var ps = Store.puzzles(); Store.touchStreak(&ps); Store.savePuzzles(ps)
         var acts: [(String, Pill.Style, () -> Void)] = []

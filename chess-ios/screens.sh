@@ -58,11 +58,21 @@ measure() {   # label program
     xcrun simctl launch "$UDID" com.yrs.empty >/dev/null
     measure "an empty app (the floor iOS sets):" empty
     xcrun simctl terminate "$UDID" com.yrs.empty
-    for st in "menu|" "game|game" "mid|mid" "learn|learn" "lesson|lesson" "puzzles|puzzles" "puzzle|puzzle" "me|me" "settings|settings" "review|review"; do
+    for st in "menu|" "game|game" "mid|mid" "clock|clock" "narrow|narrow" "setup|setup" "learn|learn" "lesson|lesson" "puzzles|puzzles" "puzzle|puzzle" "me|me" "settings|settings" "review|review"; do
         name=${st%%|*}; demo=${st#*|}
         if [ -n "$demo" ]; then xcrun simctl launch "$UDID" com.yrs.chess -demo "$demo" >/dev/null; else xcrun simctl launch "$UDID" com.yrs.chess >/dev/null; fi
         if [ "$name" = review ]; then sleep 14; else sleep 6; fi   # let the review finish analysing
         xcrun simctl io "$UDID" screenshot "$name.png" >/dev/null
+        # A frame with nothing but the status bar compresses to under ~40 KB: the app hadn't drawn yet.
+        # Record it (so it's visible in usage.txt) and give the app more time before the real screenshot.
+        for retry in 1 2 3; do
+            [ "$(wc -c < "$name.png")" -gt 40000 ] && break
+            echo "  ($name: blank frame, retry $retry)"
+            sleep 4
+            xcrun simctl io "$UDID" screenshot "$name.png" >/dev/null
+        done
+        cat "$DATA/Documents/firstframe.txt" 2>/dev/null | sed 's/^/  /' || true
+        rm -f "$DATA/Documents/firstframe.txt" 2>/dev/null || true
         measure "$name:" yrschess
         xcrun simctl terminate "$UDID" com.yrs.chess
     done

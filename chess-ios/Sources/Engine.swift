@@ -32,7 +32,7 @@ final class Engine {
 
     // Transposition table.
     private struct TTEntry { var key: UInt64 = 0; var move: UInt16 = 0; var depth: Int16 = 0; var score: Int16 = 0; var flag: UInt8 = 0 }
-    private let ttBits = 20
+    private let ttBits = 18          // 4 MB: only Easy/Medium and the no-Stockfish fallback use it
     private var tt: [TTEntry]
     private var ttMask: UInt64 { UInt64(tt.count - 1) }
 
@@ -41,6 +41,7 @@ final class Engine {
     private var deadline = DispatchTime.now()
     private var aborted = false
     private var noiseAmp = 0
+    private var nodeLimit = 600_000
     private var salt: UInt64 = 0
 
     static let INF = 1_000_000
@@ -48,49 +49,95 @@ final class Engine {
     static let MATE_THRESHOLD = 29_000
     static let maxPly = 64
 
-    init() { tt = [] }       // the 16 MB table is only allocated if this engine actually searches
+    init() { tt = [] }       // the table is only allocated if this engine actually searches
 
     // MARK: - Public entry point
 
     /// The move the bot chooses for the side to move in `position`, at the given difficulty.
-    /// Blocking and CPU-bound — call it off the main thread.
-    func bestMove(for position: Position, level: Level) -> Move? {
+    /// `budgetMs` caps the search (the bot's clock in timed games). Blocking — call it off the main thread.
+    func bestMove(for position: Position, level: Level, budgetMs: Int? = nil) -> Move? {
         let pos = position.copy()                 // never disturb the caller's position
         let legal = pos.legalMoves()
         if legal.isEmpty { return nil }
         if legal.count == 1 { return legal[0] }
 
         let cfg = config(level)
+        let saving = Power.saving
+        func cap(_ ms: Int) -> Int { min(saving ? ms / 2 : ms, budgetMs ?? Int.max) }
         if cfg.useBook, let bm = Book.move(for: pos, among: legal) { return bm }
-        // Hard and Extreme are Stockfish 11: Hard limited to ~1800 Elo, Extreme at full strength. In the first
+        // Hard and Extreme are Stockfish: Hard limited to ~1800 Elo, Extreme at full strength. In the first
         // few moves Extreme picks among its top three (within 0.25 pawns) so games don't all repeat.
         if level == .hard || level == .extreme, Stockfish.available {
             let fen = pos.fen()
             let opening = pos.fullmove <= 6
-            if level == .hard, let r = Stockfish.search(fen: fen, movetime: 900, elo: 1800), let m = pos.move(uci: r.best) { return m }
-            if level == .extreme, let r = Stockfish.search(fen: fen, movetime: 1800, elo: nil, multiPV: opening ? 3 : 1) {
+            if level == .hard, let r = Stockfish.search(fen: fen, limits: .init(depth: 18, nodes: 600_000, movetime: cap(900)), elo: 1800),
+               let m = pos.move(uci: r.best) { return m }
+            if level == .extreme, let r = Stockfish.search(fen: fen, limits: .init(depth: 40, nodes: 2_500_000, movetime: cap(1800)),
+                                                          elo: nil, multiPV: opening ? 3 : 1) {
                 let good = r.lines.filter { $0.score >= r.score - 25 }.compactMap { pos.move(uci: $0.move) }
                 if opening, let pick = good.randomElement() { return pick }
                 if let m = pos.move(uci: r.best) { return m }
             }
         }
         if cfg.randomChance > 0, Double.random(in: 0..<1) < cfg.randomChance { return legal.randomElement() }
-        return root(pos, legal: legal, maxDepth: cfg.maxDepth, timeMs: cfg.timeMs, noise: cfg.noise).move
+        return root(pos, legal: legal, maxDepth: cfg.maxDepth, timeMs: cap(cfg.timeMs), noise: cfg.noise, nodeLimit: 600_000).move
+    }
+
+    // MARK: - Analysis (coach, hints, threats, review): fixed depth, hard caps, cached by position
+
+    /// Search effort levels. The coach grades both sides of a move at the same fixed depth, so a grade never
+    /// depends on how fast the phone happened to be. Low Power Mode / a hot phone use shallower searches.
+    enum Depth {
+        static var coach: Int { Power.saving ? 9 : 12 }
+        static var hint: Int { Power.saving ? 9 : 12 }
+        static var threat: Int { Power.saving ? 8 : 10 }
+        static var quick: Int { Power.saving ? 8 : 10 }
+        static var deep: Int { Power.saving ? 11 : 15 }
+    }
+
+    private struct Cached { var a: Analysis; var effort: Int }
+    private var cache: [String: Cached] = [:]
+
+    /// Position identity for the cache: placement, side, castling, en passant and the fifty-move counter.
+    static func cacheKey(_ p: Position) -> String {
+        let f = p.fen().split(separator: " ")
+        return f.prefix(5).joined(separator: " ")
     }
 
     /// An honest, full-strength look at a position (no noise, no book) for the coach, hints and reviews.
-    func analyse(_ position: Position, timeMs: Int, maxDepth: Int = 30) -> Analysis {
+    /// Searches to `depth` with a hard node and time cap; the answer is cached for the position.
+    func analyse(_ position: Position, depth: Int) -> Analysis {
         let pos = position.copy()
+        let key = Engine.cacheKey(pos)
+        if let c = cache[key], c.effort >= depth { return c.a }
         let legal = pos.legalMoves()
-        if legal.isEmpty { return Analysis(move: nil, score: pos.isCheck ? -Engine.MATE : 0, depth: 0) }
-        if Stockfish.available, let r = Stockfish.search(fen: pos.fen(), movetime: timeMs) {
-            return Analysis(move: pos.move(uci: r.best) ?? legal[0], score: r.score, depth: 0)
+        var a: Analysis
+        if legal.isEmpty {
+            a = Analysis(move: nil, score: pos.isCheck ? -Engine.MATE : 0, depth: 99)
+        } else {
+            let saving = Power.saving
+            let timeCap = saving ? 700 : 1600
+            if Stockfish.available,
+               let r = Stockfish.search(fen: pos.fen(), limits: .init(depth: depth, nodes: saving ? 300_000 : 900_000, movetime: timeCap)) {
+                a = Analysis(move: pos.move(uci: r.best) ?? legal[0], score: r.score, depth: r.depth)
+            } else {
+                a = root(pos, legal: legal, maxDepth: max(2, min(7, depth / 2)), timeMs: min(timeCap, 900), noise: 0, nodeLimit: 400_000)
+            }
         }
-        return root(pos, legal: legal, maxDepth: maxDepth, timeMs: timeMs, noise: 0)
+        if cache.count > 4000 { cache.removeAll(keepingCapacity: true) }
+        cache[key] = Cached(a: a, effort: depth)
+        return a
     }
 
-    private func root(_ pos: Position, legal: [Move], maxDepth: Int, timeMs: Int, noise: Int) -> Analysis {
+    /// A cached answer only (no search) — for the UI to check without waiting.
+    func cached(_ position: Position, depth: Int) -> Analysis? {
+        guard let c = cache[Engine.cacheKey(position)], c.effort >= depth else { return nil }
+        return c.a
+    }
+
+    private func root(_ pos: Position, legal: [Move], maxDepth: Int, timeMs: Int, noise: Int, nodeLimit: Int = 600_000) -> Analysis {
         if tt.isEmpty { tt = Array(repeating: TTEntry(), count: 1 << ttBits) }
+        self.nodeLimit = nodeLimit
         noiseAmp = noise
         salt = UInt64.random(in: UInt64.min...UInt64.max)
         deadline = DispatchTime.now() + .milliseconds(timeMs)
@@ -129,7 +176,7 @@ final class Engine {
     private func search(_ pos: Position, depth: Int, alpha a: Int, beta: Int, ply: Int) -> Int {
         if aborted { return 0 }
         nodes += 1
-        if nodes & 2047 == 0 && DispatchTime.now() >= deadline { aborted = true; return 0 }
+        if nodes & 2047 == 0 && (nodes >= nodeLimit || DispatchTime.now() >= deadline) { aborted = true; return 0 }
         if ply >= Engine.maxPly { return evalNoisy(pos) }
         if pos.isDrawForSearch() { return 0 }
 
@@ -190,7 +237,7 @@ final class Engine {
 
     private func quiesce(_ pos: Position, alpha a: Int, beta: Int, ply: Int) -> Int {
         nodes += 1
-        if nodes & 2047 == 0 && DispatchTime.now() >= deadline { aborted = true; return 0 }
+        if nodes & 2047 == 0 && (nodes >= nodeLimit || DispatchTime.now() >= deadline) { aborted = true; return 0 }
         if ply >= Engine.maxPly { return evalNoisy(pos) }
 
         var alpha = a
@@ -317,5 +364,13 @@ enum Book {
         guard let ucis = lines[pos.fen()] else { return nil }
         let candidates = legal.filter { ucis.contains($0.uci) }
         return candidates.randomElement()
+    }
+}
+
+/// Low Power Mode or a hot phone: shorter searches, no background pre-analysis, no celebration effects.
+enum Power {
+    static var saving: Bool {
+        let p = ProcessInfo.processInfo
+        return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
     }
 }

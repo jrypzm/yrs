@@ -22,6 +22,7 @@ struct Puzzle {
 enum PuzzleBank {
     private static var cached: [Puzzle]?
     static var all: [Puzzle] {
+        lock.lock(); defer { lock.unlock() }
         if let c = cached { return c }
         var list: [Puzzle] = []
         if let path = Bundle.main.path(forResource: "puzzles", ofType: "tsv"),
@@ -39,7 +40,15 @@ enum PuzzleBank {
     }
 
     private static var themeCounts: [String: Int]?
+    private static let lock = NSRecursiveLock()   // the bank may load on a background thread
+    /// Thread-safe count, for callers off the main thread.
+    static func countSafely(theme: String) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return count(theme: theme)
+    }
+
     static func count(theme: String) -> Int {
+        lock.lock(); defer { lock.unlock() }
         guard !theme.isEmpty else { return 0 }
         if themeCounts == nil {
             var c: [String: Int] = [:]
@@ -301,10 +310,17 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
 
     func boardMove(from: Int, to: Int, wasDrag: Bool) {
         guard let p = puzzle, index < p.moves.count else { return }
+        let here = pos.copy()
+        pickMove(in: here, from: from, to: to, over: boardView) { [weak self] m in
+            guard let self = self else { return }
+            guard let m = m else { self.boardView.show(here.board, lastMove: nil, check: nil, animated: false); return }
+            self.puzzleMove(m)
+        }
+    }
+
+    private func puzzleMove(_ move: Move) {
+        guard let p = puzzle, index < p.moves.count else { return }
         let expected = p.moves[index]
-        let cands = pos.legalMoves().filter { $0.from == from && $0.to == to }
-        let m = cands.first(where: { $0.uci == expected }) ?? cands.first(where: { $0.promo == nil || $0.promo == .queen })
-        guard let move = m else { return }
         let probe = pos.copy(); _ = probe.make(move)
         let isLast = index == p.moves.count - 1
         boardView.clearAnnotations()
@@ -323,7 +339,7 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
                 self.autoPlay { self.yourTurn() }
             }
         } else {
-            Feedback.illegal.play()
+            Feedback.wrong.play()
             boardView.interactive = false
             boardView.show(probe.board, lastMove: (move.from, move.to), check: nil, animated: true)
             boardView.setBadges([(move.to, "✗", Grade.blunder.color)])
@@ -341,7 +357,7 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
     private func success() {
         solvedIt = true
         boardView.interactive = false
-        Feedback.win.play()
+        Feedback.correct.play()
         var st = Store.puzzles()
         var text = "Solved! "
         if let p = puzzle {

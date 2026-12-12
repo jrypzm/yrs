@@ -11,6 +11,7 @@ import UIKit
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
+    private let launchTime = CACurrentMediaTime()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let w = UIWindow(frame: UIScreen.main.bounds)
@@ -19,6 +20,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         rebuild(tab: 0, pushSettings: false)
         w.makeKeyAndVisible()
         demo()
+        logFirstFrame()
         // Boot Stockfish in the background (a few hundred ms) so the first hint or bot move is instant.
         EngineService.shared.run({ _ in Stockfish.start() }) { _ in }
         return true
@@ -94,6 +96,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         case "perft": runPerft()
         case "game": push(GameVC(game: Game(mode: .bot(level: .hard, humanWhite: true)), whiteBottom: true, coach: true))
         case "mid": push(GameVC(game: played(ruy), whiteBottom: true, coach: true))
+        case "clock":
+            let g = played(ruy); g.timeControl = TimeControl(base: 300, inc: 0)
+            push(GameVC(game: g, whiteBottom: true, coach: true, clockLeft: [251.4, 18.6]))
+        case "narrow":
+            // A 320-point-wide window (iPhone SE 1st gen / 5s size) to prove the game screen fits.
+            window?.frame = CGRect(x: (UIScreen.main.bounds.width - 320) / 2, y: 0, width: 320, height: 568)
+            push(GameVC(game: played(ruy), whiteBottom: true, coach: true))
+        case "setup": push(BotSetupVC())
         case "learn": tabs.selectedIndex = 1
         case "lesson": if let l = Lessons.all.first { push(LessonVC(lesson: l), tab: 1) }
         case "puzzles": tabs.selectedIndex = 2
@@ -104,6 +114,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             let g = played(ruy + ["f1e1", "b7b5", "a4b3", "d7d6", "c2c3", "e8g8", "h2h3", "c6a5", "b3c2", "c7c5"])
             push(ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: true))
         default: break
+        }
+    }
+
+    /// Build-machine demos only: how long the main thread was busy before the first screen could draw.
+    /// screens.sh prints it next to each screenshot, so a slow launch shows up as a number, not a black PNG.
+    private func logFirstFrame() {
+        guard let d = UserDefaults.standard.string(forKey: "demo") else { return }
+        let t0 = launchTime
+        DispatchQueue.main.async {
+            let ms = Int((CACurrentMediaTime() - t0) * 1000)
+            guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+            try? "\(d): main thread free after \(ms) ms\n".write(to: dir.appendingPathComponent("firstframe.txt"), atomically: true, encoding: .utf8)
         }
     }
 

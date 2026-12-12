@@ -11,6 +11,9 @@ struct SavedGame: Codable {
     var whiteBottom: Bool     // board orientation
     var moves: [String]       // every move so far, in UCI ("e2e4", "e7e8q")
     var coach: Bool? = nil
+    var tc: TimeControl? = nil        // time control (nil = untimed, for games saved by older versions)
+    var clock: [Double]? = nil        // seconds left [white, black]
+    var recorded: Bool? = nil         // already counted in stats / recent games (undo after the end)
 }
 
 struct GameRecord: Codable {
