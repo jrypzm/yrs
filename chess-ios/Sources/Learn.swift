@@ -63,9 +63,6 @@ func squareIndex(_ s: String) -> Int? {
     return squareOf(file: Int(c[0]) - 97, rank: Int(c[1]) - 49)
 }
 
-extension Position {
-    func move(uci: String) -> Move? { legalMoves().first { $0.uci == uci } }
-}
 
 // MARK: - The Learn tab
 

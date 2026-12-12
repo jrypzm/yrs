@@ -39,6 +39,23 @@ case "$PERFT" in
     *) echo "perft gate: FAIL — move generation is wrong, failing the build"; xcrun simctl shutdown "$UDID" 2>/dev/null || true; exit 1 ;;
 esac
 
+# The coach's fact engine: ~20 known positions must produce the expected facts (forks, pins, threats…).
+rm -f "$DATA/Documents/coachtest.txt" 2>/dev/null || true
+xcrun simctl launch "$UDID" com.yrs.chess -demo coachtest >/dev/null
+CT=""
+for _ in $(seq 1 30); do
+    sleep 2
+    if [ -f "$DATA/Documents/coachtest.txt" ] && grep -q "COACHTEST:" "$DATA/Documents/coachtest.txt" 2>/dev/null; then
+        CT=$(cat "$DATA/Documents/coachtest.txt"); break
+    fi
+done
+xcrun simctl terminate "$UDID" com.yrs.chess 2>/dev/null || true
+echo "${CT:-<no coachtest output produced>}"
+case "$CT" in
+    *"ALL PASS"*) echo "coachtest gate: PASS" ;;
+    *) echo "coachtest gate: FAIL — the coach's facts are wrong, failing the build"; xcrun simctl shutdown "$UDID" 2>/dev/null || true; exit 1 ;;
+esac
+
 xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState discharging --batteryLevel 64 || true
 
 pid_of() { pgrep -f "$1.app/$1" | head -n 1; }

@@ -19,8 +19,8 @@ final class Engine {
     // in ~1.9 s, so even the strongest bot answers in about two seconds on an iPhone 6s.
     private func config(_ level: Level) -> Config {
         switch level {
-        case .easy:    return Config(maxDepth: 2,  timeMs: 250,  noise: 130, randomChance: 0.18, useBook: false)
-        case .medium:  return Config(maxDepth: 4,  timeMs: 550,  noise: 55,  randomChance: 0.0,  useBook: true)
+        case .easy:    return Config(maxDepth: 2,  timeMs: 300,  noise: 0, randomChance: 0, useBook: false)
+        case .medium:  return Config(maxDepth: 4,  timeMs: 600,  noise: 0, randomChance: 0, useBook: true)
         case .hard:    return Config(maxDepth: 8,  timeMs: 1200, noise: 12,  randomChance: 0.0,  useBook: true)
         case .extreme: return Config(maxDepth: 30, timeMs: 1900, noise: 0,   randomChance: 0.0,  useBook: true)
         }
@@ -43,6 +43,8 @@ final class Engine {
     private var noiseAmp = 0
     private var nodeLimit = 600_000
     private var salt: UInt64 = 0
+    /// Every root move with its score from the last fully completed iteration (best first).
+    private(set) var lastRootScores: [(Move, Int)] = []
 
     static let INF = 1_000_000
     static let MATE = 30_000
@@ -79,8 +81,61 @@ final class Engine {
                 if let m = pos.move(uci: r.best) { return m }
             }
         }
-        if cfg.randomChance > 0, Double.random(in: 0..<1) < cfg.randomChance { return legal.randomElement() }
+        if level == .easy || level == .medium {
+            // Human-like: score every move honestly, then choose like a club player would (see `humanPick`).
+            let a = root(pos, legal: legal, maxDepth: cfg.maxDepth, timeMs: cap(cfg.timeMs), noise: 0, nodeLimit: 300_000, margin: 800)
+            return humanPick(pos, scored: lastRootScores, best: a.move, level: level)
+        }
         return root(pos, legal: legal, maxDepth: cfg.maxDepth, timeMs: cap(cfg.timeMs), noise: cfg.noise, nodeLimit: 600_000).move
+    }
+
+    /// How Pip (Easy) and Rook (Medium) choose a move from honestly scored candidates.
+    ///  • Mostly a weighted pick among moves close to the best (Easy tolerates ~1.2 pawns, Medium ~0.4).
+    ///  • Human errors: Easy sometimes grabs a "natural" move (a capture, a check, a pawn push) that is
+    ///    worse, and once in a while plays something loose; Medium occasionally plays a 0.6–1.5 pawn
+    ///    inaccuracy but never a move that loses ~a queen (score ≥ 7 pawns below the best), never misses a
+    ///    mate in one, and never walks into a forced mate when the best move avoids it.
+    /// Scores come from a noise-free search, so the "error" is a choice, not a broken evaluation.
+    func humanPick(_ pos: Position, scored: [(Move, Int)], best: Move?, level: Level) -> Move? {
+        guard !scored.isEmpty else { return best }
+        let top = scored[0].1
+        if top > Engine.MATE_THRESHOLD { return scored[0].0 }            // both bots take a mate they see
+        let worst = top <= -Engine.MATE_THRESHOLD
+        func noMate(_ s: Int) -> Bool { worst || s > -Engine.MATE_THRESHOLD }   // don't walk into mate if avoidable
+        let roll = Double.random(in: 0..<1)
+        var pool: [(Move, Int)]
+        var temp: Double
+        switch level {
+        case .easy:
+            if roll < 0.06 {                                              // a loose move: anything not losing > a rook
+                pool = scored.filter { $0.1 >= top - 550 && noMate($0.1) }
+                if let m = pool.randomElement()?.0 { return m }
+            }
+            if roll < 0.22 {                                              // the "natural" move a beginner sees first
+                pool = scored.filter { s in
+                    let m = s.0
+                    let natural = pos.board[m.to] != nil || m.flag == .promotion || (pos.board[m.from]?.kind == .pawn && Double.random(in: 0..<1) < 0.4)
+                    return natural && s.1 >= top - 350 && noMate(s.1)
+                }
+                if let m = pool.randomElement()?.0 { return m }
+            }
+            pool = scored.filter { $0.1 >= top - 120 && noMate($0.1) }
+            temp = 70
+        default:
+            if roll < 0.10 {                                              // an inaccuracy, never a big blunder
+                pool = scored.filter { $0.1 < top - 50 && $0.1 >= top - 150 && noMate($0.1) }
+                if let m = pool.randomElement()?.0 { return m }
+            }
+            pool = scored.filter { $0.1 >= top - 40 && noMate($0.1) }
+            temp = 22
+        }
+        pool = pool.filter { $0.1 > top - 700 }                           // the hard floor: never throw a queen away
+        if pool.isEmpty { return scored[0].0 }
+        // Softmax over the pool: better moves are much likelier, but not certain.
+        let weights = pool.map { exp(Double($0.1 - top) / temp) }
+        var r = Double.random(in: 0..<weights.reduce(0, +))
+        for (i, w) in weights.enumerated() { r -= w; if r <= 0 { return pool[i].0 } }
+        return pool[0].0
     }
 
     // MARK: - Analysis (coach, hints, threats, review): fixed depth, hard caps, cached by position
@@ -135,7 +190,9 @@ final class Engine {
         return c.a
     }
 
-    private func root(_ pos: Position, legal: [Move], maxDepth: Int, timeMs: Int, noise: Int, nodeLimit: Int = 600_000) -> Analysis {
+    /// `margin`: when set, every root move scoring within `margin` of the best gets an exact score (not just
+    /// "worse than the best"), which the human-like bots need to choose among near-best moves.
+    private func root(_ pos: Position, legal: [Move], maxDepth: Int, timeMs: Int, noise: Int, nodeLimit: Int = 600_000, margin: Int? = nil) -> Analysis {
         if tt.isEmpty { tt = Array(repeating: TTEntry(), count: 1 << ttBits) }
         self.nodeLimit = nodeLimit
         noiseAmp = noise
@@ -144,6 +201,7 @@ final class Engine {
         aborted = false
         nodes = 0
         for i in 0..<killers.count { killers[i] = [0, 0] }
+        lastRootScores = []
 
         var best = legal[0], bestScore = 0, reached = 0
         var ordered = legal
@@ -160,10 +218,11 @@ final class Engine {
                 if aborted { break iterate }
                 results.append((m, score))
                 if score > localBestScore { localBestScore = score; localBest = m }
-                if score > alpha { alpha = score }
+                if let mg = margin { alpha = max(alpha, localBestScore - mg) } else if score > alpha { alpha = score }
             }
             results.sort { $0.1 > $1.1 }
             ordered = results.map { $0.0 }
+            lastRootScores = results
             if let lb = localBest { best = lb; bestScore = localBestScore; reached = depth }
             if abs(localBestScore) > Engine.MATE_THRESHOLD { break }       // found a forced mate
             if DispatchTime.now() >= deadline { break }
@@ -370,7 +429,11 @@ enum Book {
 /// Low Power Mode or a hot phone: shorter searches, no background pre-analysis, no celebration effects.
 enum Power {
     static var saving: Bool {
+        #if os(iOS)
         let p = ProcessInfo.processInfo
         return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
+        #else
+        return false        // the Linux test harness
+        #endif
     }
 }

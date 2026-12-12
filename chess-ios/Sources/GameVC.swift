@@ -368,7 +368,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let gen = generation
         let pos = game.position.copy()
         let legalCount = pos.legalMoves().count
-        var target = thinkTime(level, forced: legalCount <= 1)
+        var target = thinkTime(level, forced: legalCount <= 1) * humanPace(pos)
         var budget: Int? = nil
         if let c = clock {
             // Spend about 1/30 of what's left plus most of the increment; never flag on purpose.
@@ -401,6 +401,21 @@ final class GameVC: UIViewController, BoardViewDelegate {
         var t = Double.random(in: base) * mult
         if forced { t *= 0.6 }
         return t
+    }
+
+    /// People answer obvious moves fast and stop to think when the position is sharp: recaptures, the first
+    /// few moves and nearly forced positions are quicker; checks and many captures on the board slower.
+    private func humanPace(_ pos: Position) -> Double {
+        let legal = pos.legalMoves()
+        if let last = game.history.last, last.captured != nil,
+           legal.contains(where: { $0.to == last.move.to }) { return 0.55 }            // a recapture
+        if pos.fullmove <= 5 { return 0.6 }
+        if legal.count <= 3 { return 0.7 }
+        let captures = legal.filter { pos.board[$0.to] != nil }.count
+        var f = 1.0
+        if pos.isCheck { f += 0.15 }
+        if captures >= 4 { f += 0.25 }
+        return min(1.35, f) * Double.random(in: 0.85...1.15)
     }
 
     private func playBotMove(_ mv: Move) {

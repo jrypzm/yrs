@@ -174,6 +174,7 @@ final class BotSetupVC: ScrollPage {
         let saved = UserDefaults.standard.integer(forKey: passPlay ? "lastTCPass" : "lastTC")
         self.tcIndex = max(0, min(TimeControl.all.count - 1, saved))
         super.init(nibName: nil, bundle: nil)
+        hidesBottomBarWhenPushed = true          // a setup step: the tab bar would cover the time controls
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -181,7 +182,6 @@ final class BotSetupVC: ScrollPage {
         super.viewDidLoad()
         navigationItem.title = passPlay ? "Play a Friend" : "Play the Bot"
         navigationItem.largeTitleDisplayMode = .never
-        hidesBottomBarWhenPushed = false
 
         if !passPlay {
             add(sectionLabel("Choose your opponent"), height: 18, gap: 8)

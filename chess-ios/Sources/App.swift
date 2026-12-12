@@ -94,6 +94,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let ruy = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7"]
         switch d {
         case "perft": runPerft()
+        case "coachtest":
+            DispatchQueue.global(qos: .userInitiated).async {
+                let (_, report) = FactEngine.selfTest()
+                if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                    try? report.write(to: dir.appendingPathComponent("coachtest.txt"), atomically: true, encoding: .utf8)
+                }
+            }
         case "game": push(GameVC(game: Game(mode: .bot(level: .hard, humanWhite: true)), whiteBottom: true, coach: true))
         case "mid": push(GameVC(game: played(ruy), whiteBottom: true, coach: true))
         case "clock":

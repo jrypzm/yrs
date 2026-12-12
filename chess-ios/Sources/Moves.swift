@@ -231,3 +231,8 @@ extension Position {
         return s
     }
 }
+
+extension Position {
+    /// The legal move with this UCI spelling ("e2e4", "e7e8q"), if any.
+    func move(uci: String) -> Move? { legalMoves().first { $0.uci == uci } }
+}
