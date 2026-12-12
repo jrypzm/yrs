@@ -2,16 +2,16 @@
 
 ## Overnight summary (rounds 1–5)
 
-**Build**: every gate green on the last commit (perft incl. 7 Chess960 positions, `-demo coachtest`
+**Build**: every gate green on the last code commit, 1a62c12 (perft incl. 7 Chess960 positions, `-demo coachtest`
 fact-engine test, Stockfish self-check, build + 20 screenshots); its .ipa is on the `chess-ios` release.
-**.ipa 1.1 MB** (1108 KB; budget 60 MB). **Engine: Stockfish 11** for Hard/Extreme/coach/review, plus
+**.ipa 1.1 MB** (1112 KB at 1a62c12; budget 60 MB). **Engine: Stockfish 11** for Hard/Extreme/coach/review, plus
 the app's own Swift engine for Easy/Medium. Stockfish 18 (NNUE) was ported and measured and **not
 shipped** (see Round 4 ▸ Stockfish).
 
-**Memory per screen** (simulator, MB): menu 60 · game 61 · mid 61 · clock 61 · narrow 61 · setup 60 ·
-learn 63 · lesson 62 · puzzles 63 · puzzle 60 · me 59 · settings 63 · review 62 · review key moments 62 ·
-explore 59 · rush 60 · chess960 65 · opening 58 · vision 56. Budget 120. Idle CPU 0% except while a clock
-runs (0.2%).
+**Memory per screen** (simulator, CI run for 1a62c12, MB): menu 60 · game 60 · mid 61 · clock 61 · narrow 61 ·
+setup 59 · learn 63 · lesson 61 · puzzles 61 · puzzle 60 · me 59 · settings 63 · coach picker 63 · review 62 ·
+review key moments 62 · explore 56 · rush 57 · chess960 62 · opening 55 · vision 56. Budget 120. Empty-app
+floor 11 MB. Idle CPU 0–0.2 % (the highest, 0.2 %, while the Rush clock runs).
 
 | Round | Done | Not done / smaller than asked |
 |---|---|---|
@@ -241,3 +241,7 @@ wrong trade. The port is kept outside the repo; see Next.
 **What's left**
 - A screen-by-screen polish pass was done from the screenshots, not on the phone; anything that only shows on
   a real 6s (touch feel, glide speed on A9) is on the checklist above.
+
+**Verified (CI run for 1a62c12)**: perft ALL PASS, COACHTEST ALL PASS, Stockfish self-check OK; 20
+screenshots looked at, including the new coach picker (Hype / Sage / Grandpa shown with Sage selected) and Explore
+("White mates in 1 · depth 12, Best: Qxf7#"). The .ipa is 1112 KB.
