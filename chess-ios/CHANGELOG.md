@@ -1,5 +1,55 @@
 # yrs. chess — changelog
 
+## Overnight summary (rounds 1–5)
+
+**Build**: every gate green on the last commit (perft incl. 7 Chess960 positions, `-demo coachtest`
+fact-engine test, Stockfish self-check, build + 20 screenshots); its .ipa is on the `chess-ios` release.
+**.ipa 1.1 MB** (1108 KB; budget 60 MB). **Engine: Stockfish 11** for Hard/Extreme/coach/review, plus
+the app's own Swift engine for Easy/Medium. Stockfish 18 (NNUE) was ported and measured and **not
+shipped** (see Round 4 ▸ Stockfish).
+
+**Memory per screen** (simulator, MB): menu 60 · game 61 · mid 61 · clock 61 · narrow 61 · setup 60 ·
+learn 63 · lesson 62 · puzzles 63 · puzzle 60 · me 59 · settings 63 · review 62 · review key moments 62 ·
+explore 59 · rush 60 · chess960 65 · opening 58 · vision 56. Budget 120. Idle CPU 0% except while a clock
+runs (0.2%).
+
+| Round | Done | Not done / smaller than asked |
+|---|---|---|
+| 1 Solid | layout fixes on every screen, clock, consistent grading, Stockfish watchdog, launch work off the main thread | — |
+| 2 Engine & review | human-like Easy/Medium (Medium never drops a queen in one), Hard = Stockfish at 1800, Extreme full; human think times; fact engine + coachtest gate (20 positions); Miss grade; key moments; phase accuracy; Quick/Deep review; Explore with live eval; PGN export/import; Analysis Board | NNUE Stockfish measured, not shipped (no strength gain from the small net, 109 MB big net breaks the budget) |
+| 3 Coaches | Hype, Sage, Grandpa; 49 situations × 8 lines × 3 coaches; facts-only lines, no repeats; Why? in 3 arrow steps; on-device voice (off by default); talking bots (15 lines each); pep talk | — |
+| 4 Training | Puzzle Rush 3/5 min, Survival; Chess960 (bots + pass & play, perft-gated); Coordinates, find-all-checks/captures; Opening Trainer with SRS; bot-ladder crowns | 16 repertoire lines (no custom-repertoire editor); drills keep a best score only |
+| 5 Look & feel | monochrome palette, type scale, hairlines, radii 12/20, ≤ 0.3 s motion, press scale, Ink & Paper themes, original sounds (141 KB), new screenshot demos, About/credits | polish judged from simulator screenshots, not on a 6s |
+
+**Judgement calls** (details in each round)
+1. Kept Stockfish 11 over Stockfish 18 small-net (≈ equal strength at fast time controls, +4 MB, +13 MB RAM, −10 % nps).
+2. Hard is Stockfish at UCI_Elo 1800 (top of the asked 1600–1800 range, since SF11's Elo scale runs low).
+3. Medium's guard rails: never more than 7 pawns worse than the best move, always takes a seen mate, never walks into an avoidable mate.
+4. Easy/Medium score moves honestly and then "choose like a person" (softmax + rule-bound slips), instead of adding random noise to the search.
+5. Coach lines are only shown when the fact engine confirms their situation; a line with an unfillable slot is skipped.
+6. Coach voice off by default (ambient audio, stops when you move); talking bots on by default (text only).
+7. Chess960 uses Shredder-FEN and king-takes-rook castling (the UCI_Chess960 encoding); rematch keeps the position, New game deals a new one; no opening book in 960.
+8. No hints or solutions during Puzzle Rush or Survival.
+9. Semantic colours (move grades, gold, danger) survive the monochrome pass; everything decorative went grey.
+10. Celebration pops (grade badge, result card) are skipped in Low Power Mode or when the phone is hot, along with shorter searches and no pre-analysis.
+11. Tab-bar labels stay at the iOS-standard 10 pt, the one exception to the type scale.
+12. "Claim draw" was removed in round 1: threefold repetition and the 50-move rule end the game automatically.
+
+**Phone test checklist (iPhone 6s, TrollStore)**
+1. Install the .ipa from the `chess-ios` release; cold launch to the Play tab in under ~1.5 s.
+2. Play Pip and Rook a few moves each: replies come in 1–2 s, a thinking indicator shows, and the bot says a line now and then.
+3. Play Titan (Extreme): each move arrives within ~2 s; the phone doesn't get hot after 10 moves.
+4. Hang a piece with the coach on: the warning appears, then tap **Why?** three times (arrows step by step), then **Take back**.
+5. Settings ▸ Your coach: switch to Grandpa and Hype; their lines change in tone. Turn on Coach voice with music playing: speech mixes in and stops when you move.
+6. Finish a game, open Game Review: key moments, grade marks in the move list, ⋯ ▸ Deep analysis, Explore, Share PGN.
+7. Copy a PGN (e.g. from Notes), Play ▸ Analysis Board ▸ Paste: the game opens in review.
+8. Puzzles ▸ Puzzle Rush 3 min: the clock runs, three wrong moves end the run, and the best score is saved.
+9. Play ▸ Bot ▸ Chess960 on: an odd back rank appears; castle both ways once (king onto its rook square).
+10. Learn ▸ Opening Trainer (one line twice), Coordinates (30 s); then turn on Low Power Mode and check the bot still plays and nothing pops.
+
+---
+
+
 Newest round at the bottom. Every round is committed, pushed, built on CI (perft gate + screenshots)
 and the screenshots are looked at before the round is called done.
 
@@ -60,7 +110,7 @@ and the screenshots are looked at before the round is called done.
 
 ---
 
-## Round 2 — engine, human bots, coach facts, review  (commits 0fd7ef5 → b959a33 → e4c882b → …)
+## Round 2 — engine, human bots, coach facts, review  (commits 0fd7ef5 → e4c882b; first green build 829ea4c)
 
 **What changed**
 - **Coach fact engine** (`Facts.swift`, pure Swift): hanging pieces, the opponent's threat, forks, pins,
@@ -89,7 +139,7 @@ and the screenshots are looked at before the round is called done.
 - The opening phase ends at move 12 or once ~12 points of pieces have been traded; the endgame starts
   when both sides have ≤ 13 points of pieces (or queens off with ≤ 10 each).
 
-## Round 3 — coaches with a voice  (b959a33, e4c882b)
+## Round 3 — coaches with a voice  (b959a33 → e4c882b; first green build 829ea4c)
 
 **What changed**
 - Three original coaches — **Hype** (loud, loyal), **Sage** (calm, one idea at a time), **Grandpa**
@@ -111,7 +161,7 @@ and the screenshots are looked at before the round is called done.
   imitate a real person's name, catchphrase or voice.
 - Bot speech bubbles hang off the bot's player card and fade by themselves; they never block taps.
 
-## Round 4 — more ways to train  (…)
+## Round 4 — more ways to train  (1f1d6e3; green at 829ea4c)
 
 **What changed**
 - **Puzzle Rush** (3 or 5 minutes, three strikes, harder after every solve) and **Survival** (no clock,
@@ -128,6 +178,23 @@ and the screenshots are looked at before the round is called done.
 - **Vision drills**: Coordinates (30 s, name-the-square, orientation alternates) and Find All Checks /
   Find All Captures (puzzle positions with 2–8 answers; "Done" shows what you missed).
 - **Bot ladder**: a crown on each bot you've beaten, your W–L–D on its card, and "Next" on the Me tab.
+
+**Numbers (CI run for 829ea4c, simulator; all four gates green: perft incl. 960, coachtest, Stockfish self-check, build)**
+- .ipa 1108 KB (program 1136 KB). Rounds 2–4 added ~100 KB.
+- Memory per screen: menu 60, game 61, mid 61, clock 61, narrow 61, setup 60, learn 63, lesson 62, puzzles 63,
+  puzzle 60, me 59, settings 63, review 62, reviewkey 62, explore 59, rush 60, chess960 65, opening 58,
+  vision 56 MB (floor for an empty app: 11 MB). All far under the 120 MB budget.
+- Idle CPU 0% everywhere except screens with a running clock (clock 0.2%, rush 0.2%) and the lesson
+  diagram (0.1%).
+- Screenshots checked: chess960 (QNRBBNKR start, "Rook · 960" title), opening trainer (arrow on the first
+  book move), find-all-checks, Puzzle Rush (clock and score pill, board flipped for Black), review with key
+  moments and grade marks in the move list, Explore (mate shown with best-move arrow), settings (7 themes).
+  Two small issues fixed in round 5: Explore read "Eval White mates in 1", and the coach picker had no
+  screenshot.
+
+**What's left (Round 4)**
+- Opening trainer has 16 lines; more lines and a "build your own repertoire" editor are Next.
+- Vision drills don't keep a history or chart yet.
 
 ### Stockfish: NNUE evaluated, Stockfish 11 kept
 
@@ -147,3 +214,30 @@ stop, mate, no-move positions). Measured against the Stockfish 11 build the app 
 upgrade (full SF18 with both nets scores 94% against SF11, but its 109 MB net breaks the 60 MB .ipa budget
 and the 2 GB 6s memory budget). Shipping 4 MB and ~13 MB more RAM for no clear strength gain on an A9 is the
 wrong trade. The port is kept outside the repo; see Next.
+
+## Round 5 — look and feel  (this commit)
+
+**What changed**
+- **Monochrome UI**: true black, greys for every former decorative colour (blue/purple/teal/orange), one
+  green accent. Grade colours, gold (crowns, streaks) and danger red stay — they carry meaning.
+- **Type scale** snapped to 34 / 20 / 15–17 / 12–13 (large titles 34, card titles 20, body 15–17,
+  captions 12–13). Clocks, scores and counters use tabular digits (`sfNum`).
+- **Hairlines** (1 physical pixel) for every border and divider; **corner radii** snap to 12 (controls,
+  chips) or 20 (cards, panels); 16 pt side margins.
+- **Motion**: board moves 0.17–0.30 s by the "Piece glide" setting, grade badge pops on a stiff 0.25 s
+  spring, buttons press to 97 % scale, result card 0.3 s; nothing slower than 0.3 s (the lesson board was
+  0.42 s). Only transform and opacity animate; nothing that moves has a blur or shadow.
+- **Themes**: two new board themes, **Ink** (cool greys) and **Paper** (warm off-white), for 7 in all.
+- **Sounds**: already the app's own synthesized CAFs (Tools/make_sounds.py), 9 files, 141 KB in total.
+- Explore shows "White mates in 1" instead of "Eval White mates in 1".
+- New screenshot demo `coach` (Settings scrolled to the coach picker).
+- App.swift header and Settings ▸ About rewritten: engine roles, original coach/bot lines, repertoire and
+  sounds credited.
+
+**Decisions**
+- The tab bar labels stay at 10 pt (the iOS standard for that bar), the one exception to the type scale.
+- Coach voice stays **off** by default and talking bots **on**: speech is opt-in, text bubbles are quiet.
+
+**What's left**
+- A screen-by-screen polish pass was done from the screenshots, not on the phone; anything that only shows on
+  a real 6s (touch feel, glide speed on A9) is on the checklist above.

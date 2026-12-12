@@ -346,8 +346,10 @@ final class BoardView: UIView {
             b.frame = CGRect(x: x, y: y, width: d, height: d)
             overlay.addSubview(b)
             badgeViews.append(b)
-            b.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
-            UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0.8, options: []) { b.transform = .identity }
+            if !Power.saving {        // the pop is a small celebration: skipped in Low Power Mode or when hot
+                b.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
+                UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0.8, options: []) { b.transform = .identity }
+            }
         }
     }
 

@@ -534,7 +534,7 @@ final class ReviewVC: UIViewController, BoardViewDelegate {
             let evalText: String
             if let n = Coach.mateIn(white) { evalText = n > 0 ? "White mates in \(n)" : "Black mates in \(-n)" }
             else { evalText = String(format: "%@%.1f", white >= 0 ? "+" : "−", abs(Double(Coach.cp(white))) / 100) }
-            var text = "Eval \(evalText)  ·  depth \(a.depth)"
+            var text = (Coach.mateIn(white) == nil ? "Eval \(evalText)" : evalText) + "  ·  depth \(a.depth)"
             if let m = a.move {
                 text += "\nBest: \(pos.san(m))"
                 self.boardView.setArrows([Arrow(from: m.from, to: m.to, color: Arrow.green)])

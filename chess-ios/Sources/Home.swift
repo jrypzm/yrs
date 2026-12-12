@@ -411,6 +411,15 @@ final class MeVC: ScrollPage {
 // MARK: - Settings
 
 final class SettingsVC: ScrollPage {
+    private weak var coachRow: UIView?
+
+    /// Scroll so the coach picker sits near the top (used by the `coach` screenshot demo).
+    func revealCoach() {
+        view.layoutIfNeeded()
+        guard let r = coachRow else { return }
+        let maxY = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        scroll.setContentOffset(CGPoint(x: 0, y: min(maxY, r.frame.minY - 120) - scroll.adjustedContentInset.top), animated: false)
+    }
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.title = "Settings"
@@ -430,9 +439,11 @@ final class SettingsVC: ScrollPage {
         add(SegRow(title: "Bot speed", symbol: "hourglass", tint: Palette.gold, options: ["Relaxed", "Normal", "Fast"], selected: s.botSpeed) { s.botSpeed = $0 }, height: 96)
         add(SegRow(title: "Piece glide", symbol: "wind", tint: Palette.blue, options: ["Calm", "Normal", "Snappy"], selected: s.animSpeed) { s.animSpeed = $0 }, height: 96)
         add(ToggleRow(title: "Coach on by default", subtitle: "Blunder warnings, move grades, hints", symbol: "graduationcap.fill", tint: Palette.gold, isOn: s.coachOn) { s.coachOn = $0 }, height: 70)
-        add(SegRow(title: "Your coach", symbol: "person.wave.2.fill", tint: Palette.gold,
+        let coachRow = SegRow(title: "Your coach", symbol: "person.wave.2.fill", tint: Palette.gold,
                    options: CoachVoice.ids.map { CoachVoice.character($0).name },
-                   selected: CoachVoice.ids.firstIndex(of: CoachVoice.current) ?? 1) { CoachVoice.current = CoachVoice.ids[$0] }, height: 96)
+                   selected: CoachVoice.ids.firstIndex(of: CoachVoice.current) ?? 1) { CoachVoice.current = CoachVoice.ids[$0] }
+        self.coachRow = coachRow
+        add(coachRow, height: 96)
 
         add(ToggleRow(title: "Talking bots", subtitle: "Bots say a short line now and then", symbol: "bubble.left.fill", tint: Palette.blue, isOn: s.talkingBots) { s.talkingBots = $0 }, height: 70)
         add(ToggleRow(title: "Coach voice", subtitle: "Read the coach's comments aloud", symbol: "waveform", tint: Palette.purple, isOn: s.coachVoice) { on in

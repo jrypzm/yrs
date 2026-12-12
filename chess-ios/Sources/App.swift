@@ -125,6 +125,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         case "puzzle": push(PuzzleVC(mode: .rated), tab: 2)
         case "me": tabs.selectedIndex = 3
         case "settings": push(SettingsVC(), tab: 3)
+        case "coach":
+            let s = SettingsVC(); push(s, tab: 3)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { s.revealCoach() }
         case "review":
             let g = played(ruy + ["f1e1", "b7b5", "a4b3", "d7d6", "c2c3", "e8g8", "h2h3", "c6a5", "b3c2", "c7c5"])
             push(ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: true))

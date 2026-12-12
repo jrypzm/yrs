@@ -359,7 +359,7 @@ final class LessonVC: UIViewController, BoardViewDelegate {
         let m: Move? = step > 0 ? moves[step - 1] : nil
         boardView.clearAnnotations()
         boardView.show(p.board, lastMove: m.map { ($0.from, $0.to) }, check: p.isCheck ? p.kingSquare[p.side.rawValue] : nil,
-                       animated: true, duration: 0.42)
+                       animated: true, duration: 0.3)
         if step == 0 {
             let arrows = (lesson.arrows ?? []).compactMap { a -> Arrow? in
                 guard a.count == 2, let f = squareIndex(a[0]), let t = squareIndex(a[1]) else { return nil }

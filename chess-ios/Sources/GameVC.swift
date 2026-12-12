@@ -987,7 +987,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
         home.frame = CGRect(x: 18 + half + 10, y: 234 + pepH, width: half, height: 46)
 
         host.alpha = 0
-        card.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
+        if !Power.saving { card.transform = CGAffineTransform(scaleX: 0.9, y: 0.9) }   // no pop when saving power
         view.addSubview(host)
         resultSheet = host
         UIView.animate(withDuration: 0.3, delay: 0.1, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.5, options: []) {
