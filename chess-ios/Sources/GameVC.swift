@@ -388,8 +388,67 @@ final class GameVC: UIViewController, BoardViewDelegate {
         let text = coachWords(g, move: move, before: before, pre: pre, post: post) ?? "\(g.label). \(why) \(better)"
         CoachSpeech.speak(text)
         bubble.show(text: text, tone: .bad, grade: g,
-                    actions: [("Take back", .primary, { [weak self] in self?.takeBack() }),
-                              ("Keep playing", .secondary, { [weak self] in self?.keepPlaying() })])
+                    actions: [("Why?", .secondary, { [weak self] in self?.explainWhy(step: 0, move: move, before: before, pre: pre, post: post) }),
+                              ("Take back", .primary, { [weak self] in self?.takeBack() }),
+                              ("Play on", .secondary, { [weak self] in self?.keepPlaying() })])
+    }
+
+    /// "Why?": walk through what goes wrong, one arrow at a time — their reply, what it hits, then the better
+    /// move on the board as it was. Every step is a fact from the fact engine, not a guess.
+    private func explainWhy(step: Int, move: Move, before: Position, pre: Engine.Analysis, post: Engine.Analysis) {
+        let after = before.copy(); _ = after.make(move)
+        let next: [(String, Pill.Style, () -> Void)] = [
+            ("Next", .secondary, { [weak self] in self?.explainWhy(step: step + 1, move: move, before: before, pre: pre, post: post) }),
+            ("Take back", .primary, { [weak self] in self?.takeBack() }),
+            ("Play on", .secondary, { [weak self] in self?.keepPlaying() })]
+        let last: [(String, Pill.Style, () -> Void)] = [
+            ("Take back", .primary, { [weak self] in self?.takeBack() }),
+            ("Play on", .secondary, { [weak self] in self?.keepPlaying() })]
+        switch step {
+        case 0:
+            guard let r = post.move else { explainWhy(step: 2, move: move, before: before, pre: pre, post: post); return }
+            boardView.show(after.board, lastMove: (move.from, move.to), check: nil, animated: false)
+            boardView.setArrows([Arrow(from: r.from, to: r.to, color: Arrow.red)])
+            let a = FactEngine.allowed(before: before, played: move, reply: r, replyScore: post.score)
+            var text = "Step 1: they answer \(after.san(r))"
+            if let a = a {
+                if a.targets.isEmpty, a.value > 0 { text += a.value == 1 ? " — and that's checkmate." : " — starting a forced mate in \(a.value)." }
+                else if let t = a.targets.first { text += after.board[r.to] != nil ? " and win your \(Fact.names[t.rawValue])." : ", hitting your \(Fact.names[t.rawValue])." }
+                else { text += "." }
+            } else { text += "." }
+            bubble.show(text: text, tone: .bad, symbol: "questionmark.circle.fill", actions: next)
+            CoachSpeech.speak(text)
+        case 1:
+            guard let r = post.move else { explainWhy(step: 2, move: move, before: before, pre: pre, post: post); return }
+            let probe = after.copy(); _ = probe.make(r)
+            // What the replying piece attacks once it lands (forks, the follow-up capture…).
+            let hits = FactEngine.attacks(from: r.to, in: probe).filter { sq in
+                guard let v = probe.board[sq], v.color == before.side else { return false }
+                return v.kind == .king || FactEngine.value(v.kind) >= 3
+            }
+            guard !hits.isEmpty else { explainWhy(step: 2, move: move, before: before, pre: pre, post: post); return }
+            boardView.show(probe.board, lastMove: (r.from, r.to), check: probe.isCheck ? probe.kingSquare[probe.side.rawValue] : nil, animated: true)
+            boardView.setArrows(hits.prefix(3).map { Arrow(from: r.to, to: $0, color: Arrow.red) })
+            let list = hits.prefix(3).compactMap { sq in probe.board[sq].map { "\(Fact.names[$0.kind.rawValue]) on \(squareName(sq))" } }
+            let piece = probe.board[r.to].map { Fact.names[$0.kind.rawValue] } ?? "piece"
+            let text = "Step 2: from \(squareName(r.to)) their \(piece) attacks your " + list.joined(separator: " and ") + "."
+            bubble.show(text: text, tone: .bad, symbol: "questionmark.circle.fill", actions: next)
+            CoachSpeech.speak(text)
+        default:
+            boardView.show(before.board, lastMove: nil, check: nil, animated: true)
+            guard let b = pre.move else {
+                bubble.show(text: "There was no clean way out — but this move made it worse.", tone: .neutral, actions: last); return
+            }
+            boardView.setArrows([Arrow(from: b.from, to: b.to, color: Arrow.green)])
+            var text = "Instead: \(before.san(b))"
+            if let w = FactEngine.bestWins(before: before, best: b, score: pre.score) {
+                if w.targets.isEmpty, w.value > 0 { text += w.value == 1 ? " is checkmate." : " forces mate in \(w.value)." }
+                else if let t = w.targets.first { text += " wins the \(Fact.names[t.rawValue])." }
+                else { text += " keeps you safe." }
+            } else { text += " keeps everything protected." }
+            bubble.show(text: text, tone: .good, symbol: "lightbulb.fill", actions: last)
+            CoachSpeech.speak(text)
+        }
     }
 
     private func takeBack() {
@@ -404,6 +463,7 @@ final class GameVC: UIViewController, BoardViewDelegate {
 
     private func keepPlaying() {
         boardView.setArrows([])
+        boardView.show(game.position.board, lastMove: lastMovePair(), check: checkSquare(), animated: false)
         bubble.clearFeedback()
         updateBubbleIdle()
         if game.botLevel != nil { startBotTurn() } else { prepareCoach() }

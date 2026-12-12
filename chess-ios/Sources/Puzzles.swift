@@ -123,6 +123,11 @@ final class PuzzlesVC: ScrollPage {
             self?.open(.rated) }, height: 76)
         add(RowCard(symbol: "bolt.fill", title: "Puzzle Streak", subtitle: "Easy to hard — one miss ends the run", tint: Palette.gold) { [weak self] in
             self?.open(.streak) }, height: 76)
+        let d = UserDefaults.standard
+        add(RowCard(symbol: "timer", title: "Puzzle Rush", subtitle: "Solve as many as you can · 3 strikes · best \(d.integer(forKey: "rushBest180")) / \(d.integer(forKey: "rushBest300"))",
+                    tint: Palette.orange) { [weak self] in self?.chooseRush() }, height: 76)
+        add(RowCard(symbol: "heart.fill", title: "Survival", subtitle: "No clock, three lives, ever harder · best \(d.integer(forKey: "survivalBest"))",
+                    tint: Palette.danger) { [weak self] in self?.open(.survival) }, height: 76)
         let due = Store.dueCards().count
         let total = st.cards.count
         let practice = RowCard(symbol: "brain.head.profile", title: "Practice your mistakes",
@@ -151,13 +156,22 @@ final class PuzzlesVC: ScrollPage {
     }
 
     private func open(_ m: PuzzleVC.Mode) { navigationController?.pushViewController(PuzzleVC(mode: m), animated: true) }
+
+    private func chooseRush() {
+        let a = UIAlertController(title: "Puzzle Rush", message: "Puzzles get harder as you go. Three wrong moves end the run.", preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "3 minutes", style: .default) { [weak self] _ in self?.open(.rush(180)) })
+        a.addAction(UIAlertAction(title: "5 minutes", style: .default) { [weak self] _ in self?.open(.rush(300)) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = view
+        present(a, animated: true)
+    }
 }
 
 // MARK: - Solving a puzzle
 
 final class PuzzleVC: UIViewController, BoardViewDelegate {
 
-    enum Mode { case rated, streak, daily, practice, theme(String, String) }
+    enum Mode { case rated, streak, daily, practice, theme(String, String), rush(Int), survival }
 
     private let mode: Mode
     private var puzzle: Puzzle?
@@ -169,6 +183,11 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
     private var hintStep = 0
     private var streak = 0
     private var seen = Set<String>()
+    // Rush / Survival: solved count, strikes (three ends the run), and the rush clock.
+    private var score = 0
+    private var strikes = 0
+    private var runOver = false
+    private var rushClock: GameClock?
 
     private let header = UILabel()
     private let sub = UILabel()
@@ -194,6 +213,8 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
         case .daily: navigationItem.title = "Daily puzzle"
         case .practice: navigationItem.title = "Practice"
         case .theme(_, let name): navigationItem.title = name
+        case .rush(let secs): navigationItem.title = "Puzzle Rush · \(secs / 60) min"
+        case .survival: navigationItem.title = "Survival"
         }
         header.font = .sf(20, .bold); header.textColor = Palette.text
         sub.font = .sf(14, .regular); sub.textColor = Palette.subtext
@@ -209,7 +230,28 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
         ]
         for (s, t, a) in items { toolbar.addArrangedSubview(ToolButton(s, t, action: a)) }
         toolbar.axis = .horizontal; toolbar.distribution = .fillEqually
+        if isRun { toolbar.isHidden = true }       // no hints or solutions mid-run: every miss is a strike
+        if case .rush(let secs) = mode {
+            let c = GameClock(control: TimeControl(base: secs, inc: 0))
+            c.onTick = { [weak self] in self?.updateChip() }
+            c.onFlag = { [weak self] _ in self?.endRun(reason: "Time's up!") }
+            rushClock = c
+        }
         next()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent { rushClock?.stop() } else { rushClock?.pause() }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let c = rushClock, !runOver, c.running == nil { c.start(.white) }
+    }
+
+    private var isRun: Bool {
+        switch mode { case .rush, .survival: return true; default: return false }
     }
 
     override func viewDidLayoutSubviews() {
@@ -235,6 +277,8 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
         switch mode {
         case .rated: p = PuzzleBank.pick(near: st.rating, avoid: Set(st.solved).union(seen))
         case .streak: p = PuzzleBank.pick(near: Double(600 + streak * 70), avoid: seen)
+        case .rush: p = PuzzleBank.pick(near: Double(600 + score * 55), avoid: seen)        // gets harder fast
+        case .survival: p = PuzzleBank.pick(near: Double(700 + score * 40), avoid: seen)
         case .daily: p = PuzzleBank.daily()
         case .theme(let t, _): p = PuzzleBank.pick(near: st.rating, theme: t, avoid: Set(st.solved).union(seen))
         case .practice:
@@ -284,12 +328,18 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
         chip.isHidden = false
         switch mode {
         case .streak: chip.text = "🔥 \(streak)"
+        case .rush:
+            let t = rushClock.map { GameClock.format($0.time(.white)) } ?? ""
+            chip.text = "\(t) · \(score)"
+            chip.textColor = (rushClock?.time(.white) ?? 99) < 15 ? Palette.danger : Palette.text
+        case .survival: chip.text = String(repeating: "♥", count: max(0, 3 - strikes)) + " · \(score)"
         case .practice: chip.text = "\(Store.dueCards().count) due"
         default: chip.text = "★ \(Int(st.rating.rounded()))"
         }
     }
 
     private func yourTurn() {
+        guard !runOver else { return }
         boardView.interactive = true
         bubble.show(text: "Your turn — \(sub.text ?? "find the best move").", tone: .neutral, symbol: "hand.point.up.left.fill")
     }
@@ -330,7 +380,10 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
             if pos.isCheck { Feedback.check.play() } else { Feedback.move.play() }
             boardView.show(pos.board, lastMove: (move.from, move.to), check: pos.isCheck ? pos.kingSquare[pos.side.rawValue] : nil, animated: true)
             boardView.setBadges([(move.to, "✓", Grade.best.color)])
-            if index >= p.moves.count { success(); return }
+            if index >= p.moves.count {
+                if isRun { solvedIt = true; boardView.interactive = false; runResult(correct: true); return }
+                success(); return
+            }
             boardView.interactive = false
             bubble.show(text: "Correct! Keep going…", tone: .good, symbol: "checkmark.circle.fill")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
@@ -343,6 +396,12 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
             boardView.interactive = false
             boardView.show(probe.board, lastMove: (move.from, move.to), check: nil, animated: true)
             boardView.setBadges([(move.to, "✗", Grade.blunder.color)])
+            if isRun {
+                let san = pos.san(move)
+                bubble.show(text: "\(san) isn't it — strike \(strikes + 1) of 3.", tone: .bad, symbol: "xmark.circle.fill")
+                runResult(correct: false)
+                return
+            }
             fail()
             let san = pos.san(move)
             bubble.show(text: "\(san) isn't it. " + (isStreak ? "Streak over at \(streak)." : "Try again, or see the solution."),
@@ -353,6 +412,53 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
     }
 
     private var isStreak: Bool { if case .streak = mode { return true }; return false }
+
+    // MARK: Rush / Survival
+
+    private var bestKey: String {
+        if case .rush(let s) = mode { return "rushBest\(s)" }
+        return "survivalBest"
+    }
+
+    /// Correct: next puzzle right away. Wrong: a strike, then the next puzzle; three strikes end the run.
+    private func runResult(correct: Bool) {
+        guard !runOver else { return }
+        if correct { score += 1; Feedback.correct.play() } else { strikes += 1 }
+        updateChip()
+        if strikes >= 3 { endRun(reason: "Three strikes."); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (correct ? 0.35 : 0.9)) { [weak self] in
+            guard let self = self, !self.runOver else { return }
+            self.next()
+        }
+    }
+
+    private func endRun(reason: String) {
+        guard !runOver else { return }
+        runOver = true
+        rushClock?.pause()
+        boardView.interactive = false
+        let best = UserDefaults.standard.integer(forKey: bestKey)
+        let record = score > best
+        if record { UserDefaults.standard.set(score, forKey: bestKey) }
+        Feedback.end.play()
+        updateChip()
+        bubble.show(text: "\(reason) You solved \(score). " + (record ? "New best! 🏆" : "Best: \(best)."),
+                    tone: record ? .good : .neutral, symbol: "flag.checkered",
+                    actions: [("Play again", .primary, { [weak self] in self?.restartRun() })])
+    }
+
+    private func restartRun() {
+        score = 0; strikes = 0; runOver = false; seen.removeAll()
+        if case .rush(let secs) = mode {
+            rushClock?.stop()
+            let c = GameClock(control: TimeControl(base: secs, inc: 0))
+            c.onTick = { [weak self] in self?.updateChip() }
+            c.onFlag = { [weak self] _ in self?.endRun(reason: "Time's up!") }
+            rushClock = c
+            c.start(.white)
+        }
+        next()
+    }
 
     private func success() {
         solvedIt = true
@@ -381,6 +487,7 @@ final class PuzzleVC: UIViewController, BoardViewDelegate {
                 if let c = card { Store.gradeCard(c.id, correct: !failed) }
                 st = Store.puzzles()
                 text += failed ? "It'll come back tomorrow." : "Nice — you'll see it again in a while."
+            case .rush, .survival: break
             }
             Store.touchStreak(&st)
         }

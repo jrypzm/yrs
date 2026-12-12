@@ -125,6 +125,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             let r = ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: true, result: "1-0", names: ("You", "Pip"))
             r.jumpToKeyWhenDone = true
             push(r)
+        case "rush": push(PuzzleVC(mode: .rush(180)))
         case "explore":
             push(ReviewVC(startFEN: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", moves: [], humanWhite: nil, explore: true))
         default: break

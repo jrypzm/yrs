@@ -72,6 +72,31 @@ final class PlayVC: ScrollPage {
         view.setNeedsLayout()
     }
 
+    /// Analysis board: load a PGN (reviewed like your own games) or a FEN (explore with a live eval).
+    /// The clipboard is read only when you tap Paste.
+    private func openAnalysis() {
+        let a = UIAlertController(title: "Analysis Board", message: "Copy a game (PGN) or a position (FEN), then tap Paste.", preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "Paste PGN or FEN", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            let text = UIPasteboard.general.string ?? ""
+            if PGN.looksLikeFEN(text) {
+                self.open(ReviewVC(startFEN: text.trimmingCharacters(in: .whitespacesAndNewlines), moves: [], humanWhite: nil, explore: true))
+            } else if let g = PGN.parse(text), !g.moves.isEmpty || g.startFEN != Position.startFEN {
+                if let bad = g.stoppedAt { Toast.show("Loaded \(g.moves.count) moves — stopped at “\(bad)”", symbol: "exclamationmark.triangle", in: self.view) }
+                self.open(ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: nil, result: g.result ?? "*",
+                                   names: (g.white ?? "White", g.black ?? "Black")))
+            } else {
+                Toast.show("No PGN or FEN on the clipboard", symbol: "doc.on.clipboard", tint: Palette.danger, in: self.view)
+            }
+        })
+        a.addAction(UIAlertAction(title: "Start position", style: .default) { [weak self] _ in
+            self?.open(ReviewVC(startFEN: Position.startFEN, moves: [], humanWhite: nil, explore: true))
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = view
+        present(a, animated: true)
+    }
+
     private func open(_ vc: UIViewController) { navigationController?.pushViewController(vc, animated: true) }
 }
 
@@ -150,31 +175,6 @@ final class GameRow: PressControl {
         t.frame = CGRect(x: 60, y: 12, width: bounds.width - 140, height: 20)
         s.frame = CGRect(x: 60, y: 33, width: bounds.width - 140, height: 18)
         r.frame = CGRect(x: bounds.width - 84, y: 0, width: 70, height: bounds.height)
-    }
-
-    /// Analysis board: load a PGN (reviewed like your own games) or a FEN (explore with a live eval).
-    /// The clipboard is read only when you tap Paste.
-    private func openAnalysis() {
-        let a = UIAlertController(title: "Analysis Board", message: "Copy a game (PGN) or a position (FEN), then tap Paste.", preferredStyle: .actionSheet)
-        a.addAction(UIAlertAction(title: "Paste PGN or FEN", style: .default) { [weak self] _ in
-            guard let self = self else { return }
-            let text = UIPasteboard.general.string ?? ""
-            if PGN.looksLikeFEN(text) {
-                self.open(ReviewVC(startFEN: text.trimmingCharacters(in: .whitespacesAndNewlines), moves: [], humanWhite: nil, explore: true))
-            } else if let g = PGN.parse(text), !g.moves.isEmpty || g.startFEN != Position.startFEN {
-                if let bad = g.stoppedAt { Toast.show("Loaded \(g.moves.count) moves — stopped at “\(bad)”", symbol: "exclamationmark.triangle", in: self.view) }
-                self.open(ReviewVC(startFEN: g.startFEN, moves: g.moves, humanWhite: nil, result: g.result ?? "*",
-                                   names: (g.white ?? "White", g.black ?? "Black")))
-            } else {
-                Toast.show("No PGN or FEN on the clipboard", symbol: "doc.on.clipboard", tint: Palette.danger, in: self.view)
-            }
-        })
-        a.addAction(UIAlertAction(title: "Start position", style: .default) { [weak self] _ in
-            self?.open(ReviewVC(startFEN: Position.startFEN, moves: [], humanWhite: nil, explore: true))
-        })
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.popoverPresentationController?.sourceView = view
-        present(a, animated: true)
     }
 
     static func review(_ g: GameRecord) -> ReviewVC {
