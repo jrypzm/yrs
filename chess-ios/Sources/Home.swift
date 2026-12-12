@@ -449,8 +449,9 @@ final class SettingsVC: ScrollPage {
         about.numberOfLines = 0
         about.font = .sf(13, .regular)
         about.textColor = Palette.subtext
-        about.text = "yrs. chess — offline, no ads, no accounts.\nPieces: Cburnett set by Colin M. L. Burnett (BSD).\nEngine: Stockfish 11 by the Stockfish developers (GPLv3) for Hard, Extreme, the coach and reviews.\nPuzzles & opening names: Lichess open database (CC0).\nMove grades follow chess.com's expected-points model; accuracy and winning chances use Lichess's public formulas."
-        add(about, height: 140, gap: 8)
+        about.text = "yrs. chess — offline, no ads, no accounts, no network.\nPieces: Cburnett set by Colin M. L. Burnett (BSD).\nEngine: Stockfish 11 by the Stockfish developers (GPLv3) for Hard, Extreme, the coach and reviews. Easy and Medium play on the app's own engine.\nPuzzles & opening names: Lichess open database (CC0).\nCoaches Hype, Sage and Grandpa, their lines, the bots' lines, the opening repertoire and the sounds are original to yrs. chess.\nMove grades follow chess.com's expected-points model; accuracy and winning chances use Lichess's public formulas."
+        let aboutH = ceil(about.sizeThatFits(CGSize(width: UIScreen.main.bounds.width - 32, height: 1000)).height) + 4
+        add(about, height: max(140, aboutH), gap: 8)
     }
 }
 

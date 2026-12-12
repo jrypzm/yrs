@@ -1,10 +1,14 @@
 // yrs. chess: an offline chess app for iPhone, tuned for the iPhone 6s. Native UIKit, no libraries, no
-// ads, no accounts, nothing leaves the phone.
+// ads, no accounts, no network: nothing leaves the phone.
 //
-// Four tabs: Play (bots with four personalities, pass & play, resume), Learn (checkmate patterns, basic
-// mates, tactics, traps and endgames with animated diagrams and "your turn" exercises), Puzzles (3,800+
-// Lichess puzzles offline: rated, streak, daily, by theme, spaced-repetition practice) and Me (stats,
-// recent games with Game Review, settings).
+// Four tabs: Play (four bots: Easy and Medium are human-like on the app's own engine, Hard and Extreme
+// are Stockfish 11; talking bots, a crown ladder, Chess960, clocks, pass & play, and an Analysis Board
+// that imports PGN or FEN), Learn (lessons with animated diagrams, an Opening Trainer with spaced
+// repetition, Coordinates and find-all-checks/captures drills), Puzzles (3,800+ Lichess puzzles offline:
+// rated, streak, daily, by theme, Puzzle Rush, Survival, practice) and Me (stats, bot ladder, recent
+// games with Quick/Deep Game Review, key moments, Explore and PGN export, settings). Three original
+// coaches (Hype, Sage, Grandpa) explain moves from facts the app checks (Facts.swift, gated in CI by
+// -demo coachtest), with an optional on-device voice.
 
 import UIKit
 
