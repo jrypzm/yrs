@@ -23,7 +23,7 @@ class SignedOut : Exception("Signed out: the YouTube session expired")
 class InnertubeError(val code: Int, message: String) : Exception(message)
 
 class Innertube(
-    private val http: Http,
+    internal val http: Http,
     private val auth: TokenProvider?,
     private val visitor: VisitorStore,
     var hl: String = "en",

@@ -93,6 +93,7 @@ object TvParser {
         val rows = meta.at("metadata", "contentMetadataViewModel", "metadataRows").arr().orEmpty().map { row ->
             row.at("metadataParts").arr().orEmpty().mapNotNull { it.at("text").text() }
         }
+        val flat = rows.flatten()
         val image = l.at("contentImage", "thumbnailViewModel")
         var duration: String? = null
         var live = false
@@ -106,11 +107,10 @@ object TvParser {
             o["thumbnailOverlayProgressBarViewModel"]?.at("startPercent")?.str()?.toFloatOrNull()?.let { progress = it / 100f }
             true
         }
-        val flat = rows.flatten()
         return VideoItem(
             id = id,
             title = meta.at("title").text() ?: return null,
-            channel = if (short) "" else rows.firstOrNull()?.firstOrNull().orEmpty(),
+            channel = if (short) "" else flat.firstOrNull { !isStat(it) }.orEmpty(),
             thumb = image.at("image").bestThumb() ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
             durationText = duration,
             viewsText = flat.firstOrNull { it.contains("view", true) || it.contains("watching", true) },
@@ -119,6 +119,15 @@ object TvParser {
             isLive = live,
             progress = progress,
         )
+    }
+
+    private val COUNT = Regex("^[0-9.,]+[kmb]?$")
+
+    /** View counts, dates and badges, as opposed to a channel name. */
+    internal fun isStat(s: String): Boolean {
+        val t = s.lowercase()
+        return t.contains("view") || t.contains("watching") || t.contains(" ago") || t.startsWith("streamed") ||
+            t.contains("subscriber") || t.startsWith("premier") || COUNT.matches(t)
     }
 
     private fun shelfTitle(s: JsonObject): String? =
