@@ -132,7 +132,7 @@ fun VideoSurface(
                 keepContentOnReset = true,
             )
         } else {
-            state.video?.let { AsyncImage(it.thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            state.video?.let { app.opalin.ui.components.Thumbnail(it, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         }
 
         // Gestures: tap toggles controls, double-tap sides seeks, swipe left/right edge for

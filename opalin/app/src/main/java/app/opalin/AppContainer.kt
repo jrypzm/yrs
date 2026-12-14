@@ -10,6 +10,12 @@ import app.opalin.core.net.OkHttpHttp
 import app.opalin.core.stream.SourceChain
 import app.opalin.core.stream.StreamSource
 import app.opalin.core.stream.VrSource
+import app.opalin.core.stream.VisionOsSource
+import app.opalin.core.innertube.Clients
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import app.opalin.data.KeystoreTokenStore
 import app.opalin.data.PrefsVisitorStore
 import app.opalin.data.ResumeStore
@@ -64,17 +70,32 @@ class AppContainer(context: Context) {
     val sponsorBlock = SponsorBlock(http)
     val dislikes = Dislikes(http)
 
+    private val visionOs = VisionOsSource(innertube)
     private val vr = VrSource(innertube)
     private val newPipe = NewPipeSource(okHttp)
     val sources: Map<String, StreamSource> = mapOf(
-        "Auto" to SourceChain(listOf(vr, newPipe)) { log.log(it) },
-        vr.name to vr,
+        // VisionOS first (one request, direct URLs); NewPipe Extractor as the backup.
+        // ANDROID_VR URLs have been refused by googlevideo since 2026-08-17, so it is manual only.
+        "Auto" to SourceChain(listOf(visionOs, newPipe)) { log.log(it) },
+        visionOs.name to visionOs,
         newPipe.name to newPipe,
+        vr.name to vr,
+    )
+
+    /** Reads manifests, files and googlevideo, each link fetched as the client that made it. */
+    val mediaDataSource: DataSource.Factory = DefaultDataSource.Factory(
+        appContext,
+        ResolvingDataSource.Factory(OkHttpDataSource.Factory(okHttp)) { spec ->
+            spec.withAdditionalHeaders(mapOf("User-Agent" to Clients.mediaUserAgent(spec.uri.toString())))
+        },
     )
     fun source(name: String): StreamSource = sources[name] ?: sources.getValue("Auto")
 
     val resume = ResumeStore(appContext)
     val playerState = PlayerState()
     /** The one ExoPlayer and everything around it; created on first playback. */
-    val player: PlayerController by lazy { PlayerController(appContext, this) }
+    private val playerLazy = lazy { PlayerController(appContext, this) }
+    val player: PlayerController by playerLazy
+    /** Whether anything has needed the player yet (it is not built at app start). */
+    val playerStarted: Boolean get() = playerLazy.isInitialized()
 }

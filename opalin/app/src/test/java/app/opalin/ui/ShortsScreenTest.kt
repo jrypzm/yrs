@@ -55,7 +55,8 @@ class ShortsScreenTest {
     @Test fun keepsPlayingAfterTheFirstBatch() {
         show()
         rule.waitForIdle()
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(4)
+        // The next batch loads in the background; scroll once it has arrived.
+        rule.waitUntil(5_000) { runCatching { rule.onNode(hasScrollToIndexAction()).performScrollToIndex(4) }.isSuccess }
         rule.waitUntil(5_000) { "s4" in requested }
     }
 

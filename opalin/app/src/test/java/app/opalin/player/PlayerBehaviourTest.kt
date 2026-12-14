@@ -67,6 +67,18 @@ class PlayerBehaviourTest {
         assertFalse(keepsScreenOn(rule.activity.window.decorView))
     }
 
+    @Test fun timerSleepsWhileNothingPlays() {
+        play("AAAAAAAAAAA")
+        rule.waitUntil(5_000) { c.player.tickerActive }
+        rule.runOnUiThread { exo.pause() }
+        rule.waitUntil(5_000) { !c.player.tickerActive }
+    }
+
+    @Test fun logsHowLongPlaybackTookToStart() {
+        play("AAAAAAAAAAA")
+        rule.waitUntil(5_000) { "ready in" in c.log.dump() }
+    }
+
     @Test fun playbackTakesAudioFocus() {
         play("AAAAAAAAAAA")
         val am = rule.activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager

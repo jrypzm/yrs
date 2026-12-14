@@ -110,7 +110,7 @@ private fun defaultShortsDeps(ctx: Context, signedIn: Boolean, settings: AppSett
             val set = runCatching { c.source(settings.source).load(v.id) }.getOrNull()
             set?.takeIf { it.isPlayable }?.let { c.player.buildItem(v, it, preferHdr = false, av1 = settings.av1, audioLang = settings.dubLanguage) }?.item
         },
-        newPlayer = { shortsPlayer(ctx, c.player.dataSource) },
+        newPlayer = { shortsPlayer(ctx, c.mediaDataSource) },
     )
 }
 
@@ -201,7 +201,7 @@ fun ShortsScreen(signedIn: Boolean, testDeps: ShortsDeps? = null) {
                 detectTapGestures(onTap = { if (current) { paused = !paused; if (paused) player.pause() else player.play() } })
             },
         ) {
-            AsyncImage(v.thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            app.opalin.ui.components.Thumbnail(v, Modifier.fillMaxSize())
             if (current) ContentFrame(player = player, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             if (current && paused) Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.align(Alignment.Center).size(72.dp))
             Box(Modifier.fillMaxWidth().height(220.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))

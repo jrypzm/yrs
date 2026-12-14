@@ -139,8 +139,8 @@ fun ShortsRow(items: List<VideoItem>, onVideo: (VideoItem) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 20.dp)) {
         items(items, key = { it.id }) { v ->
             Column(Modifier.width(132.dp).clickable { onVideo(v) }) {
-                AsyncImage(
-                    model = v.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                Thumbnail(
+                    v, size = Thumbs.Size.SMALL,
                     modifier = Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 Text(v.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))

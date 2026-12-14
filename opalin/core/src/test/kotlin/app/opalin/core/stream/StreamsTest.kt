@@ -1,5 +1,7 @@
 package app.opalin.core.stream
 
+import kotlinx.serialization.json.jsonPrimitive
+import app.opalin.core.innertube.Clients
 import app.opalin.core.FakeHttp
 import app.opalin.core.Fixtures
 import app.opalin.core.innertube.Innertube
@@ -150,5 +152,31 @@ class StreamsTest {
         assertEquals("good", got.source)
         assertEquals(2, log.size)
         assertEquals("nope", SourceChain(listOf(bad)) {}.load("x").unplayableReason)
+    }
+
+    @Test fun visionOsSourceSpeaksAsVisionPro() = runTest {
+        val http = FakeHttp { HttpResponse(200, Fixtures.text("player_vr.json")) }
+        val s = VisionOsSource(Innertube(http, null, MemoryVisitorStore())).load("LXb3EKWsInQ")
+        val r = http.requests.single()
+        assertTrue(r.url.startsWith("https://www.youtube.com/youtubei/v1/player"))
+        assertEquals("101", r.headers["X-Youtube-Client-Name"])
+        assertEquals("1.04", r.headers["X-Youtube-Client-Version"])
+        assertEquals("2", r.headers["X-Goog-Api-Format-Version"])
+        assertEquals("com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)", r.headers["User-Agent"])
+        val body = kotlinx.serialization.json.Json.parseToJsonElement(r.body!!).jsonObject
+        val client = body["context"]!!.jsonObject["client"]!!.jsonObject
+        assertEquals("VISIONOS", client["clientName"]!!.jsonPrimitive.content)
+        assertEquals("RealityDevice17,1", client["deviceModel"]!!.jsonPrimitive.content)
+        assertEquals("visionOS", client["osName"]!!.jsonPrimitive.content)
+        assertEquals("MOBILE", client["platform"]!!.jsonPrimitive.content)
+        assertEquals(16, body["cpn"]!!.jsonPrimitive.content.length)
+        assertEquals("visionOS", s.source)
+        assertTrue(s.video.isNotEmpty())
+    }
+
+    @Test fun mediaRequestsUseTheUserAgentOfTheClientThatMadeTheUrl() {
+        assertEquals(Clients.VISIONOS.userAgent("US"), Clients.mediaUserAgent("https://rr1.googlevideo.com/videoplayback?expire=1&c=VISIONOS&itag=399"))
+        assertEquals(Clients.ANDROID_VR.userAgent, Clients.mediaUserAgent("https://rr1.googlevideo.com/videoplayback?c=ANDROID_VR&itag=18"))
+        assertEquals(Clients.VISIONOS.userAgent("US"), Clients.mediaUserAgent("https://example.com/file.mp4"))
     }
 }

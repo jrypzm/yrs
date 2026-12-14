@@ -73,12 +73,14 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
         private set
 
     /** Reads data: manifests and files locally, googlevideo over the app's OkHttp. */
-    val dataSource = DefaultDataSource.Factory(ctx, OkHttpDataSource.Factory(c.okHttp).setUserAgent(Clients.ANDROID_VR.userAgent))
+    val dataSource = c.mediaDataSource
 
     val exo: ExoPlayer = ExoPlayer.Builder(ctx)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build())
         .setHandleAudioBecomingNoisy(true)
+        // Background streaming keeps Wi-Fi awake too (the 1.9+ default only holds a CPU lock).
+        .setWakeMode(C.WAKE_MODE_NETWORK)
         // Calls, navigation prompts and other players pause us (and we pause them).
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setSeekBackIncrementMs(Gestures.SEEK_MS)
@@ -115,9 +117,15 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
     var sleepAtMs by mutableStateOf<Long?>(null); private set
     var loop by mutableStateOf(false); private set
     var showStats by mutableStateOf(false)
+    /** Whether the 250 ms position/SponsorBlock/sleep timer is running. */
+    val tickerActive: Boolean get() = tickerJob?.isActive == true
+    private var tickerJob: Job? = null
     var inPip by mutableStateOf(false)
 
     private var current: VideoItem? = null
+    private var loadStartedAt = 0L
+    private var readyLogged = false
+    private var resolvedAfterMs = -1L
     private var skipped = mutableSetOf<Segment>()
     private var loadJob: Job? = null
     private var pinged = false
@@ -130,7 +138,18 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (!playing) saveResume()
+                // The timer only runs while playing: nothing to track when paused or idle.
+                if (playing) {
+                    if (tickerJob?.isActive != true) tickerJob = scope.launch { ticker() }
+                } else {
+                    tickerJob?.cancel()
+                    positionMs = exo.currentPosition
+                    saveResume()
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                if (loadStartedAt > 0) c.log.log("timing ${current?.id}: first frame in ${SystemClock.elapsedRealtime() - loadStartedAt} ms")
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateAwake()
@@ -139,6 +158,10 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
                 buffering = s == Player.STATE_BUFFERING
                 updateAwake()
                 if (s == Player.STATE_READY) {
+                    if (loadStartedAt > 0 && !readyLogged) {
+                        readyLogged = true
+                        c.log.log("timing ${current?.id}: ready in ${SystemClock.elapsedRealtime() - loadStartedAt} ms (streams in ${resolvedAfterMs} ms)")
+                    }
                     durationMs = exo.duration.coerceAtLeast(0)
                     if (!pinged) { pinged = true; ping(streams?.playbackUrl) }
                 }
@@ -156,7 +179,6 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
             snapshotFlow { state.video to state.generation }.collect { (v, _) -> if (v == null) stop() else load(v) }
         }
         watchNetwork()
-        scope.launch { ticker() }
     }
 
     // ---- loading ----
@@ -180,6 +202,7 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
         }
         error = null
         loading = true
+        loadStartedAt = SystemClock.elapsedRealtime(); readyLogged = false; resolvedAfterMs = -1
         val linkStart = state.startAtMs.also { state.startAtMs = null }
         loadJob = scope.launch {
             val infoJob = async { attempt { withContext(Dispatchers.IO) { c.youTube.next(v.id) } }.onFailure { c.log.log("next ${v.id}: ${it.message}") }.getOrNull() }
@@ -198,7 +221,8 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
             val set = streams?.takeIf { keepPosition != null } ?: attempt { c.source(settings.source).load(v.id) }
                 .onFailure { c.log.log("load ${v.id}: ${it.message}") }
                 .getOrElse { StreamSet.unplayable(friendlyError(it)) }
-            c.log.log("streams ${v.id} via ${set.source}: video=${set.video.size} audio=${set.audio.size} muxed=${set.muxed.size} hls=${set.hlsUrl != null} max=${set.video.maxOfOrNull { it.height }}")
+            resolvedAfterMs = SystemClock.elapsedRealtime() - loadStartedAt
+            c.log.log("streams ${v.id} via ${set.source} in ${resolvedAfterMs} ms: video=${set.video.size} audio=${set.audio.size} muxed=${set.muxed.size} hls=${set.hlsUrl != null} max=${set.video.maxOfOrNull { it.height }}")
             if (!set.isPlayable) {
                 error = set.unplayableReason ?: "This video can't be played"
                 loading = false

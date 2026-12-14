@@ -1,5 +1,8 @@
 package app.opalin
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.ComponentName
@@ -50,8 +53,19 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         addOnPictureInPictureModeChangedListener(pipListener)
         val c = container
+        // Read the saved settings before the first frame (the system splash covers this ~10 ms), so the
+        // first frame already has the right theme and opening tab instead of redrawing a moment later.
+        lifecycleScope.launch {
+            val first = c.settings.flow.first()
+            settings = first
+            show(c, first)
+        }
+        if (savedInstanceState == null) handleLink(intent)
+    }
+
+    private fun show(c: AppContainer, first: AppSettings) {
         setContent {
-            val s by c.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
+            val s by c.settings.flow.collectAsStateWithLifecycle(initialValue = first)
             settings = s
             LaunchedEffect(Unit) {
                 // Connect to the playback service once something plays, so it can keep going in the
@@ -59,14 +73,14 @@ class MainActivity : ComponentActivity() {
                 snapshotFlow { state.video != null }.collect { playing -> if (playing) connect() }
             }
             LaunchedEffect(Unit) {
-                snapshotFlow { Triple(state.fullscreen, state.expanded, c.player.inPip) }.collect { (full, _, pip) -> systemBars(!(full || pip)) }
+                // The player is only built once a video exists; don't build it just to read PiP state.
+                snapshotFlow { Triple(state.fullscreen, state.expanded, state.video != null && c.player.inPip) }.collect { (full, _, pip) -> systemBars(!(full || pip)) }
             }
             LaunchedEffect(Unit) {
                 snapshotFlow { state.video != null && state.expanded && c.player.isPlaying && !c.player.audioOnly }.collect { updatePip(it) }
             }
             OpalinTheme(s.theme) { OpalinApp(s, state) }
         }
-        if (savedInstanceState == null) handleLink(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -96,7 +110,7 @@ class MainActivity : ComponentActivity() {
     private fun canPip() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     private fun pipParams(auto: Boolean): PictureInPictureParams {
-        val f = container.player.exo.videoFormat
+        val f = if (container.playerStarted) container.player.exo.videoFormat else null
         val ratio = if (f != null && f.width > 0 && f.height > 0) Rational(f.width, f.height) else Rational(16, 9)
         val clamped = when {
             ratio.toFloat() > 2.39f -> Rational(239, 100)
@@ -115,6 +129,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Before Android 12 there is no auto-enter: go to PiP when Home is pressed mid-video.
+        if (state.video == null) return
         val p = container.player
         if (Build.VERSION.SDK_INT < 31 && canPip() && state.video != null && state.expanded && p.isPlaying && !p.audioOnly) {
             runCatching { enterPictureInPictureMode(pipParams(false)) }

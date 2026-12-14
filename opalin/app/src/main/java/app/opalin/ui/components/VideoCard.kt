@@ -37,7 +37,7 @@ fun VideoCard(v: VideoItem, onClick: () -> Unit, onLongClick: () -> Unit = {}, m
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(bottom = 18.dp)
     ) {
-        Thumbnail(v, Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+        CardThumbnail(v, Modifier.fillMaxWidth().padding(horizontal = 12.dp))
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
             Text(v.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(v.channel.ifBlank { null }, v.viewsText, v.publishedText).joinToString("   ")
@@ -55,10 +55,11 @@ fun VideoCard(v: VideoItem, onClick: () -> Unit, onLongClick: () -> Unit = {}, m
     }
 }
 
+/** The 16:9 rounded frame with the duration / LIVE badge. */
 @Composable
-fun Thumbnail(v: VideoItem, modifier: Modifier = Modifier) {
+fun CardThumbnail(v: VideoItem, modifier: Modifier = Modifier, size: Thumbs.Size = Thumbs.Size.WIDE) {
     Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-        AsyncImage(model = v.thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        Thumbnail(v, Modifier.matchParentSize(), size = size)
         val badge = if (v.isLive) "LIVE" else v.durationText
         if (badge != null) {
             Text(
@@ -87,7 +88,7 @@ fun VideoRow(v: VideoItem, onClick: () -> Unit, onLongClick: () -> Unit = {}) {
         Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Thumbnail(v, Modifier.width(168.dp))
+        CardThumbnail(v, Modifier.width(168.dp), size = Thumbs.Size.SMALL)
         Column(Modifier.weight(1f)) {
             Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (v.channel.isNotBlank()) Text(v.channel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp))

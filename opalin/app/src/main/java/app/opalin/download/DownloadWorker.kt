@@ -81,7 +81,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
                 if (isStopped) throw kotlinx.coroutines.CancellationException("stopped")
                 val end = if (length == null) pos + CHUNK - 1 else minOf(pos + CHUNK, length) - 1
                 val (code, bytes) = c.okHttp.newCall(
-                    Request.Builder().url(url).header("Range", "bytes=$pos-$end").header("User-Agent", Clients.ANDROID_VR.userAgent).build(),
+                    Request.Builder().url(url).header("Range", "bytes=$pos-$end").header("User-Agent", Clients.mediaUserAgent(url)).build(),
                 ).execute().use { r -> r.code to (if (r.isSuccessful) r.body!!.bytes() else ByteArray(0)) }
                 if (code == 416) break
                 if (code !in 200..299) error("HTTP $code")

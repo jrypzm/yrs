@@ -53,7 +53,8 @@ class Innertube(
 
     private fun headers(spec: ClientSpec, token: String?): Map<String, String> = buildMap {
         put("Content-Type", "application/json")
-        put("User-Agent", spec.userAgent)
+        put("User-Agent", spec.userAgent(gl))
+        putAll(spec.headers)
         put("X-Youtube-Client-Name", spec.id.toString())
         put("X-Youtube-Client-Version", spec.version)
         put("Origin", "https://www.youtube.com")
