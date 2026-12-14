@@ -8,17 +8,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
-import android.content.ComponentName
-import android.content.Intent
-import androidx.media3.session.MediaSessionService
-import androidx.test.core.app.ApplicationProvider
 import app.opalin.core.model.VideoItem
-import app.opalin.player.PlaybackService
-import org.junit.After
-import org.junit.Before
-import org.robolectric.android.controller.ServiceController
-import org.robolectric.Robolectric
-import org.robolectric.Shadows.shadowOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,20 +22,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class AppSmokeTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val rule = createAndroidComposeRule<MainActivity>()
 
-    @Before fun realService() {
-        // Robolectric's bindService hands back nothing unless told which service answers:
-        // give it the real PlaybackService so the media session is built like on a phone.
-        val app = ApplicationProvider.getApplicationContext<App>()
-        val intent = Intent(MediaSessionService.SERVICE_INTERFACE).setClass(app, PlaybackService::class.java)
-        service = Robolectric.buildService(PlaybackService::class.java, intent).create()
-        shadowOf(app).setComponentNameAndServiceForBindService(ComponentName(app, PlaybackService::class.java), service!!.get().onBind(intent))
-    }
-
-    private var service: ServiceController<PlaybackService>? = null
-
-    @After fun stopService() { service?.destroy() }
+    @get:Rule(order = 1) val service = ServiceRule()
 
     @Test fun launchesAndShowsTabs() {
         rule.onNodeWithText("Home").assertExists()

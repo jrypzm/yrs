@@ -91,6 +91,13 @@ fun OpalinTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         else -> Dark
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalIsDark provides dark) {
-        MaterialTheme(colorScheme = scheme, typography = Type, content = content)
+        MaterialTheme(colorScheme = scheme, typography = Type) {
+            // Without a Surface at the root, plain Text falls back to black: give every screen the
+            // theme's text colour so dark and true-black modes stay readable.
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides scheme.onBackground,
+                content = content,
+            )
+        }
     }
 }
