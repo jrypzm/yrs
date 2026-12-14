@@ -32,6 +32,7 @@ data class AppSettings(
     val showShortsTab: Boolean = true,
     val captionsByDefault: Boolean = false,
     val source: String = "Auto",
+    val backgroundPlay: Boolean = true,
 )
 
 private val Context.store by preferencesDataStore("settings")
@@ -55,6 +56,7 @@ class SettingsRepo(private val context: Context) {
         val shortsTab = booleanPreferencesKey("shortsTab")
         val captions = booleanPreferencesKey("captions")
         val source = stringPreferencesKey("source")
+        val background = booleanPreferencesKey("background")
     }
 
     val flow: Flow<AppSettings> = context.store.data.map { it.toSettings() }
@@ -75,6 +77,7 @@ class SettingsRepo(private val context: Context) {
             showShortsTab = this[K.shortsTab] ?: d.showShortsTab,
             captionsByDefault = this[K.captions] ?: d.captionsByDefault,
             source = this[K.source] ?: d.source,
+            backgroundPlay = this[K.background] ?: d.backgroundPlay,
         )
     }
 
@@ -98,6 +101,7 @@ class SettingsRepo(private val context: Context) {
             p[K.shortsTab] = s.showShortsTab
             p[K.captions] = s.captionsByDefault
             p[K.source] = s.source
+            p[K.background] = s.backgroundPlay
         }
     }
 }

@@ -2,6 +2,7 @@ package app.opalin
 
 import android.app.Application
 import android.content.Context
+import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -11,7 +12,10 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 
-class App : Application(), SingletonImageLoader.Factory {
+class App : Application(), SingletonImageLoader.Factory, Configuration.Provider {
+    /** WorkManager starts on first use (a download) instead of at every app launch. */
+    override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
+
     val container by lazy { AppContainer(this) }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -24,3 +28,7 @@ class App : Application(), SingletonImageLoader.Factory {
 }
 
 val Context.container: AppContainer get() = (applicationContext as App).container
+
+/** "1.0.<CI run>" from the installed package, for About and the debug log. */
+val Context.appVersion: String
+    get() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: app.opalin.core.Opalin.VERSION

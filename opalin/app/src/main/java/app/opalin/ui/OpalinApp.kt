@@ -41,7 +41,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.opalin.container
 import app.opalin.data.AppSettings
+import app.opalin.ui.player.MiniPlayer
 import app.opalin.ui.player.PlayerHost
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.media3.common.util.UnstableApi
 import app.opalin.ui.player.PlayerState
 import app.opalin.ui.theme.Opal
 import androidx.compose.ui.platform.LocalContext
@@ -50,23 +57,29 @@ val LocalNav = staticCompositionLocalOf<NavState> { error("no nav") }
 val LocalPlayer = staticCompositionLocalOf<PlayerState> { error("no player") }
 val LocalSettings = staticCompositionLocalOf { AppSettings() }
 
+@UnstableApi
 @Composable
 fun OpalinApp(settings: AppSettings, player: PlayerState) {
     val nav = remember { NavState(settings.launchTab) }
     val signedIn by LocalContext.current.container.signedIn.collectAsStateWithLifecycle()
 
     BackHandler(enabled = player.expanded || nav.depth > 1 || nav.tab != settings.launchTab) {
-        if (player.expanded) player.collapse() else nav.pop()
+        when {
+            player.fullscreen -> player.fullscreen = false
+            player.expanded -> player.collapse()
+            else -> nav.pop()
+        }
     }
 
     CompositionLocalProvider(LocalNav provides nav, LocalPlayer provides player, LocalSettings provides settings) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                     AnimatedContent(nav.current, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
                         Screens(screen, signedIn)
                     }
                 }
+                MiniPlayer(player)
                 if (!player.expanded) BottomBar(nav, settings)
             }
             PlayerHost(player)

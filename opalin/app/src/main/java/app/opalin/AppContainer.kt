@@ -12,6 +12,9 @@ import app.opalin.core.stream.StreamSource
 import app.opalin.core.stream.VrSource
 import app.opalin.data.KeystoreTokenStore
 import app.opalin.data.PrefsVisitorStore
+import app.opalin.data.ResumeStore
+import app.opalin.player.PlayerController
+import app.opalin.ui.player.PlayerState
 import app.opalin.data.SettingsRepo
 import app.opalin.debug.LogBuffer
 import app.opalin.stream.NewPipeSource
@@ -25,6 +28,7 @@ import java.util.concurrent.TimeUnit
 
 /** Composition root: every service the screens use, created once. */
 class AppContainer(context: Context) {
+    private val appContext: Context = context.applicationContext
     val log = LogBuffer()
     val okHttp: OkHttpClient = OkHttpClient.Builder()
         .cache(Cache(File(context.cacheDir, "http"), 20L * 1024 * 1024))
@@ -53,4 +57,9 @@ class AppContainer(context: Context) {
         newPipe.name to newPipe,
     )
     fun source(name: String): StreamSource = sources[name] ?: sources.getValue("Auto")
+
+    val resume = ResumeStore(appContext)
+    val playerState = PlayerState()
+    /** The one ExoPlayer and everything around it; created on first playback. */
+    val player: PlayerController by lazy { PlayerController(appContext, this) }
 }
