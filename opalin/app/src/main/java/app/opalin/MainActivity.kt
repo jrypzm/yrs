@@ -20,6 +20,7 @@ import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -39,6 +40,9 @@ class MainActivity : ComponentActivity() {
 
     private val pipListener = Consumer<PictureInPictureModeChangedInfo> { info ->
         container.player.inPip = info.isInPictureInPictureMode
+        // PiP ended while the activity is stopped: the person closed the PiP window, so stop playing.
+        // (Expanding PiP back to full screen ends it while started, and keeps playing.)
+        if (!info.isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) container.player.exo.pause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

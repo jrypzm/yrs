@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,7 +82,10 @@ fun FeedList(
             last >= state.layoutInfo.totalItemsCount - 4
         }
     }
-    LaunchedEffect(nearEnd, feed.loadedOnce) { if (nearEnd && feed.loadedOnce) feed.loadMore() }
+    // Re-checked whenever a load finishes, so a short page that leaves the end in view loads the next one.
+    LaunchedEffect(feed) {
+        snapshotFlow { nearEnd && feed.loadedOnce && !feed.loading && feed.canLoadMore }.collect { if (it) feed.loadMore() }
+    }
 
     PullToRefreshBox(isRefreshing = feed.refreshing, onRefresh = { feed.refresh() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {

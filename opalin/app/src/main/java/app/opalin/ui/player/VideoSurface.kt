@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -104,6 +106,13 @@ fun VideoSurface(
     var seekFlash by remember { mutableStateOf<Long?>(null) }
     var levelHint by remember { mutableStateOf<Pair<ImageVector, Float>?>(null) }
     val audio = remember { ctx.getSystemService(AudioManager::class.java) }
+
+    // The screen stays on while a video plays (ExoPlayer doesn't do this for a Compose surface).
+    val view = LocalView.current
+    DisposableEffect(view, p.keepAwake) {
+        view.keepScreenOn = p.keepAwake
+        onDispose { view.keepScreenOn = false }
+    }
 
     // Controls fade out while playing; any touch brings them back.
     LaunchedEffect(controls, interacted, p.isPlaying) {

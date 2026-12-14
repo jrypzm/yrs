@@ -1,5 +1,6 @@
 package app.opalin.ui.signin
 
+import app.opalin.net.friendlyError
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -58,7 +59,7 @@ fun SignInScreen(onDone: () -> Unit) {
             throw e
         } catch (e: Exception) {
             c.log.log("Sign-in failed: ${e.message}")
-            error = e.message ?: "Sign-in failed. Check your connection and try again."
+            error = friendlyError(e)
         }
     }
 

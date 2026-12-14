@@ -45,10 +45,10 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             val total = (plan.video.contentLength ?: 0) + (plan.audio?.contentLength ?: 0)
             var done = 0L
             val videoName = "video." + ext(plan.video)
-            fetch(plan.video.url, File(dir, videoName), plan.video.contentLength) { n -> done = n; progress(done, total) }
+            fetch(plan.video, File(dir, videoName)) { n -> done = n; progress(done, total) }
             val base = done
             val audioName = plan.audio?.let { "audio." + ext(it) }
-            plan.audio?.let { a -> fetch(a.url, File(dir, audioName!!), a.contentLength) { n -> progress(base + n, total) } }
+            plan.audio?.let { a -> fetch(a, File(dir, audioName!!)) { n -> progress(base + n, total) } }
             val caps = set.captions.filter { !it.auto }.take(4).ifEmpty { set.captions.take(1) }.mapNotNull { cap ->
                 runCatching {
                     val f = File(dir, "cc_${cap.lang}.vtt")
@@ -68,8 +68,11 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         }
     }
 
-    private suspend fun fetch(url: String, out: File, length: Long?, onBytes: suspend (Long) -> Unit) {
-        val part = File(out.path + ".part")
+    private suspend fun fetch(f: Format, out: File, onBytes: suspend (Long) -> Unit) {
+        val url = f.url
+        val length = f.contentLength
+        val part = DownloadParts.part(out.parentFile!!, out.name, f.itag, length)
+        DownloadParts.dropStale(out.parentFile!!, out.name, keep = part)
         if (out.exists() && (length == null || out.length() == length)) { onBytes(out.length()); return }
         var pos = if (part.exists()) part.length() else 0L
         RandomAccessFile(part, "rw").use { raf ->
@@ -90,6 +93,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
                 onBytes(pos)
             }
         }
+        out.delete()
         part.renameTo(out)
     }
 

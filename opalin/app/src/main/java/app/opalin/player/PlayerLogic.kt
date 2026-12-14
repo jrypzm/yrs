@@ -46,3 +46,12 @@ object Autoplay {
     fun next(queue: List<VideoItem>, related: List<VideoItem>, autoplay: Boolean, current: String): VideoItem? =
         queue.firstOrNull() ?: if (autoplay) related.firstOrNull { it.id != current && !it.isShort && !it.isLive } else null
 }
+
+/** runCatching for coroutines: failures become a Result, but cancellation still cancels. */
+inline fun <T> attempt(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    Result.failure(e)
+}

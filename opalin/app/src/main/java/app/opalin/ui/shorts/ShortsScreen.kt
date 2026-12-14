@@ -1,5 +1,16 @@
 package app.opalin.ui.shorts
 
+import androidx.media3.common.C
+import androidx.media3.common.AudioAttributes
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalView
+import app.opalin.data.AppSettings
+import androidx.media3.datasource.DataSource
+import androidx.media3.common.MediaItem
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,16 +82,20 @@ import kotlinx.coroutines.launch
  * Full-screen vertical Shorts. Uses its own small player so the main player (and whatever
  * is in the mini bar) is left alone; the main player pauses while Shorts are on screen.
  */
+/** What the Shorts tab needs from the outside world; tests swap in fakes. */
 @UnstableApi
-@Composable
-fun ShortsScreen(signedIn: Boolean) {
-    val ctx = LocalContext.current
+class ShortsDeps(
+    val loadPage: suspend (token: String?) -> FeedPage,
+    /** The playable item for a Short, or null if it can't be played. */
+    val streams: suspend (VideoItem) -> MediaItem?,
+    val newPlayer: () -> ExoPlayer,
+)
+
+@UnstableApi
+private fun defaultShortsDeps(ctx: Context, signedIn: Boolean, settings: AppSettings): ShortsDeps {
     val c = ctx.container
-    val settings = LocalSettings.current
-    val main = LocalPlayer.current
-    val scope = rememberCoroutineScope()
-    val feed = remember {
-        PagedFeed(scope) { token ->
+    return ShortsDeps(
+        loadPage = { token ->
             // Signed in: the Shorts from the home feed first, then a Shorts search keeps it endless.
             if (token == null && signedIn) {
                 val home = runCatching { c.youTube.home() }.getOrNull()?.items.orEmpty().filter { it.isShort }
@@ -90,19 +105,61 @@ fun ShortsScreen(signedIn: Boolean) {
                 val p = c.youTube.search("shorts", SearchFilter.SHORTS, token)
                 FeedPage(listOf(app.opalin.core.model.Shelf(null, p.items.filter(settings.filters::allows))), next = p.next)
             }
-        }
-    }
+        },
+        streams = { v ->
+            val set = runCatching { c.source(settings.source).load(v.id) }.getOrNull()
+            set?.takeIf { it.isPlayable }?.let { c.player.buildItem(v, it, preferHdr = false, av1 = settings.av1, audioLang = settings.dubLanguage) }?.item
+        },
+        newPlayer = { shortsPlayer(ctx, c.player.dataSource) },
+    )
+}
+
+/** The Shorts tab's own looping player. */
+@UnstableApi
+fun shortsPlayer(ctx: Context, dataSource: DataSource.Factory): ExoPlayer =
+    ExoPlayer.Builder(ctx)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .setHandleAudioBecomingNoisy(true)
+        .build().apply { repeatMode = Player.REPEAT_MODE_ONE }
+
+/**
+ * Full-screen vertical Shorts. Uses its own small player so the main player (and whatever
+ * is in the mini bar) is left alone; the main player pauses while Shorts are on screen.
+ */
+@UnstableApi
+@Composable
+fun ShortsScreen(signedIn: Boolean, testDeps: ShortsDeps? = null) {
+    val ctx = LocalContext.current
+    val c = ctx.container
+    val settings = LocalSettings.current
+    val main = LocalPlayer.current
+    val scope = rememberCoroutineScope()
+    val deps = remember { testDeps ?: defaultShortsDeps(ctx, signedIn, settings) }
+    val feed = remember { PagedFeed(scope, load = deps.loadPage) }
     LaunchedEffect(Unit) { if (!feed.loadedOnce) feed.refresh() }
 
-    val player = remember {
-        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(c.player.dataSource)).build().apply { repeatMode = Player.REPEAT_MODE_ONE }
-    }
+    val player = remember { deps.newPlayer() }
     DisposableEffect(Unit) {
         if (main.video != null) c.player.exo.pause()
         onDispose { player.release() }
     }
+    // Not in the media session, so no notification: never keep looping once the app is out of sight.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) player.pause() }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    // The screen stays on while a Short plays.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
 
     val items = feed.items
+    val liveItems by rememberUpdatedState(items)
     if (items.isEmpty()) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             when {
@@ -118,16 +175,16 @@ fun ShortsScreen(signedIn: Boolean) {
     val votes = remember { mutableStateMapOf<String, Votes>() }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { page ->
-            val v = items.getOrNull(page) ?: return@collect
+            val all = liveItems // pages loaded after this effect started are included
+            val v = all.getOrNull(page) ?: return@collect
             paused = false
-            if (page >= items.size - 3 && feed.canLoadMore) feed.loadMore()
+            if (page >= all.size - 3 && feed.canLoadMore) feed.loadMore()
             player.stop()
             launch {
                 val vj = async { runCatching { c.dislikes.get(v.id) }.getOrNull() }
-                val set = runCatching { c.source(settings.source).load(v.id) }.getOrNull()
-                val built = set?.takeIf { it.isPlayable }?.let { c.player.buildItem(v, it, preferHdr = false, av1 = settings.av1, audioLang = settings.dubLanguage) }
-                if (built != null && pager.settledPage == page) {
-                    player.setMediaItem(built.item)
+                val item = deps.streams(v)
+                if (item != null && pager.settledPage == page) {
+                    player.setMediaItem(item)
                     player.prepare()
                     player.play()
                 }
@@ -155,8 +212,8 @@ fun ShortsScreen(signedIn: Boolean) {
             }
             Column(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 val vt = votes[v.id]
-                Side(Icons.Outlined.ThumbUp, vt?.likes?.let(::compact) ?: "Like") { if (c.auth.isSignedIn) scope.launch { c.youTube.like(v.id) } }
-                Side(Icons.Outlined.ThumbDown, vt?.dislikes?.let(::compact) ?: "Dislike") { if (c.auth.isSignedIn) scope.launch { c.youTube.dislike(v.id) } }
+                Side(Icons.Outlined.ThumbUp, vt?.likes?.let(::compact) ?: "Like") { if (c.auth.isSignedIn) c.appScope.launch { c.youTube.like(v.id) } }
+                Side(Icons.Outlined.ThumbDown, vt?.dislikes?.let(::compact) ?: "Dislike") { if (c.auth.isSignedIn) c.appScope.launch { c.youTube.dislike(v.id) } }
                 Side(Icons.Outlined.Share, "Share") {
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtube.com/shorts/${v.id}"), null))
                 }

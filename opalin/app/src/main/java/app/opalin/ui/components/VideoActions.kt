@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,14 +41,13 @@ import kotlinx.coroutines.launch
 fun VideoActionsSheet(v: VideoItem, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val c = ctx.container
-    val scope = rememberCoroutineScope()
     val player = LocalPlayer.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             Action(Icons.Outlined.PlaylistPlay, "Play next") { player.queueNext(v); toast(ctx, "Playing next"); onDismiss() }
             if (c.auth.isSignedIn) Action(Icons.Outlined.WatchLater, "Save to Watch later") {
-                scope.launch { toast(ctx, if (c.youTube.addToWatchLater(v.id)) "Saved to Watch later" else "Couldn't save to Watch later") }
+                c.appScope.launch { toast(ctx, if (c.youTube.addToWatchLater(v.id)) "Saved to Watch later" else "Couldn't save to Watch later") }
                 onDismiss()
             }
             Action(Icons.Outlined.Download, "Download") { Downloads.start(ctx, v); toast(ctx, "Download started"); onDismiss() }
@@ -59,7 +57,7 @@ fun VideoActionsSheet(v: VideoItem, onDismiss: () -> Unit) {
             }
             val channelKey = v.channelId ?: v.channel.ifBlank { null }
             if (channelKey != null) Action(Icons.Outlined.Block, "Don't show this channel") {
-                scope.launch { c.settings.update { s -> s.copy(filters = s.filters.copy(blockedChannels = s.filters.blockedChannels + channelKey)) } }
+                c.appScope.launch { c.settings.update { s -> s.copy(filters = s.filters.copy(blockedChannels = s.filters.blockedChannels + channelKey)) } }
                 toast(ctx, "Channel hidden from your feeds")
                 onDismiss()
             }

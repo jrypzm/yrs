@@ -1,5 +1,6 @@
 package app.opalin.player
 
+import app.opalin.net.friendlyError
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -11,6 +12,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -46,6 +48,7 @@ import app.opalin.core.stream.pickAudio
 import app.opalin.core.stream.pickVideo
 import app.opalin.data.AppSettings
 import app.opalin.data.SkipMode
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,7 +67,7 @@ import kotlin.random.Random
  */
 @UnstableApi
 class PlayerController(private val ctx: Context, private val c: AppContainer) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> c.log.log("player task failed: ${e.message}") })
     private val state = c.playerState
     var settings = AppSettings()
         private set
@@ -76,6 +79,8 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build())
         .setHandleAudioBecomingNoisy(true)
+        // Calls, navigation prompts and other players pause us (and we pause them).
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setSeekBackIncrementMs(Gestures.SEEK_MS)
         .setSeekForwardIncrementMs(Gestures.SEEK_MS)
         .build()
@@ -90,6 +95,8 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
     var error by mutableStateOf<String?>(null); private set
     var loading by mutableStateOf(false); private set
     var isPlaying by mutableStateOf(false); private set
+    /** Playing or about to (buffering with play pressed): the screen should stay on. */
+    var keepAwake by mutableStateOf(false); private set
     var buffering by mutableStateOf(false); private set
     var positionMs by mutableLongStateOf(0L); private set
     var durationMs by mutableLongStateOf(0L); private set
@@ -126,8 +133,11 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
                 if (!playing) saveResume()
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateAwake()
+
             override fun onPlaybackStateChanged(s: Int) {
                 buffering = s == Player.STATE_BUFFERING
+                updateAwake()
                 if (s == Player.STATE_READY) {
                     durationMs = exo.duration.coerceAtLeast(0)
                     if (!pinged) { pinged = true; ping(streams?.playbackUrl) }
@@ -161,17 +171,21 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
             account = AccountState(); skipped = mutableSetOf(); pinged = false; triedFallback = false
             hdrOff = false; manualHeight = null; audioLang = settings.dubLanguage
             captionLang = null; positionMs = 0; durationMs = 0; cues = ""
+            // Stop but keep a (re-labelled) item: an empty playlist drops the notification and the
+            // foreground service, and the next video could then not start with the screen off.
             exo.stop()
-            exo.clearMediaItems()
+            if (exo.mediaItemCount > 0) runCatching {
+                exo.replaceMediaItem(0, exo.getMediaItemAt(0).buildUpon().setMediaId(v.id).setMediaMetadata(meta(v)).build())
+            }
         }
         error = null
         loading = true
         val linkStart = state.startAtMs.also { state.startAtMs = null }
         loadJob = scope.launch {
-            val infoJob = async { runCatching { withContext(Dispatchers.IO) { c.youTube.next(v.id) } }.onFailure { c.log.log("next ${v.id}: ${it.message}") }.getOrNull() }
-            val sbJob = async { runCatching { c.sponsorBlock.segments(v.id, settings.sponsorCategories) }.getOrDefault(emptyList()) }
-            val votesJob = async { if (settings.dislikes) runCatching { c.dislikes.get(v.id) }.getOrNull() else null }
-            val accJob = async { if (c.auth.isSignedIn) runCatching { c.youTube.accountState(v.id) }.getOrNull() else null }
+            val infoJob = async { attempt { withContext(Dispatchers.IO) { c.youTube.next(v.id) } }.onFailure { c.log.log("next ${v.id}: ${it.message}") }.getOrNull() }
+            val sbJob = async { attempt { c.sponsorBlock.segments(v.id, settings.sponsorCategories) }.getOrDefault(emptyList()) }
+            val votesJob = async { if (settings.dislikes) attempt { c.dislikes.get(v.id) }.getOrNull() else null }
+            val accJob = async { if (c.auth.isSignedIn) attempt { c.youTube.accountState(v.id) }.getOrNull() else null }
 
             val local = if (keepPosition == null) withContext(Dispatchers.IO) { DownloadStore.find(ctx, v.id) } else null
             if (local != null) {
@@ -181,9 +195,9 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
                 info = infoJob.await(); segments = sbJob.await(); votes = votesJob.await(); accJob.await()?.let { account = it }
                 return@launch
             }
-            val set = streams?.takeIf { keepPosition != null } ?: runCatching { c.source(settings.source).load(v.id) }
+            val set = streams?.takeIf { keepPosition != null } ?: attempt { c.source(settings.source).load(v.id) }
                 .onFailure { c.log.log("load ${v.id}: ${it.message}") }
-                .getOrElse { StreamSet.unplayable(it.message ?: "Couldn't load this video") }
+                .getOrElse { StreamSet.unplayable(friendlyError(it)) }
             c.log.log("streams ${v.id} via ${set.source}: video=${set.video.size} audio=${set.audio.size} muxed=${set.muxed.size} hls=${set.hlsUrl != null} max=${set.video.maxOfOrNull { it.height }}")
             if (!set.isPlayable) {
                 error = set.unplayableReason ?: "This video can't be played"
@@ -207,6 +221,7 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
     }
 
     private fun prepare(v: VideoItem, set: StreamSet, startMs: Long) {
+        error = null
         val built = buildItem(v, set, settings.quality.preferHdr && !hdrOff, settings.av1 && !hdrOff, audioLang)
         if (built == null) {
             error = "No playable format for this video"
@@ -382,6 +397,10 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
 
     // ---- internals ----
 
+    private fun updateAwake() {
+        keepAwake = exo.playWhenReady && (exo.playbackState == Player.STATE_READY || exo.playbackState == Player.STATE_BUFFERING)
+    }
+
     private fun onEnded() {
         saveResume()
         if (loop) return
@@ -405,9 +424,10 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
                 triedFallback = true
                 loading = true
                 scope.launch {
-                    val set = runCatching { c.source("NewPipe").load(v.id) }.getOrNull()
+                    val set = attempt { c.source("NewPipe").load(v.id) }.getOrNull()
+                    if (current?.id != v.id) return@launch // the person moved on; leave the new video alone
                     loading = false
-                    if (set != null && set.isPlayable && current?.id == v.id) {
+                    if (set != null && set.isPlayable) {
                         streams = set.copy(source = "NewPipe")
                         prepare(v, streams!!, pos)
                     } else error = "Playback failed (${e.errorCodeName})"

@@ -18,6 +18,10 @@ import app.opalin.ui.player.PlayerState
 import app.opalin.data.SettingsRepo
 import app.opalin.debug.LogBuffer
 import app.opalin.stream.NewPipeSource
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import okhttp3.Cache
@@ -41,7 +45,18 @@ class AppContainer(context: Context) {
 
     private val _signedIn = MutableStateFlow(auth.isSignedIn)
     val signedIn: StateFlow<Boolean> = _signedIn
-    fun refreshSignIn() { _signedIn.value = auth.isSignedIn }
+    fun refreshSignIn() { _signedIn.value = auth.isSignedIn; if (auth.isSignedIn) sessionEnded.value = false }
+
+    /** True after Google rejected the saved sign-in mid-session; the app shows a banner until dismissed. */
+    val sessionEnded = MutableStateFlow(false)
+
+    /** For work that must outlive the screen that started it (a sheet that closes right after a tap). */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> log.log("background task failed: ${e.message}") })
+
+    init {
+        // Google rejected the saved sign-in (revoked, password changed): drop to signed-out mode.
+        auth.onSignedOut = { log.log("sign-in rejected by Google; signed out"); _signedIn.value = false; sessionEnded.value = true }
+    }
 
     val innertube = Innertube(http, auth, PrefsVisitorStore(context), hl = Locale.getDefault().language.ifBlank { "en" }, gl = Locale.getDefault().country.ifBlank { "US" })
     val youTube = YouTube(innertube, signedIn = { auth.isSignedIn })

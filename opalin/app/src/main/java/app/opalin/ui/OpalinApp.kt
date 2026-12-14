@@ -1,5 +1,8 @@
 package app.opalin.ui
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -61,7 +64,9 @@ val LocalSettings = staticCompositionLocalOf { AppSettings() }
 @Composable
 fun OpalinApp(settings: AppSettings, player: PlayerState) {
     val nav = remember { NavState(settings.launchTab) }
-    val signedIn by LocalContext.current.container.signedIn.collectAsStateWithLifecycle()
+    val c = LocalContext.current.container
+    val signedIn by c.signedIn.collectAsStateWithLifecycle()
+    val sessionEnded by c.sessionEnded.collectAsStateWithLifecycle()
 
     BackHandler(enabled = player.expanded || nav.depth > 1 || nav.tab != settings.launchTab) {
         when {
@@ -75,14 +80,37 @@ fun OpalinApp(settings: AppSettings, player: PlayerState) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                    AnimatedContent(nav.current, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
-                        Screens(screen, signedIn)
+                    Column {
+                        if (sessionEnded) SessionEndedBanner(
+                            onSignIn = { c.sessionEnded.value = false; nav.push(Screen.SignIn) },
+                            onDismiss = { c.sessionEnded.value = false },
+                        )
+                        AnimatedContent(nav.current, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
+                            Screens(screen, signedIn)
+                        }
                     }
                 }
                 MiniPlayer(player)
                 if (!player.expanded) BottomBar(nav, settings)
             }
             PlayerHost(player)
+        }
+    }
+}
+
+/** Shown once Google rejects the saved sign-in; the app keeps working signed out. */
+@Composable
+private fun SessionEndedBanner(onSignIn: () -> Unit, onDismiss: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Your YouTube sign-in ended. Sign in again to see your feed.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onSignIn) { Text("Sign in") }
+            TextButton(onClick = onDismiss) { Text("Dismiss") }
         }
     }
 }
