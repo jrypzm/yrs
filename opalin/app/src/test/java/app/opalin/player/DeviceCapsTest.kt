@@ -7,8 +7,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class DeviceCapsTest {
     private val all = DeviceCaps(hdrDisplay = true, hwAv1 = true, av1Hdr = true, vp9Hdr = true)
 
