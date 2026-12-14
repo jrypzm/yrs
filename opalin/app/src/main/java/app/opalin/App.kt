@@ -12,7 +12,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 
-class App : Application(), SingletonImageLoader.Factory, Configuration.Provider {
+open class App : Application(), SingletonImageLoader.Factory, Configuration.Provider {
     /** WorkManager starts on first use (a download) instead of at every app launch. */
     override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
 
