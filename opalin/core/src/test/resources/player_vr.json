@@ -1,0 +1,27 @@
+{
+  "playabilityStatus": {"status": "OK"},
+  "videoDetails": {"videoId": "LXb3EKWsInQ", "title": "COSTA RICA IN 4K", "lengthSeconds": "314", "isLive": false},
+  "streamingData": {
+    "expiresInSeconds": "21540",
+    "formats": [
+      {"itag": 18, "url": "https://rr1.googlevideo.com/videoplayback?itag=18", "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "bitrate": 500000, "width": 640, "height": 360, "fps": 30, "qualityLabel": "360p"}
+    ],
+    "adaptiveFormats": [
+      {"itag": 337, "url": "https://rr1.googlevideo.com/videoplayback?itag=337", "mimeType": "video/webm; codecs=\"vp09.02.51.10.01.09.16.09.00\"", "bitrate": 30000000, "width": 3840, "height": 2160, "fps": 60, "qualityLabel": "2160p60 HDR", "initRange": {"start": "0", "end": "219"}, "indexRange": {"start": "220", "end": "1400"}, "contentLength": "900000000", "colorInfo": {"primaries": "COLOR_PRIMARIES_BT2020", "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084", "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"}},
+      {"itag": 315, "url": "https://rr1.googlevideo.com/videoplayback?itag=315", "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 25000000, "width": 3840, "height": 2160, "fps": 60, "qualityLabel": "2160p60", "initRange": {"start": "0", "end": "219"}, "indexRange": {"start": "220", "end": "1400"}, "contentLength": "800000000"},
+      {"itag": 401, "url": "https://rr1.googlevideo.com/videoplayback?itag=401", "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"", "bitrate": 20000000, "width": 3840, "height": 2160, "fps": 30, "qualityLabel": "2160p", "initRange": {"start": "0", "end": "699"}, "indexRange": {"start": "700", "end": "1500"}, "contentLength": "700000000"},
+      {"itag": 303, "url": "https://rr1.googlevideo.com/videoplayback?itag=303", "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 4400000, "width": 1920, "height": 1080, "fps": 60, "qualityLabel": "1080p60", "initRange": {"start": "0", "end": "219"}, "indexRange": {"start": "220", "end": "1400"}, "contentLength": "150000000"},
+      {"itag": 299, "url": "https://rr1.googlevideo.com/videoplayback?itag=299", "mimeType": "video/mp4; codecs=\"avc1.64002a\"", "bitrate": 5000000, "width": 1920, "height": 1080, "fps": 60, "qualityLabel": "1080p60", "initRange": {"start": "0", "end": "740"}, "indexRange": {"start": "741", "end": "1500"}, "contentLength": "160000000"},
+      {"itag": 302, "url": "https://rr1.googlevideo.com/videoplayback?itag=302", "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 2600000, "width": 1280, "height": 720, "fps": 60, "qualityLabel": "720p60", "initRange": {"start": "0", "end": "219"}, "indexRange": {"start": "220", "end": "1400"}, "contentLength": "90000000"},
+      {"itag": 251, "url": "https://rr1.googlevideo.com/videoplayback?itag=251&lang=en", "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 140000, "initRange": {"start": "0", "end": "265"}, "indexRange": {"start": "266", "end": "800"}, "contentLength": "5000000", "audioSampleRate": "48000", "audioChannels": 2, "audioTrack": {"displayName": "English original", "id": "en.4", "audioIsDefault": true}},
+      {"itag": 251, "url": "https://rr1.googlevideo.com/videoplayback?itag=251&lang=es", "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 135000, "initRange": {"start": "0", "end": "265"}, "indexRange": {"start": "266", "end": "800"}, "contentLength": "4900000", "audioSampleRate": "48000", "audioChannels": 2, "audioTrack": {"displayName": "Spanish", "id": "es.3", "audioIsDefault": false}},
+      {"itag": 140, "url": "https://rr1.googlevideo.com/videoplayback?itag=140", "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "initRange": {"start": "0", "end": "631"}, "indexRange": {"start": "632", "end": "1000"}, "contentLength": "5100000", "audioSampleRate": "44100", "audioChannels": 2}
+    ]
+  },
+  "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
+    {"baseUrl": "https://www.youtube.com/api/timedtext?v=LXb3EKWsInQ&lang=en", "name": {"simpleText": "English"}, "languageCode": "en"},
+    {"baseUrl": "https://www.youtube.com/api/timedtext?v=LXb3EKWsInQ&lang=en&kind=asr", "name": {"simpleText": "English (auto-generated)"}, "languageCode": "en", "kind": "asr"}
+  ]}},
+  "storyboards": {"playerStoryboardSpecRenderer": {"spec": "https://i.ytimg.com/sb/LXb3EKWsInQ/storyboard3_L$L/$N.jpg?sqp=abc|48#27#100#10#10#0#default#rs$AAA|80#45#315#10#10#1000#M$M#rs$BBB|160#90#315#5#5#1000#M$M#rs$CCC"}},
+  "playbackTracking": {"videostatsPlaybackUrl": {"baseUrl": "https://s.youtube.com/api/stats/playback?docid=LXb3EKWsInQ&ei=x"}, "videostatsWatchtimeUrl": {"baseUrl": "https://s.youtube.com/api/stats/watchtime?docid=LXb3EKWsInQ&ei=x"}}
+}
