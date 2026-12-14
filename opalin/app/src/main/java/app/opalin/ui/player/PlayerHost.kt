@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
+import app.opalin.ui.components.FeedCacheWindow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -134,6 +136,7 @@ fun PlayerHost(state: PlayerState) {
 private enum class Sheet { OPTIONS, CAPTIONS, COMMENTS }
 
 @UnstableApi
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun WatchDetails(v: VideoItem, p: PlayerController, state: PlayerState, onComments: () -> Unit) {
     val ctx = LocalContext.current
@@ -146,7 +149,7 @@ private fun WatchDetails(v: VideoItem, p: PlayerController, state: PlayerState, 
     val signedIn = c.auth.isSignedIn
     val needSignIn = { toast(ctx, "Sign in from Library to do this") }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(cacheWindow = FeedCacheWindow)) {
         item("title") {
             Column(Modifier.clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(info?.title ?: v.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (expanded) 6 else 2, overflow = TextOverflow.Ellipsis)
@@ -236,13 +239,13 @@ private fun WatchDetails(v: VideoItem, p: PlayerController, state: PlayerState, 
         }
         if (state.queue.isNotEmpty()) {
             item("queueHeader") { Header("Playing next") }
-            items(state.queue.toList(), key = { "q" + it.id }) { q ->
+            items(state.queue.toList(), key = { "q" + it.id }, contentType = { "video" }) { q ->
                 VideoRow(q, onClick = { state.advance(q) }, onLongClick = { menuFor = q })
             }
         }
         val related = info?.related.orEmpty()
         if (related.isNotEmpty()) item("relHeader") { Header(if (p.settings.autoplay) "Up next" else "Related") }
-        items(related, key = { "r" + it.id }) { r ->
+        items(related, key = { "r" + it.id }, contentType = { "video" }) { r ->
             VideoRow(r, onClick = { state.advance(r) }, onLongClick = { menuFor = r })
         }
         item("end") { Spacer(Modifier.height(24.dp)) }

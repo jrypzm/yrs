@@ -1,5 +1,6 @@
 package app.opalin.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,8 +65,15 @@ fun TopBar(title: String?, onBack: (() -> Unit)? = null, actions: @Composable ()
     }
 }
 
+/**
+ * Feeds build the next screenful (and start its thumbnails) before it scrolls into view, and keep the
+ * last half screen, so fast flings on a 120 Hz screen don't land on blank cards.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal val FeedCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f)
+
 /** The one list every feed uses: refresh, endless scroll, shelves, chips, empty and error states. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun FeedList(
     feed: PagedFeed,
@@ -75,7 +84,7 @@ fun FeedList(
     onChip: ((Chip?) -> Unit)? = null,
     header: (LazyListScope.() -> Unit)? = null,
 ) {
-    val state = rememberLazyListState()
+    val state = rememberLazyListState(cacheWindow = FeedCacheWindow)
     val nearEnd by remember {
         derivedStateOf {
             val last = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -91,7 +100,7 @@ fun FeedList(
         LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             header?.invoke(this)
             if (onChip != null && feed.chips.isNotEmpty()) {
-                item(key = "chips") {
+                item(key = "chips", contentType = "chips") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
                         items(feed.chips, key = { it.token }) { c ->
                             FilterChip(
@@ -107,14 +116,14 @@ fun FeedList(
             feed.shelves.forEachIndexed { si, shelf ->
                 val shorts = shelf.items.all { it.isShort }
                 if (shelf.title != null) {
-                    item(key = "h$si${shelf.title}") {
+                    item(key = "h$si${shelf.title}", contentType = "header") {
                         Text(shelf.title!!, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp))
                     }
                 }
                 if (shorts) {
-                    item(key = "shorts$si") { ShortsRow(shelf.items, onVideo) }
+                    item(key = "shorts$si", contentType = "shorts") { ShortsRow(shelf.items, onVideo) }
                 } else {
-                    items(shelf.items, key = { "$si-${it.id}" }) { v -> VideoCard(v, onClick = { onVideo(v) }, onLongClick = { onLongVideo(v) }) }
+                    items(shelf.items, key = { "$si-${it.id}" }, contentType = { "video" }) { v -> VideoCard(v, onClick = { onVideo(v) }, onLongClick = { onLongVideo(v) }) }
                 }
             }
             when {
