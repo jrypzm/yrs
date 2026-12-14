@@ -116,7 +116,10 @@ class YouTube(
     private suspend fun action(endpoint: String, body: JsonObject): Boolean = try {
         innertube.call(ClientKind.TV, endpoint, body, authed = true)
         true
-    } catch (e: InnertubeError) {
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Offline, timed out, signed out or refused: the button reverts; nothing may crash the app.
         false
     }
 

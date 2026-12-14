@@ -11,7 +11,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import java.io.IOException
 import java.net.URLEncoder
+import kotlinx.coroutines.CancellationException
 import java.util.UUID
 
 data class DeviceCode(
@@ -105,16 +107,33 @@ class DeviceAuth(
         if (t.expiresAtMs - clock() < 3_600_000L * 12) refresh(t)
     }
 
+    /** Called (on whatever thread refreshed) when Google rejects the refresh token and tokens are dropped. */
+    @Volatile var onSignedOut: (() -> Unit)? = null
+
     fun signOut() = store.save(null)
 
+    /**
+     * Null only when Google definitely rejected the refresh token (tokens dropped, [onSignedOut] fired).
+     * Network trouble, rate limits and server errors throw IOException and keep the tokens, so a
+     * flaky connection never sends a signed-in request anonymously or signs the person out.
+     */
     private suspend fun refresh(t: Tokens): Tokens? {
-        val (id, secret) = runCatching { loadClientCredentials() }.getOrElse { return null }
+        val (id, secret) = try {
+            loadClientCredentials()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException("Couldn't reach YouTube to renew sign-in: ${e.message}", e)
+        }
         val (code, o) = post(TOKEN_URL, "client_id" to id, "client_secret" to secret, "refresh_token" to t.refresh, "grant_type" to "refresh_token")
         val access = o?.str("access_token")
         if (access == null) {
-            // Only a definite rejection signs out; network trouble keeps the old tokens.
-            if (code in 400..499) store.save(null)
-            return null
+            if (code in 400..499 && code != 408 && code != 429) {
+                store.save(null)
+                onSignedOut?.invoke()
+                return null
+            }
+            throw IOException("Sign-in renewal failed: HTTP $code")
         }
         return Tokens(access, o.str("refresh_token") ?: t.refresh, clock() + (o.long("expires_in") ?: 3600) * 1000)
             .also { store.save(it) }

@@ -7,6 +7,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.fail
 
 class DeviceAuthTest {
     private class MemStore(var t: Tokens? = null) : TokenStore {
@@ -102,5 +105,39 @@ class DeviceAuthTest {
 
     @Test fun signedOutReturnsNull() = runTest {
         assertNull(DeviceAuth(http(), MemStore(), clock = { 0 }, sleep = {}).bearer(false))
+    }
+
+    @Test fun rejectedRefreshNotifiesSignedOutOnce() = runTest {
+        val store = MemStore(Tokens("OLD", "RT", expiresAtMs = 10))
+        val auth = DeviceAuth(http(HttpResponse(400, """{"error":"invalid_grant"}""")), store, clock = { 100 }, sleep = {})
+        var events = 0
+        auth.onSignedOut = { events++ }
+        assertNull(auth.bearer(true))
+        assertEquals(1, events)
+    }
+
+    @Test fun credentialFetchFailureIsNetworkErrorAndKeepsTokens() = runTest {
+        val store = MemStore(Tokens("OLD", "RT", expiresAtMs = 10))
+        val h = app.opalin.core.FakeHttp { throw IOException("no route") }
+        val auth = DeviceAuth(h, store, clock = { 100 }, sleep = {})
+        try { auth.bearer(false); fail("expected IOException, not an anonymous request") } catch (_: IOException) {}
+        assertNotNull(store.t)
+    }
+
+    @Test fun rateLimitedRefreshKeepsTokens() = runTest {
+        val store = MemStore(Tokens("OLD", "RT", expiresAtMs = 10))
+        val auth = DeviceAuth(http(HttpResponse(429, """{"error":"rate_limit_exceeded"}""")), store, clock = { 100 }, sleep = {})
+        var events = 0
+        auth.onSignedOut = { events++ }
+        try { auth.bearer(true); fail("expected IOException") } catch (_: IOException) {}
+        assertNotNull(store.t)
+        assertEquals(0, events)
+    }
+
+    @Test fun serverErrorOnRefreshIsNotAnAnonymousToken() = runTest {
+        val store = MemStore(Tokens("OLD", "RT", expiresAtMs = 10))
+        val auth = DeviceAuth(http(HttpResponse(503, "")), store, clock = { 100 }, sleep = {})
+        try { auth.bearer(false); fail("expected IOException") } catch (_: IOException) {}
+        assertNotNull(store.t)
     }
 }
