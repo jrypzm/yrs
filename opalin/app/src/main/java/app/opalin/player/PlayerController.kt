@@ -26,6 +26,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import app.opalin.core.stream.Caption
@@ -75,9 +78,19 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
     /** Reads data: manifests and files locally, googlevideo over the app's OkHttp. */
     val dataSource = c.mediaDataSource
 
+    private val caps by lazy { DeviceCaps.detect(ctx) }
+    private val bandwidthMemory = BandwidthMemory(ctx)
+    private val bandwidth = DefaultBandwidthMeter.Builder(ctx).apply {
+        // Start each video near the quality the connection managed last time, not a generic guess.
+        bandwidthMemory.get(currentNetwork(ctx))?.let { setInitialBitrateEstimate(it) }
+    }.build()
+
     val exo: ExoPlayer = ExoPlayer.Builder(ctx)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build())
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).setPrioritizeTimeOverSizeThresholds(true).build())
+        .setBandwidthMeter(bandwidth)
+        // Step up in quality after 5 s of good throughput instead of the default 10 s.
+        .setTrackSelector(DefaultTrackSelector(ctx, AdaptiveTrackSelection.Factory(5_000, 25_000, 25_000, 0.7f)))
         .setHandleAudioBecomingNoisy(true)
         // Background streaming keeps Wi-Fi awake too (the 1.9+ default only holds a CPU lock).
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -104,7 +117,7 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
     var durationMs by mutableLongStateOf(0L); private set
     var bufferedMs by mutableLongStateOf(0L); private set
     var cues by mutableStateOf(""); private set
-    var network by mutableStateOf(Net.WIFI); private set
+    var network by mutableStateOf(currentNetwork(ctx)); private set
 
     /** Representations in the current manifest, best first (for the quality menu). */
     var videoFormats by mutableStateOf<List<Format>>(emptyList()); private set
@@ -145,6 +158,7 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
                     tickerJob?.cancel()
                     positionMs = exo.currentPosition
                     saveResume()
+                    bandwidthMemory.save(network, bandwidth.bitrateEstimate)
                 }
             }
 
@@ -246,7 +260,8 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
 
     private fun prepare(v: VideoItem, set: StreamSet, startMs: Long) {
         error = null
-        val built = buildItem(v, set, settings.quality.preferHdr && !hdrOff, settings.av1 && !hdrOff, audioLang)
+        val codecs = Codecs.decide(settings.quality.preferHdr && !hdrOff, settings.av1 && !hdrOff, caps)
+        val built = buildItem(v, set, codecs.preferHdr, codecs.av1, audioLang)
         if (built == null) {
             error = "No playable format for this video"
             return
@@ -354,6 +369,18 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
         positionMs = ms
         // Seeking into a segment by hand means the person wants to watch it.
         skipped.addAll(segments.filter { ms in it.startMs until it.endMs })
+    }
+
+    /** While the seek bar is dragged: live frames without decoder flushes on every move. */
+    fun scrubTo(ms: Long) {
+        if (!exo.isScrubbingModeEnabled) exo.setScrubbingModeEnabled(true)
+        exo.seekTo(ms)
+        positionMs = ms
+    }
+
+    fun endScrub(ms: Long) {
+        exo.setScrubbingModeEnabled(false)
+        seekTo(ms)
     }
 
     fun setQuality(height: Int?) { manualHeight = height; applyTracks() }
@@ -540,4 +567,11 @@ class PlayerController(private val ctx: Context, private val c: AppContainer) {
             exo.videoDecoderCounters?.let { append(", dropped ${it.droppedBufferCount}") }
         }
     }
+}
+
+/** Wi-Fi or other unmetered networks count as Wi-Fi for the quality rule. */
+internal fun currentNetwork(ctx: Context): Net {
+    val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return Net.WIFI
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return Net.WIFI
+    return if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) Net.WIFI else Net.CELLULAR
 }

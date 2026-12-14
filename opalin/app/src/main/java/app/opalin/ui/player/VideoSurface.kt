@@ -337,9 +337,14 @@ private fun SeekBar(p: PlayerController, widthPx: Float, onInteract: () -> Unit)
                     barWidth = size.width.toFloat()
                     detectHorizontalDragGestures(
                         onDragStart = { o -> dragFrac = (o.x / size.width).coerceIn(0f, 1f) },
-                        onHorizontalDrag = { ch, dx -> ch.consume(); onInteract(); dragFrac = ((dragFrac ?: 0f) + dx / size.width).coerceIn(0f, 1f) },
-                        onDragEnd = { dragFrac?.let { p.seekTo((it * dur).toLong()) }; dragFrac = null },
-                        onDragCancel = { dragFrac = null },
+                        onHorizontalDrag = { ch, dx ->
+                            ch.consume(); onInteract()
+                            val f = ((dragFrac ?: 0f) + dx / size.width).coerceIn(0f, 1f)
+                            dragFrac = f
+                            p.scrubTo((f * dur).toLong())
+                        },
+                        onDragEnd = { dragFrac?.let { p.endScrub((it * dur).toLong()) }; dragFrac = null },
+                        onDragCancel = { dragFrac?.let { p.endScrub((it * dur).toLong()) }; dragFrac = null },
                     )
                 },
             contentAlignment = Alignment.CenterStart,

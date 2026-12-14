@@ -79,6 +79,15 @@ class PlayerBehaviourTest {
         rule.waitUntil(5_000) { "ready in" in c.log.dump() }
     }
 
+    @Test fun draggingTheSeekBarScrubsSmoothly() {
+        play("AAAAAAAAAAA")
+        rule.runOnUiThread { c.player.scrubTo(5_000) }
+        assertTrue("scrubbing mode shows frames while dragging", exo.isScrubbingModeEnabled)
+        rule.runOnUiThread { c.player.endScrub(6_000) }
+        assertFalse(exo.isScrubbingModeEnabled)
+        assertEquals(6_000L, c.player.positionMs)
+    }
+
     @Test fun playbackTakesAudioFocus() {
         play("AAAAAAAAAAA")
         val am = rule.activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
