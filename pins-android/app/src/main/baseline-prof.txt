@@ -1,0 +1,4 @@
+# Startup profile for yrs. pins: compile all of the app's own code ahead of time (Compose, Coil, OkHttp and
+# Media3 ship their own profiles, which the build merges in). ProfileInstaller hands it to Android at install.
+HSPLapp/yrs/pins/**->**(**)
+Lapp/yrs/pins/**;

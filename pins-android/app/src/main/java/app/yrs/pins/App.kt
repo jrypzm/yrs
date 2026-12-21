@@ -402,6 +402,13 @@ private suspend fun runDemo(d: String, nav: Nav) {
         "boards" -> nav.push(SearchResultsRoute(arg, 1))
         "people" -> nav.push(SearchResultsRoute(arg, 2))
         "videos" -> nav.push(SearchResultsRoute(arg, 3))
+        "diag" -> { runCatching { Pinterest.search("cozy living room", bookmark = null) }; nav.push(DiagnosticsRoute()) }
+        "play" -> {
+            // a video pin playing inline on its own page
+            val p = runCatching { Pinterest.search(arg, "videos", bookmark = null).items }.getOrDefault(emptyList())
+            val pin = p.firstOrNull { Video.hasVideo(it) } ?: return
+            nav.push(PinRoute(pin)); delay(2500); Video.toggle(pin)
+        }
         "pin", "viewer", "select" -> {
             val p = runCatching { Pinterest.search(arg, bookmark = null).items }.getOrDefault(emptyList())
             val pin = p.firstOrNull { it.title.isNotEmpty() && !it.isVideo } ?: p.firstOrNull() ?: return

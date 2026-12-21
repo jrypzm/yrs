@@ -432,7 +432,6 @@ class PinRoute(val pin: Pin) : Route() {
     }
 
     private fun open(nav: Nav) {
-        pin.video?.let { nav.push(VideoRoute(it)); return }
         val imgs = pin.allImages()
         if (imgs.isNotEmpty()) nav.push(ViewerRoute(imgs))
     }
@@ -454,14 +453,15 @@ private fun PinHeader(p: Pin, onPicture: () -> Unit, onUser: () -> Unit) {
     val big = remember(p) { p.gridImage("736x") ?: p.thumb }
     val ratio = (big?.ratio ?: 1f).coerceIn(0.4f, 2.0f)
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        val video = remember(p) { Video.hasVideo(p) }
         Box(Modifier.fillMaxWidth().aspectRatio(1f / ratio).background(Color(p.color), RoundedCornerShape(20.dp))
-            .graphicsLayer { shape = RoundedCornerShape(20.dp); clip = true }.clickable(onClick = onPicture)) {
+            .graphicsLayer { shape = RoundedCornerShape(20.dp); clip = true }
+            .then(if (video) Modifier else Modifier.clickable(onClick = onPicture))) {
             // the grid thumbnail shows at once (already in memory), the bigger picture fades in over it
             AsyncImage(model = p.thumb?.url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             AsyncImage(model = big?.url, contentDescription = p.title.ifEmpty { null }, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            if (p.video != null) Box(Modifier.align(Alignment.Center).size(56.dp).background(Color(0x8C000000), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(34.dp))
-            }
+            // a video plays right here, over its own picture
+            if (video) InlineVideo(p)
             if (p.isGallery) Text("1 / ${p.slideCount}", color = Color.White, style = type(13, FontWeight.SemiBold),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).background(Color(0x99000000), RoundedCornerShape(13.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
         }
@@ -584,20 +584,6 @@ private fun ZoomPage(url: String, onZoom: (Boolean) -> Unit) {
 }
 
 /** The video player (Media3), full screen. HLS and MP4 both play. */
-class VideoRoute(val url: String) : Route() {
-    override val fullScreen = true
-    @Composable override fun Content(nav: Nav) {
-        Immersive()
-        val ctx = LocalContext.current
-        val player = remember { ExoPlayer.Builder(ctx).build().apply { setMediaItem(MediaItem.fromUri(url)); prepare(); playWhenReady = true } }
-        DisposableEffect(Unit) { onDispose { player.release() } }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(factory = { PlayerView(it).apply { this.player = player; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } }, modifier = Modifier.fillMaxSize())
-            Box(Modifier.statusBarsPadding().padding(8.dp)) { TextAction("Close") { nav.pop() } }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- boards
 
 /** One board: a rounded square cover with its name and pin count underneath. */

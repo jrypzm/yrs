@@ -23,10 +23,12 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.14.3"
+          gradle-version: "9.9.4"
+      - name: Install the Android 17 SDK (platform 37.1, build tools 37)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;37.0.0" >/dev/null
       - name: Build signed APK
         working-directory: pins-android
         run: gradle assembleRelease --no-daemon

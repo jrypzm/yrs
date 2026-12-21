@@ -94,7 +94,7 @@ object Http {
 
     /** Open the TLS connections the first screen will need, so its first picture doesn't pay for the handshake. */
     fun warm() {
-        for (u in listOf("https://i.pinimg.com/favicon.ico", "https://www.pinterest.com/favicon.ico")) {
+        for (u in listOf("https://i.pinimg.com/favicon.ico", "https://www.pinterest.com/favicon.ico", "https://v1.pinimg.com/favicon.ico")) {
             runCatching {
                 media.newCall(Request.Builder().url(u).head().build()).enqueue(object : Callback {
                     override fun onFailure(call: Call, e: IOException) {}

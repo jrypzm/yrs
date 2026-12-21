@@ -38,6 +38,8 @@ shot 05-videos  "videos:recipes"  14
 shot 06-pin     "pin:cozy living room"    16
 shot 07-viewer  "viewer:cozy living room" 18
 shot 08-select  "select:cozy living room" 16
+shot 09-video   "play:easy dinner recipes" 22
+shot 10-diag    "diag:"                    12
 
 # frame timing and memory while scrolling a grid of pins
 adb shell am force-stop $PKG
