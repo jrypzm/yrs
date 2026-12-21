@@ -35,8 +35,9 @@ object Diag {
     private val timings = LinkedHashMap<String, Long>()
 
     fun log(s: String) {
-        val line = "${fmt.format(Date())}  $s"
-        appScope.launch { lines.add(0, line); while (lines.size > 120) lines.removeAt(lines.size - 1) }
+        val now = Date()
+        // formatting happens on the main thread: SimpleDateFormat isn't safe to share between threads
+        appScope.launch { lines.add(0, "${fmt.format(now)}  $s"); while (lines.size > 120) lines.removeAt(lines.size - 1) }
     }
 
     /** Record a named timing once (e.g. "first pins"), in ms since launch. */

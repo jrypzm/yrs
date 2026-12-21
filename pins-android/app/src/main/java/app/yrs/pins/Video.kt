@@ -183,6 +183,8 @@ fun BoxScope.InlineVideo(p: Pin) {
         if (!Video.playing) Video.prepare(p)
         onDispose { Video.leave(p.key) }
     }
+    // once the other video lets go of the player (its screen closed), load this one
+    LaunchedEffect(Video.owner) { if (Video.owner == null) Video.prepare(p) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { Video.pause() }
     val mine = Video.owner == p.key
     if (mine) {
