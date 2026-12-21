@@ -12,6 +12,8 @@ adb wait-for-device
 adb shell wm size 1080x2340
 adb shell wm density 450
 adb shell settings put system screen_off_timeout 1800000
+# skip Android's one-time "Viewing full screen" tip, which would cover the picture viewer
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 
@@ -20,7 +22,8 @@ adb shell am start -W -n $ACT >/dev/null; sleep 8
 
 shot() {   # name, demo ("" for none), seconds to wait
   adb shell am force-stop $PKG
-  if [ -n "$2" ]; then adb shell am start -W -n $ACT --es demo "$2" >/dev/null
+  # quoted inside the device shell too, or a query with spaces arrives as its first word only
+  if [ -n "$2" ]; then adb shell "am start -W -n $ACT --es demo '$2'" >/dev/null
   else adb shell am start -W -n $ACT >/dev/null; fi
   sleep "$3"
   adb exec-out screencap -p > "$OUT/$1.png"
@@ -38,7 +41,7 @@ shot 08-select  "select:cozy living room" 16
 
 # frame timing and memory while scrolling a grid of pins
 adb shell am force-stop $PKG
-adb shell am start -W -n $ACT --es demo "search:cozy living room" >/dev/null
+adb shell "am start -W -n $ACT --es demo 'search:cozy living room'" >/dev/null
 sleep 14
 adb shell dumpsys gfxinfo $PKG reset >/dev/null
 for i in 1 2 3 4 5 6 7 8; do adb shell input swipe 540 1900 540 500 220; sleep 1; done
