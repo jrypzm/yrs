@@ -336,7 +336,7 @@ fun PinGrid(feed: Feed, nav: Nav, header: (LazyStaggeredGridScope.() -> Unit)? =
             }
         }
         feed.note?.let { n ->
-            if (feed.items.isEmpty()) Text(n, color = Style.dim, fontSize = 15.sp, textAlign = TextAlign.Center,
+            if (feed.items.isEmpty()) Text(n, color = Style.dim, style = type(15), textAlign = TextAlign.Center,
                 modifier = Modifier.align(if (header == null) Alignment.Center else Alignment.BottomCenter).padding(32.dp))
         }
     }

@@ -101,9 +101,9 @@ fun DialogHost() {
         null -> {}
         is Dlg.Confirm -> AlertDialog(
             onDismissRequest = { Dialogs.dismiss(d) },
-            containerColor = Color(0xFF1C1C1C),
-            title = { Text(d.title, color = Color.White) },
-            text = d.message?.let { { Text(it, color = Style.dim) } },
+            containerColor = Style.card, shape = RoundedCornerShape(24.dp),
+            title = { Text(d.title, color = Color.White, style = T.title3) },
+            text = d.message?.let { { Text(it, color = Style.dim, style = T.subhead) } },
             confirmButton = { TextButton(onClick = { Dialogs.dismiss(d); d.onYes() }) { Text(d.action, color = if (d.destructive) Style.accent else Color.White, fontWeight = FontWeight.SemiBold) } },
             dismissButton = { TextButton(onClick = { Dialogs.dismiss(d) }) { Text("Cancel", color = Style.dim) } },
         )
@@ -113,8 +113,8 @@ fun DialogHost() {
             LaunchedEffect(d) { focus.requestFocus() }
             AlertDialog(
                 onDismissRequest = { Dialogs.dismiss(d) },
-                containerColor = Color(0xFF1C1C1C),
-                title = { Text(d.title, color = Color.White) },
+                containerColor = Style.card, shape = RoundedCornerShape(24.dp),
+                title = { Text(d.title, color = Color.White, style = T.title3) },
                 text = {
                     Column {
                         d.message?.let { Text(it, color = Style.dim, modifier = Modifier.padding(bottom = 12.dp)) }
@@ -138,7 +138,7 @@ fun DialogHost() {
         }
         is Dlg.Progress -> AlertDialog(
             onDismissRequest = {},
-            containerColor = Color(0xFF1C1C1C),
+            containerColor = Style.card, shape = RoundedCornerShape(24.dp),
             title = { Text(d.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column {
@@ -153,19 +153,19 @@ fun DialogHost() {
                 d.onStop?.let { stop -> TextButton(onClick = { Dialogs.dismiss(d); stop() }) { Text("Stop", color = Style.accent, fontWeight = FontWeight.SemiBold) } }
             },
         )
-        is Dlg.Sheet -> ModalBottomSheet(onDismissRequest = { Dialogs.dismiss(d) }, containerColor = Color(0xFF161616),
+        is Dlg.Sheet -> ModalBottomSheet(onDismissRequest = { Dialogs.dismiss(d) }, containerColor = Style.card,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
                 d.title?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = Style.dim, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    Text(it, color = Style.dim, style = T.footnote, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 }
                 d.items.forEach { item ->
-                    Row(Modifier.fillMaxWidth().clickable { Dialogs.dismiss(d); item.action() }.padding(horizontal = 24.dp, vertical = 15.dp),
+                    Row(Modifier.fillMaxWidth().clickable { Dialogs.dismiss(d); item.action() }.padding(horizontal = 24.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         val c = if (item.destructive) Style.accent else Color.White
                         if (item.icon != null) { Icon(item.icon, null, tint = c, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(18.dp)) }
-                        Text(item.label, color = c, fontSize = 16.sp)
+                        Text(item.label, color = c, style = T.body)
                     }
                 }
             }
@@ -186,8 +186,8 @@ private fun BoardPicker(d: Dlg.PickBoard) {
         try { boards = Pinterest.allBoards(); if (boards!!.isEmpty()) note = "No boards yet." }
         catch (e: Exception) { note = offlineMessage(e); boards = emptyList() }
     }
-    ModalBottomSheet(onDismissRequest = { Dialogs.dismiss(d) }, containerColor = Color(0xFF161616)) {
-        Text(d.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+    ModalBottomSheet(onDismissRequest = { Dialogs.dismiss(d) }, containerColor = Style.card) {
+        Text(d.title, color = Color.White, style = T.headline, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp).navigationBarsPadding()) {
             item {
                 Row(Modifier.fillMaxWidth().clickable {
@@ -197,7 +197,7 @@ private fun BoardPicker(d: Dlg.PickBoard) {
                     }
                 }.padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Add, null, tint = Style.accent); Spacer(Modifier.width(16.dp))
-                    Text("New board…", color = Style.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("New board…", color = Style.accent, style = T.headline)
                 }
             }
             val list = boards
@@ -215,9 +215,9 @@ private fun BoardPicker(d: Dlg.PickBoard) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (b.isSecret) { Icon(Icons.Filled.Lock, null, tint = Style.dim, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
-                            Text(b.name, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(b.name, color = Color.White, style = T.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Text(plural(b.pinCount, "pin"), color = Style.dim, fontSize = 13.sp)
+                        Text(plural(b.pinCount, "pin"), color = Style.dim, style = T.footnote)
                     }
                 }
             }

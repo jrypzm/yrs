@@ -60,6 +60,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -111,6 +112,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -140,27 +142,35 @@ fun SearchField(initial: String = "", autofocus: Boolean = false, modifier: Modi
     val focus = remember { FocusRequester() }
     val fm = LocalFocusManager.current
     if (autofocus) LaunchedEffect(Unit) { focus.requestFocus() }
-    TextField(
+    // a slim iOS-style search field: 46 dp tall, softly rounded, the magnifier and placeholder in grey
+    androidx.compose.foundation.text.BasicTextField(
         value = text, onValueChange = { text = it }, singleLine = true,
-        placeholder = { Text("Search Pinterest", color = Style.dim) },
-        leadingIcon = { Icon(Icons.Filled.Search, null, tint = Style.dim) },
+        textStyle = T.body.copy(color = Color.White),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Style.accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onSearch = {
             val q = text.trim(); if (q.isNotEmpty()) { fm.clearFocus(); Recent.add(q); onSearch(q) }
         }),
-        shape = RoundedCornerShape(28.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Style.card, unfocusedContainerColor = Style.card,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-            cursorColor = Color.White, focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-        ),
-        modifier = modifier.fillMaxWidth().height(56.dp).focusRequester(focus),
+        modifier = modifier.fillMaxWidth().height(46.dp).focusRequester(focus),
+        decorationBox = { field ->
+            Row(Modifier.fillMaxSize().background(Style.card, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Search, null, tint = Style.dim, modifier = Modifier.size(21.dp))
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (text.isEmpty()) Text("Search Pinterest", color = Style.dim, style = T.body)
+                    field()
+                }
+                if (text.isNotEmpty()) Icon(Icons.Filled.Cancel, "Clear", tint = Style.dim,
+                    modifier = Modifier.size(19.dp).clip16().clickable { text = "" })
+            }
+        },
     )
 }
 
 @Composable
 private fun Note(text: String?, modifier: Modifier = Modifier) {
-    if (text != null) Text(text, color = Style.dim, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = modifier.padding(32.dp))
+    if (text != null) Text(text, color = Style.dim, style = type(15), textAlign = TextAlign.Center, modifier = modifier.padding(32.dp))
 }
 
 /** Calls `more` as the user nears the end of a lazy grid or list. */
@@ -181,15 +191,15 @@ class WelcomeRoute : Route() {
             // the block sits a little above centre, which reads as more composed than dead-centre
             Column(Modifier.fillMaxWidth().padding(top = maxHeight * 0.30f).padding(horizontal = 28.dp).imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("pins.", color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Bold)
+                Text("pins.", color = Color.White, style = type(72, FontWeight.Black).copy(letterSpacing = (-0.045).em))
                 Spacer(Modifier.height(6.dp))
-                Text("Find ideas. Save what you love.", color = Style.dim, fontSize = 16.sp, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(28.dp))
+                Text("Find ideas. Save what you love.", color = Style.dim, style = T.body, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(36.dp))
                 SearchField(modifier = Modifier.widthIn(max = 520.dp)) { nav.push(SearchResultsRoute(it, 0)) }
-                Spacer(Modifier.height(18.dp))
-                Box(Modifier.width(240.dp).height(54.dp).background(Style.accent, RoundedCornerShape(27.dp)).clip16()
+                Spacer(Modifier.height(14.dp))
+                Box(Modifier.widthIn(max = 520.dp).fillMaxWidth().height(52.dp).background(Style.accent, RoundedCornerShape(14.dp)).clip16()
                     .clickable { nav.push(LoginRoute()) }, contentAlignment = Alignment.Center) {
-                    Text("Sign in", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Sign in", color = Color.White, style = T.headline)
                 }
             }
         }
@@ -249,7 +259,7 @@ class SearchRoute : Route() {
             SearchField(autofocus = Recent.items.isEmpty(), modifier = Modifier.padding(horizontal = 12.dp)) { nav.push(SearchResultsRoute(it, 0)) }
             if (Recent.items.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Recent", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Recent", color = Color.White, style = T.title3, modifier = Modifier.weight(1f))
                     TextAction("Clear", Style.dim) { Recent.clear() }
                 }
                 LazyColumn(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { fm.clearFocus() } }) {
@@ -258,7 +268,7 @@ class SearchRoute : Route() {
                             .padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.History, null, tint = Style.dim, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(16.dp))
-                            Text(q, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(q, color = Color.White, style = type(16), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -293,7 +303,7 @@ class SearchResultsRoute(val query: String, scopeIndex: Int) : Route() {
                     IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
                     ScopeSwitcher(listOf("Pins", "Boards", "People", "Videos"), scope, Modifier.weight(1f)) { scope = it }
                 }
-                Text(query, color = Style.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(query, color = Style.dim, style = type(13), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 2.dp))
             }
             Box(Modifier.weight(1f)) {
@@ -317,7 +327,7 @@ fun ScopeSwitcher(labels: List<String>, selected: Int, modifier: Modifier = Modi
             val on = i == selected
             Box(Modifier.weight(1f).fillMaxSize().background(if (on) Style.accent else Color.Transparent, RoundedCornerShape(15.dp))
                 .clip16().clickable { if (!on) { Haptic.tick(view); onPick(i) } }, contentAlignment = Alignment.Center) {
-                Text(l, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(l, color = Color.White, style = type(13, FontWeight.SemiBold), maxLines = 1)
             }
         }
     }
@@ -337,9 +347,9 @@ fun PeopleList(people: Paged<Person>, state: LazyListState, nav: Nav) {
                         modifier = Modifier.size(48.dp).background(Style.card, CircleShape).clip16().then(Modifier.graphicsLayer { shape = CircleShape; clip = true }))
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(p.fullName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.fullName, color = Color.White, style = type(16, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val bits = buildList { add("@${p.username}"); if (p.followers > 0) add("${compact(p.followers)} followers") }
-                        Text(bits.joinToString("  ·  "), color = Style.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(bits.joinToString("  ·  "), color = Style.dim, style = type(13), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -406,15 +416,15 @@ private fun PinHeader(p: Pin, onPicture: () -> Unit, onUser: () -> Unit) {
             if (p.video != null) Box(Modifier.align(Alignment.Center).size(56.dp).background(Color(0x8C000000), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(34.dp))
             }
-            if (p.isGallery) Text("1 / ${p.slideCount}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            if (p.isGallery) Text("1 / ${p.slideCount}", color = Color.White, style = type(13, FontWeight.SemiBold),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).background(Color(0x99000000), RoundedCornerShape(13.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
         }
         Column(Modifier.padding(horizontal = 6.dp, vertical = 18.dp)) {
-            if (p.title.isNotEmpty()) Text(p.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            if (p.user.isNotEmpty()) Text("@${p.user}", color = Style.dim, fontSize = 14.sp,
+            if (p.title.isNotEmpty()) Text(p.title, color = Color.White, style = T.title2)
+            if (p.user.isNotEmpty()) Text("@${p.user}", color = Style.dim, style = T.subhead,
                 modifier = Modifier.padding(top = 8.dp).clip16().clickable(onClick = onUser).padding(vertical = 4.dp))
             Spacer(Modifier.height(22.dp))
-            Text("More like this", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("More like this", color = Color.White, style = T.title3)
         }
     }
 }
@@ -492,7 +502,7 @@ class ViewerRoute(val urls: List<String>) : Route() {
                 ZoomPage(urls[i], onZoom = { if (i == pager.currentPage) zoomed = it })
             }
             Box(Modifier.statusBarsPadding().padding(8.dp)) { TextAction("Close") { nav.pop() } }
-            if (urls.size > 1) Text("${pager.currentPage + 1} of ${urls.size}", color = Color(0xFFB3B3B3), fontSize = 15.sp,
+            if (urls.size > 1) Text("${pager.currentPage + 1} of ${urls.size}", color = Color(0xFFB3B3B3), style = type(15),
                 modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp))
         }
     }
@@ -553,9 +563,9 @@ fun BoardCard(b: Board, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip16().background(Style.card))
         Row(Modifier.padding(start = 2.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (b.isSecret) { Icon(Icons.Filled.Lock, "Secret", tint = Style.dim, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(4.dp)) }
-            Text(b.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(b.name, color = Color.White, style = T.subheadStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(plural(b.pinCount, "pin"), color = Style.dim, fontSize = 12.sp, modifier = Modifier.padding(start = 2.dp, top = 1.dp, bottom = 4.dp))
+        Text(plural(b.pinCount, "pin"), color = Style.dim, style = T.footnote, modifier = Modifier.padding(start = 2.dp, top = 2.dp, bottom = 4.dp))
     }
 }
 
@@ -764,8 +774,8 @@ class SectionsRoute(val board: Board) : Route() {
                                 }))
                             }).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(sec.title, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(plural(sec.pinCount, "pin"), color = Style.dim, fontSize = 13.sp)
+                                Text(sec.title, color = Color.White, style = type(16), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(plural(sec.pinCount, "pin"), color = Style.dim, style = type(13))
                             }
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Style.dim)
                         }

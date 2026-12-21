@@ -54,8 +54,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -117,10 +122,14 @@ import kotlinx.coroutines.launch
 
 object Style {
     val bg = Color.Black
-    val text = Color(0xFFEBEBEB)
-    val dim = Color(0xFF858585)
-    val faint = Color(0xFF242424)
-    val card = Color(0xFF1A1A1A)
+    /** iOS label / secondaryLabel / tertiaryLabel on black. */
+    val text = Color.White
+    val dim = Color(0xFF8E8E93)
+    val dim2 = Color(0xFF48484A)
+    /** iOS systemGray6 / systemGray5 / separator, dark. */
+    val card = Color(0xFF1C1C1E)
+    val faint = Color(0xFF2C2C2E)
+    val line = Color(0xFF38383A)
     /** The one warm accent, used only for primary actions. */
     val accent = Color(0xFFE61F38)
 }
@@ -128,12 +137,12 @@ object Style {
 private val scheme = darkColorScheme(
     primary = Style.accent, onPrimary = Color.White,
     background = Style.bg, onBackground = Style.text,
-    surface = Color(0xFF111111), onSurface = Style.text,
+    surface = Style.card, onSurface = Style.text,
     surfaceVariant = Style.card, onSurfaceVariant = Style.dim,
-    surfaceContainer = Color(0xFF141414), surfaceContainerHigh = Color(0xFF1A1A1A),
-    surfaceContainerHighest = Color(0xFF222222), surfaceContainerLow = Color(0xFF0E0E0E),
-    secondaryContainer = Color(0xFF2A2A2A), onSecondaryContainer = Color.White,
-    outline = Color(0xFF3A3A3A), outlineVariant = Style.faint,
+    surfaceContainer = Style.card, surfaceContainerHigh = Style.card,
+    surfaceContainerHighest = Style.faint, surfaceContainerLow = Style.card,
+    secondaryContainer = Style.faint, onSecondaryContainer = Color.White,
+    outline = Style.line, outlineVariant = Style.faint,
 )
 
 /** Long-lived work (paging, saves) that should finish even if you leave the screen that started it. */
@@ -196,7 +205,7 @@ class MainActivity : ComponentActivity() {
         preferHighRefresh()
         val demo = intent?.getStringExtra("demo")
         setContent {
-            MaterialTheme(colorScheme = scheme) {
+            MaterialTheme(colorScheme = scheme, typography = PinsTypography) {
                 Surface(Modifier.fillMaxSize(), color = Style.bg) { Root(demo) }
             }
         }
@@ -313,28 +322,41 @@ fun NavHost(nav: Nav, modifier: Modifier = Modifier) {
 }
 
 /** The plain black top bar: back arrow (or a left slot), a title, and actions on the right. */
+/**
+ * The black top bar, two ways, as on iPhone. A tab's first screen gets a big bold title on the left; a
+ * pushed screen gets a back chevron and a centred title. `left` replaces the back button (Cancel, Select all).
+ */
 @Composable
-fun TopBar(title: String, nav: Nav? = null, left: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().background(Style.bg).statusBarsPadding().height(56.dp).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        when {
-            left != null -> left()
-            nav != null && nav.stack.size > 1 -> IconButton(onClick = { nav.pop() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
-            }
-            else -> Spacer(Modifier.width(12.dp))
+fun TopBar(title: String, nav: Nav? = null, left: (@Composable () -> Unit)? = null, large: Boolean? = null,
+           actions: @Composable RowScope.() -> Unit = {}) {
+    val pushed = nav != null && nav.stack.size > 1
+    if (large ?: (left == null && !pushed)) {
+        Row(Modifier.fillMaxWidth().background(Style.bg).statusBarsPadding().height(64.dp).padding(start = 18.dp, end = 6.dp, top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color.White, style = T.largeTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            actions()
         }
-        Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
-        actions()
+        return
+    }
+    Box(Modifier.fillMaxWidth().background(Style.bg).statusBarsPadding().height(52.dp)) {
+        Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                left != null -> left()
+                pushed -> IconButton(onClick = { nav!!.pop() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", tint = Color.White, modifier = Modifier.size(21.dp).padding(start = 4.dp))
+                }
+            }
+        }
+        Text(title, color = Color.White, style = T.headline, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = if (left != null) 108.dp else 64.dp))
+        Row(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
     }
 }
 
+/** A text button in a bar: 17 sp semibold, like iOS bar buttons. */
 @Composable
 fun TextAction(label: String, color: Color = Color.White, enabled: Boolean = true, onClick: () -> Unit) {
-    Text(label, color = if (enabled) color else Style.dim, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+    Text(label, color = if (enabled) color else Style.dim2, style = T.headline,
         modifier = Modifier.clip16().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp))
 }
 
@@ -342,7 +364,7 @@ fun Modifier.clip16() = this.clip(RoundedCornerShape(16.dp))
 
 // ---------------------------------------------------------------- root: welcome or the four tabs
 
-private class TabSpec(val label: String, val icon: ImageVector, val make: () -> Route)
+private class TabSpec(val label: String, val icon: ImageVector, val outline: ImageVector, val make: () -> Route)
 
 @Composable
 fun Root(demo: String?) {
@@ -386,10 +408,10 @@ private suspend fun runDemo(d: String, nav: Nav) {
 private fun Tabs() {
     val tabs = remember {
         listOf(
-            TabSpec("Home", Icons.Filled.Home) { FeedRoute("Home", kind = FeedKind.Home) { Pinterest.home(it) } },
-            TabSpec("Search", Icons.Filled.Search) { SearchRoute() },
-            TabSpec("Boards", Icons.Filled.Dashboard) { BoardsRoute() },
-            TabSpec("You", Icons.Filled.AccountCircle) { ProfileRoute() },
+            TabSpec("Home", Icons.Filled.Home, Icons.Outlined.Home) { FeedRoute("Home", kind = FeedKind.Home) { Pinterest.home(it) } },
+            TabSpec("Search", Icons.Filled.Search, Icons.Outlined.Search) { SearchRoute() },
+            TabSpec("Boards", Icons.Filled.GridView, Icons.Outlined.GridView) { BoardsRoute() },
+            TabSpec("You", Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle) { ProfileRoute() },
         )
     }
     var selected by remember { mutableIntStateOf(0) }
@@ -412,9 +434,9 @@ private fun Tabs() {
                         Spacer(Modifier.weight(1f))
                         tabs.forEachIndexed { i, t ->
                             NavigationRailItem(selected = i == selected, onClick = { pick(i) },
-                                icon = { Icon(t.icon, t.label) }, label = { Text(t.label) },
+                                icon = { Icon(if (i == selected) t.icon else t.outline, t.label) }, label = { Text(t.label, style = T.tab) },
                                 colors = NavigationRailItemDefaults.colors(selectedIconColor = Style.accent, selectedTextColor = Style.accent,
-                                    indicatorColor = Style.card, unselectedIconColor = Style.dim, unselectedTextColor = Style.dim))
+                                    indicatorColor = Color.Transparent, unselectedIconColor = Style.dim, unselectedTextColor = Style.dim))
                         }
                         Spacer(Modifier.weight(1f))
                     }
@@ -425,18 +447,33 @@ private fun Tabs() {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) { TabBody(navs, selected) }
                 if (showBar) {
-                    NavigationBar(containerColor = Style.bg, tonalElevation = 0.dp) {
-                        tabs.forEachIndexed { i, t ->
-                            NavigationBarItem(selected = i == selected, onClick = { pick(i) },
-                                icon = { Icon(t.icon, t.label) }, label = { Text(t.label, fontSize = 12.sp) },
-                                colors = NavigationBarItemDefaults.colors(selectedIconColor = Style.accent, selectedTextColor = Style.accent,
-                                    indicatorColor = Style.card, unselectedIconColor = Style.dim, unselectedTextColor = Style.dim))
-                        }
-                    }
+                    TabBar(tabs, selected) { pick(it) }
                 }
             }
         }
         DownloadPill(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide || !showBar) 24.dp else 96.dp))
+    }
+}
+
+/** The iPhone-style tab bar: a hairline on top, filled icon and red label for the current tab, no pill. */
+@Composable
+private fun TabBar(tabs: List<TabSpec>, selected: Int, pick: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Style.bg)) {
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Style.line))
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(54.dp)) {
+            tabs.forEachIndexed { i, t ->
+                val on = i == selected
+                val c = if (on) Style.accent else Style.dim
+                Column(Modifier.weight(1f).fillMaxSize().clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null) { pick(i) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(if (on) t.icon else t.outline, null, tint = c, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Text(t.label, color = c, style = T.tab)
+                }
+            }
+        }
     }
 }
 
@@ -472,9 +509,9 @@ private fun ToastHost() {
         AnimatedVisibility(t != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(280))) {
             var last by remember { mutableStateOf("") }
             if (t != null) last = t
-            Text(last, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            Text(last, color = Color.White, style = T.subheadStrong, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 460.dp)
-                    .background(Color(0xE6202020), RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 11.dp))
+                    .background(Color(0xF22C2C2E), RoundedCornerShape(22.dp)).padding(horizontal = 20.dp, vertical = 13.dp))
         }
     }
 }
@@ -511,7 +548,7 @@ private fun DownloadPill(modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(if (total > 0) "Saving “$label” · $done of $total" else "Finding pins in “$label”…",
-                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Color.White, style = type(14, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
             if (total > 0) LinearProgressIndicator(progress = { done.toFloat() / total }, color = Style.accent, trackColor = Style.faint, modifier = Modifier.fillMaxWidth().height(3.dp))
             else LinearProgressIndicator(color = Style.accent, trackColor = Style.faint, modifier = Modifier.fillMaxWidth().height(3.dp))
