@@ -18,7 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
 import okhttp3.Call
+import okhttp3.brotli.BrotliInterceptor
 import okhttp3.Callback
 import okhttp3.Dispatcher
 import okhttp3.FormBody
@@ -75,6 +77,8 @@ object Http {
     val api: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+            // Pinterest's JSON is 5–20 % smaller as Brotli than gzip
+            .addInterceptor(BrotliInterceptor)
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = 4 })
             .build()
     }
@@ -86,6 +90,30 @@ object Http {
             .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 12 })
             .addInterceptor { ch -> ch.proceed(ch.request().newBuilder().header("User-Agent", ua).build()) }
             .build()
+    }
+
+    /** Open the TLS connections the first screen will need, so its first picture doesn't pay for the handshake. */
+    fun warm() {
+        for (u in listOf("https://i.pinimg.com/favicon.ico", "https://www.pinterest.com/favicon.ico")) {
+            runCatching {
+                media.newCall(Request.Builder().url(u).head().build()).enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {}
+                    override fun onResponse(call: Call, response: Response) { response.close() }
+                })
+            }
+        }
+    }
+}
+
+/** Home's first page, asked for while the app is still starting. */
+object Warm {
+    @Volatile private var home: kotlinx.coroutines.Deferred<Page<Pin>>? = null
+    fun startHome() { home = appScope.async { Pinterest.home(null) } }
+    /** The early Home page if it arrived fine (used once); null means ask again. */
+    suspend fun takeHome(): Page<Pin>? {
+        val d = home ?: return null
+        home = null
+        return runCatching { d.await() }.getOrNull()
     }
 }
 
@@ -162,6 +190,7 @@ object Account {
     fun signOut() {
         cookies.removeAllCookies(null)
         cookies.flush()
+        FeedCache.clear()
         main.post { runCatching { WebStorage.getInstance().deleteAllData() } }
         prefs.edit().remove("username").apply()
         main.post { username = null; expired = false }
@@ -293,9 +322,10 @@ object Pinterest {
             .header("Accept", "application/json")
             .header("X-Pinterest-PWS-Handler", "www/$handler.js")
             .header("X-Pinterest-Source-Url", source)
-        if (auth) { Account.authHeaders(b); b.header("X-Requested-With", "1") }
         val t0 = android.os.SystemClock.elapsedRealtime()
         val (code, text) = withContext(Dispatchers.IO) {
+            // the cookie store can block while the browser engine loads, so read it here, never on the main thread
+            if (auth) { Account.authHeaders(b); b.header("X-Requested-With", "1") }
             try {
                 Http.api.newCall(b.build()).await().use { r ->
                     if (auth) Account.absorb(r)
@@ -343,8 +373,8 @@ object Pinterest {
             .header("Accept", "application/json")
             .header("Referer", "$SITE/")
             .header("X-Requested-With", "XMLHttpRequest")
-        Account.authHeaders(b)
         val (code, text) = withContext(Dispatchers.IO) {
+            Account.authHeaders(b)
             try {
                 Http.api.newCall(b.build()).await().use { r ->
                     Account.absorb(r)

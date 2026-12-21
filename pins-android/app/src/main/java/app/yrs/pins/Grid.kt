@@ -66,7 +66,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import coil3.SingletonImageLoader
+import coil3.decode.BlackholeDecoder
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -93,14 +101,40 @@ open class Paged<T>(private val emptyNote: String, private val fetch: suspend (S
     private var empty = 0          // pages in a row that brought nothing new; after a few, stop asking
     private var started = false
     protected val scope = screenScope()
+    /** The page after the last one shown, already on its way (fetched as soon as the previous page lands). */
+    private var ahead: Deferred<Page<T>>? = null
+    private var aheadFor: String? = null
+    /** The items on screen came from the on-phone copy of the last visit, not from Pinterest yet. */
+    private var fromCache = false
 
-    fun start() { if (!started) { started = true; reload() } }
+    fun start() {
+        if (started) return
+        started = true
+        reload()
+        // meanwhile, show what this screen had last time (read off the main thread) if Pinterest hasn't answered yet
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching { restore() }.getOrNull() }
+            if (!saved.isNullOrEmpty() && items.isEmpty() && generation == 1) {
+                items.addAll(saved); fromCache = true; note = null
+                Diag.mark("first pins on screen (saved copy)")
+            }
+        }
+    }
 
     fun reload(pulled: Boolean = false) {
         generation++; bookmark = null; more = true; loading = false; empty = 0
+        ahead?.cancel(); ahead = null; aheadFor = null
         if (pulled) refreshing = true
         load(first = true)
     }
+
+    /** The on-phone copy of this screen's first page, if it keeps one. */
+    protected open fun restore(): List<T>? = null
+    protected open fun keep(first: List<T>) {}
+    /** Whether the list is scrolled to the top (so swapping the saved copy for fresh pins won't jump under you). */
+    protected open fun atTop(): Boolean = true
+    /** A page fetched ahead of need: a chance to warm its pictures. */
+    protected open fun prefetched(page: List<T>) {}
 
     fun loadMore() = load(first = false)
 
@@ -111,21 +145,38 @@ open class Paged<T>(private val emptyNote: String, private val fetch: suspend (S
         val gen = generation
         scope.launch {
             try {
-                val p = fetch(if (first) null else bookmark)
+                val want = if (first) null else bookmark
+                val early = ahead?.takeIf { !first && aheadFor == want }
+                ahead = null; aheadFor = null
+                val p = early?.let { runCatching { it.await() }.getOrNull() } ?: fetch(want)
                 if (gen != generation) return@launch
-                val seen = if (first) HashSet() else items.mapTo(HashSet()) { key(it) }
+                // the saved copy is on screen: swap it for fresh pins only if you haven't scrolled, else add below
+                val replace = first && (!fromCache || atTop())
+                val seen = if (replace) HashSet() else items.mapTo(HashSet()) { key(it) }
                 val fresh = p.items.filter { seen.add(key(it)) }
-                if (first) { items.clear() }
+                if (replace) items.clear()
                 items.addAll(fresh)
+                if (first) {
+                    fromCache = false
+                    Diag.mark("first pins on screen")
+                    val firstPage = p.items
+                    scope.launch(Dispatchers.IO) { runCatching { keep(firstPage) } }
+                }
                 empty = if (fresh.isEmpty()) empty + 1 else 0
                 bookmark = p.next
                 more = p.next != null && empty < 3
                 note = if (items.isEmpty()) (if (more) "Loading…" else emptyNote) else null
+                // ask for the next page now, so scrolling never waits on Pinterest
+                val nb = p.next
+                if (more && nb != null) {
+                    aheadFor = nb
+                    ahead = scope.async { fetch(nb).also { pg -> if (gen == generation) prefetched(pg.items) } }
+                }
                 onLoaded()
             } catch (e: Exception) {
                 if (gen != generation) return@launch
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                if (first) items.clear()
+                if (first && !fromCache) items.clear()
                 more = false
                 note = if (items.isEmpty()) offlineMessage(e) else null
             } finally {
@@ -151,8 +202,14 @@ enum class FeedKind(val editLabel: String?, val allowsMove: Boolean) {
 }
 
 /** A grid of pins plus its multi-select state. */
-class Feed(val kind: FeedKind, fetch: suspend (String?) -> Page<Pin>) : Paged<Pin>("Nothing here.", fetch, { it.key }) {
+class Feed(val kind: FeedKind, private val cacheName: String? = null, fetch: suspend (String?) -> Page<Pin>) :
+    Paged<Pin>("Nothing here.", fetch, { it.key }) {
     val grid = LazyStaggeredGridState()
+
+    override fun restore(): List<Pin>? = cacheName?.let { FeedCache.read(it) }
+    override fun keep(first: List<Pin>) { cacheName?.let { FeedCache.write(it, first) } }
+    override fun atTop(): Boolean = grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset < 40
+    override fun prefetched(page: List<Pin>) = Prefetch.thumbs(page)
     var selecting by mutableStateOf(false); private set
     val chosen = mutableStateMapOf<String, Unit>()
     private var bulk: Job? = null
@@ -323,6 +380,8 @@ fun PinGrid(feed: Feed, nav: Nav, header: (LazyStaggeredGridScope.() -> Unit)? =
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Adaptive(165.dp),
             state = feed.grid,
+            // compose (and so start loading) a full screen ahead and keep half a screen behind
+            cacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 120.dp),
             verticalItemSpacing = 10.dp,
@@ -372,7 +431,39 @@ fun LazyStaggeredGridScope.fullWidth(key: String, content: @Composable () -> Uni
 // ---------------------------------------------------------------- the grid screens
 
 /** Any grid of pins with a title: Home, a board, a person's pins, "More ideas", a section. */
-class FeedRoute(val title: String, val kind: FeedKind = FeedKind.Plain, val fetch: suspend (String?) -> Page<Pin>) : Route() {
-    val feed = Feed(kind, fetch)
+class FeedRoute(val title: String, val kind: FeedKind = FeedKind.Plain, cacheName: String? = null,
+                val fetch: suspend (String?) -> Page<Pin>) : Route() {
+    val feed = Feed(kind, cacheName, fetch)
     @Composable override fun Content(nav: Nav) { FeedScreen(title, feed, nav) }
+}
+
+/** The first page of Home and your pins, kept on the phone so opening the app shows pins instantly. */
+object FeedCache {
+    private fun file(name: String) = app.cacheDir.resolve("feeds").apply { mkdirs() }.resolve("$name.json")
+    fun read(name: String): List<Pin>? {
+        val f = file(name); if (!f.exists()) return null
+        val a = org.json.JSONArray(f.readText())
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { j -> Pin(j) } }.filter { it.thumb != null }
+    }
+    fun write(name: String, pins: List<Pin>) {
+        if (pins.isEmpty()) return
+        val a = org.json.JSONArray(); pins.take(50).forEach { a.put(it.j) }
+        val f = file(name); val tmp = java.io.File(f.path + ".tmp")
+        tmp.writeText(a.toString()); tmp.renameTo(f)
+    }
+    fun clear() { runCatching { app.cacheDir.resolve("feeds").deleteRecursively() } }
+}
+
+/** Pictures for pins you're about to scroll to: downloaded into the disk cache, decoded only when shown. */
+object Prefetch {
+    fun thumbs(pins: List<Pin>) {
+        val loader = SingletonImageLoader.get(app)
+        for (p in pins) {
+            val url = p.thumb?.url ?: continue
+            loader.enqueue(ImageRequest.Builder(app).data(url)
+                .memoryCachePolicy(CachePolicy.DISABLED)
+                .decoderFactory(BlackholeDecoder.Factory())
+                .build())
+        }
+    }
 }

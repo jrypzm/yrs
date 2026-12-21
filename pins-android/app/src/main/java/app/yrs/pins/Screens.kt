@@ -837,7 +837,7 @@ class SectionsRoute(val board: Board) : Route() {
 
 /** The "You" tab: your own pins (long-press to unsave), with Account in the corner. */
 class ProfileRoute : Route() {
-    val feed = Feed(FeedKind.Saved) { Pinterest.myPins(it) }
+    val feed = Feed(FeedKind.Saved, cacheName = "saved") { Pinterest.myPins(it) }
     var title by mutableStateOf(Account.username?.let { "@$it" } ?: "You")
 
     @Composable override fun Content(nav: Nav) {

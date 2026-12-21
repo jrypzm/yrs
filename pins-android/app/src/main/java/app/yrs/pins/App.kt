@@ -147,12 +147,16 @@ private val scheme = darkColorScheme(
 
 /** Long-lived work (paging, saves) that should finish even if you leave the screen that started it. */
 val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+/** The application, for caches and preferences outside any screen. */
+lateinit var app: PinsApp
+    private set
 
 // ---------------------------------------------------------------- the application
 
 class PinsApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
+        app = this
         val prefs = getSharedPreferences("pins", MODE_PRIVATE)
         BuildConfigInfo.init(this)
         Account.init(prefs)
@@ -161,15 +165,19 @@ class PinsApp : Application(), SingletonImageLoader.Factory {
         DownloadWorker.channel(this)
         // the cookie store is the browser engine's; warm it off the main thread, then re-check the sign-in
         Thread { runCatching { CookieManager.getInstance().setAcceptCookie(true); Account.refresh() } }.start()
+        // don't wait for the first screen: ask Pinterest for Home and open the picture connection right now
+        if (Account.signedIn) Warm.startHome()
+        Http.warm()
     }
 
     /** Pictures: decoded at the size they're shown, a big memory cache (12 GB phone), a 300 MB disk cache. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.30).build() }
-            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("img")).maxSizeBytes(300L * 1024 * 1024).build() }
+            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("img")).maxSizeBytes(400L * 1024 * 1024).build() }
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { Http.media })) }
-            .crossfade(140)
+            // a short fade for pictures arriving from the network; ones already in memory appear with none
+            .crossfade(90)
             .build()
 }
 
@@ -410,7 +418,7 @@ private suspend fun runDemo(d: String, nav: Nav) {
 private fun Tabs() {
     val tabs = remember {
         listOf(
-            TabSpec("Home", Icons.Filled.Home, Icons.Outlined.Home) { FeedRoute("Home", kind = FeedKind.Home) { Pinterest.home(it) } },
+            TabSpec("Home", Icons.Filled.Home, Icons.Outlined.Home) { FeedRoute("Home", kind = FeedKind.Home, cacheName = "home") { bm -> (if (bm == null) Warm.takeHome() else null) ?: Pinterest.home(bm) } },
             TabSpec("Search", Icons.Filled.Search, Icons.Outlined.Search) { SearchRoute() },
             TabSpec("Boards", Icons.Filled.GridView, Icons.Outlined.GridView) { BoardsRoute() },
             TabSpec("You", Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle) { ProfileRoute() },
