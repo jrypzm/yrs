@@ -154,6 +154,7 @@ class PinsApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         val prefs = getSharedPreferences("pins", MODE_PRIVATE)
+        BuildConfigInfo.init(this)
         Account.init(prefs)
         Http.init(this, prefs)
         Recent.init(prefs)
@@ -381,6 +382,7 @@ fun Root(demo: String?) {
 private fun Welcome(demo: String?) {
     val nav = remember { Nav(WelcomeRoute()) }
     LaunchedEffect(demo) { if (demo != null) runDemo(demo, nav) }
+    LaunchedEffect(Unit) { if (Account.wantLogin) { Account.wantLogin = false; nav.push(LoginRoute()) } }
     Box(Modifier.fillMaxSize()) { NavHost(nav) }
 }
 
@@ -451,7 +453,22 @@ private fun Tabs() {
                 }
             }
         }
-        DownloadPill(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide || !showBar) 24.dp else 96.dp))
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide || !showBar) 24.dp else 96.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (Account.expired) ExpiredBanner()
+            DownloadPill(Modifier)
+        }
+    }
+}
+
+/** Pinterest refused the saved sign-in: say so plainly and offer the one fix, instead of signing out silently. */
+@Composable
+private fun ExpiredBanner() {
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 560.dp).fillMaxWidth()
+        .background(Color(0xF22C2C2E), RoundedCornerShape(18.dp)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("Pinterest didn't accept your sign-in.", color = Color.White, style = T.subhead, modifier = Modifier.weight(1f))
+        TextAction("Sign in again", Style.accent) { Account.wantLogin = true; Account.signOut() }
     }
 }
 

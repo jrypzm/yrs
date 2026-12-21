@@ -8,6 +8,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.WebView
+import kotlinx.coroutines.delay
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -61,6 +64,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -191,7 +195,8 @@ class WelcomeRoute : Route() {
             // the block sits a little above centre, which reads as more composed than dead-centre
             Column(Modifier.fillMaxWidth().padding(top = maxHeight * 0.30f).padding(horizontal = 28.dp).imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("pins.", color = Color.White, style = type(72, FontWeight.Black).copy(letterSpacing = (-0.045).em))
+                Text("pins.", color = Color.White, style = type(72, FontWeight.Black).copy(letterSpacing = (-0.045).em),
+                    modifier = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { nav.push(DiagnosticsRoute()) }) })
                 Spacer(Modifier.height(6.dp))
                 Text("Find ideas. Save what you love.", color = Style.dim, style = T.body, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(36.dp))
@@ -201,6 +206,9 @@ class WelcomeRoute : Route() {
                     .clickable { nav.push(LoginRoute()) }, contentAlignment = Alignment.Center) {
                     Text("Sign in", color = Color.White, style = T.headline)
                 }
+                Spacer(Modifier.height(18.dp))
+                Text("Trouble signing in? Diagnostics", color = Style.dim2, style = T.footnote,
+                    modifier = Modifier.clip16().clickable { nav.push(DiagnosticsRoute()) }.padding(8.dp))
             }
         }
     }
@@ -215,12 +223,29 @@ class LoginRoute : Route() {
         var loading by remember { mutableStateOf(true) }
         BackHandler(enabled = web?.canGoBack() == true) { web?.goBack() }
         DisposableEffect(Unit) { onDispose { web?.apply { stopLoading(); destroy() }; CookieManager.getInstance().flush() } }
+        // Pinterest's sign-in is a single-page app: after you sign in it often changes the page without a new
+        // page load, so waiting for "page finished" can miss it. Check the cookie twice a second instead.
+        LaunchedEffect(Unit) {
+            Diag.log("Sign-in page opened")
+            while (true) {
+                delay(500)
+                web?.url?.let { Account.adoptFrom(it) }
+                if (Account.refresh()) { Diag.log("Signed in from the sign-in page"); break }
+            }
+        }
         Column(Modifier.fillMaxSize().background(Style.bg)) {
             TopBar("Sign in to Pinterest", left = { TextAction("Cancel") { nav.pop() } }) {
                 TextAction("Done", Style.accent) {
-                    if (!Account.refresh()) Dialogs.show(Dlg.Confirm("Not signed in yet", "Sign in on the page first, then tap Done.", "OK", destructive = false) {})
+                    web?.url?.let { Account.adoptFrom(it) }
+                    CookieManager.getInstance().flush()
+                    if (!Account.refresh()) {
+                        Diag.log("Done tapped but no sign-in cookie yet (page: ${web?.url?.let { hostPath(it) }})")
+                        Dialogs.show(Dlg.Confirm("Not signed in yet", "Sign in with your email and password on the page first, then tap Done.", "OK", destructive = false) {})
+                    }
                 }
             }
+            Text("Sign in with your email and password.", color = Style.dim, style = T.footnote,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
             Box(Modifier.weight(1f)) {
                 AndroidView(factory = { ctx ->
                     WebView(ctx).apply {
@@ -229,12 +254,30 @@ class LoginRoute : Route() {
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { loading = true }
-                            // after each page settles, check whether the login cookies are now set
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                loading = true
+                                url?.let { Diag.log("Sign-in page: ${hostPath(it)}") }
+                            }
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 loading = false
                                 CookieManager.getInstance().flush()
+                                url?.let { Account.adoptFrom(it) }
                                 Account.refresh()       // signing in swaps the whole app over to the tabs
+                            }
+                            // the single-page app moves between screens with history changes, not page loads
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                url?.let { Account.adoptFrom(it) }
+                                Account.refresh()
+                            }
+                            // only web pages here: app links (intent://, pinterest://) would open nothing or another app
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val scheme = request?.url?.scheme?.lowercase() ?: return false
+                                if (scheme == "http" || scheme == "https") return false
+                                Diag.log("Sign-in page tried to open a $scheme: link — ignored")
+                                return true
+                            }
+                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                if (request?.isForMainFrame == true) Diag.log("Sign-in page error ${error?.errorCode}: ${error?.description}")
                             }
                         }
                         loadUrl("https://www.pinterest.com/login/")
@@ -247,6 +290,9 @@ class LoginRoute : Route() {
         }
     }
 }
+
+/** Host and path only — never the query string, which can carry tokens. */
+fun hostPath(url: String): String = runCatching { android.net.Uri.parse(url).let { "${it.host}${it.path}" } }.getOrDefault("?")
 
 // ---------------------------------------------------------------- search
 
@@ -800,6 +846,7 @@ class ProfileRoute : Route() {
             TextAction("Account") {
                 Dialogs.sheet("Account", listOf(
                     SheetItem("Keep downloads running in the background", Icons.Filled.BatteryChargingFull) { MainActivity.current?.openBatterySettings() },
+                    SheetItem("Diagnostics", Icons.Filled.Info) { nav.push(DiagnosticsRoute()) },
                     SheetItem("Sign out", Icons.Filled.Logout, destructive = true) { Account.signOut() },
                 ))
             }

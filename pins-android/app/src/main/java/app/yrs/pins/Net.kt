@@ -100,16 +100,41 @@ object Account {
         private set
     var username by mutableStateOf<String?>(null)
         private set
+    /** Pinterest refused the saved sign-in. We stay signed in (no silent sign-out) and show a "Sign in again" banner. */
+    var expired by mutableStateOf(false)
+        private set
+    /** "Sign in again" was tapped: open the sign-in page as soon as the welcome screen shows. */
+    @Volatile var wantLogin = false
 
-    // Pinterest does not validate X-APP-VERSION; ship a known-good default and refresh it once in the background.
+    // Pinterest does not validate X-APP-VERSION; ship a known-good default and keep the last one seen in the
+    // site's own page (read only when touch() fetches it anyway — never a full page download on every start).
     @Volatile private var appVersion = "a89153f"
-    @Volatile private var versionRefreshed = false
 
     fun init(p: SharedPreferences) {
         prefs = p
         signedIn = p.getBoolean("signedIn", false)
         username = p.getString("username", null)
+        p.getString("appVersion", null)?.let { appVersion = it }
     }
+
+    /**
+     * Pinterest sometimes finishes sign-in on a country site (pinterest.co.uk, pinterest.de …) whose cookies
+     * www.pinterest.com can't see. If that page holds a real sign-in, copy its cookies across.
+     */
+    fun adoptFrom(url: String) {
+        val host = runCatching { android.net.Uri.parse(url).host?.lowercase() }.getOrNull() ?: return
+        if (!host.contains("pinterest.") || host == "pinterest.com" || host.endsWith(".pinterest.com")) return
+        val there = runCatching { cookies.getCookie(url) }.getOrNull() ?: return
+        val pairs = there.split(";").map { it.trim() }.filter { it.contains("=") }
+        val auth = pairs.firstOrNull { it.startsWith("_auth=") }?.substringAfter("=")
+        if (auth.isNullOrEmpty() || auth == "0" || hasAuthCookie()) return
+        for (pv in pairs) cookies.setCookie(SITE, "$pv; Domain=.pinterest.com; Path=/; Secure")
+        cookies.flush()
+        Diag.log("Signed in on $host — copied its sign-in to pinterest.com")
+    }
+
+    /** True when the cookie store holds a real sign-in cookie (not Pinterest's "_auth=0" signed-out marker). */
+    fun hasAuthCookie(): Boolean = cookie("_auth").let { !it.isNullOrEmpty() && it != "0" }
 
     private val cookies: CookieManager get() = CookieManager.getInstance()
 
@@ -125,9 +150,12 @@ object Account {
 
     /** Looks at the cookies the sign-in page left, and remembers whether you're signed in. */
     fun refresh(): Boolean {
-        val auth = cookie("_auth")
-        val yes = !auth.isNullOrEmpty() && auth != "0"
-        if (yes != prefs.getBoolean("signedIn", false) || yes != signedIn) markSignedIn(yes)
+        val yes = hasAuthCookie()
+        if (yes != prefs.getBoolean("signedIn", false) || yes != signedIn) {
+            Diag.log(if (yes) "Sign-in cookie found → signed in" else "No sign-in cookie → signed out")
+            markSignedIn(yes)
+        }
+        if (yes) main.post { expired = false }
         return yes
     }
 
@@ -136,52 +164,53 @@ object Account {
         cookies.flush()
         main.post { runCatching { WebStorage.getInstance().deleteAllData() } }
         prefs.edit().remove("username").apply()
-        main.post { username = null }
+        main.post { username = null; expired = false }
+        Diag.log("Signed out")
         markSignedIn(false)
     }
 
-    /** Headers for a signed-in request: cookies, CSRF token and site version. Never blocks on the network. */
+    /** Headers for a signed-in request: cookies, CSRF token and site version. Never touches the network. */
     fun authHeaders(b: Request.Builder) {
-        refreshVersionIfNeeded()
         val header = cookieHeader()
         if (header.isNotEmpty()) b.header("Cookie", header)
         cookie("csrftoken")?.takeIf { it.isNotEmpty() }?.let { b.header("X-CSRFToken", it) }
         b.header("X-APP-VERSION", appVersion)
     }
 
-    private fun refreshVersionIfNeeded() {
-        if (versionRefreshed) return
-        versionRefreshed = true
-        Http.api.newCall(Request.Builder().url("$SITE/").header("User-Agent", Http.ua).build()).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {}
-            override fun onResponse(call: Call, response: Response) {
-                val html = response.use { runCatching { it.body?.string() }.getOrNull() } ?: return
-                val i = html.indexOf("\"app_version\":\"")
-                if (i >= 0) {
-                    val v = html.substring(i + 15).takeWhile { it.isLetterOrDigit() }
-                    if (v.length >= 5) appVersion = v
-                }
-            }
-        })
+    private fun readVersion(html: String) {
+        val i = html.indexOf("\"app_version\":\"")
+        if (i < 0) return
+        val v = html.substring(i + 15).takeWhile { it.isLetterOrDigit() }
+        if (v.length >= 5 && v != appVersion) { appVersion = v; prefs.edit().putString("appVersion", v).apply() }
     }
 
     /**
      * Save any cookies Pinterest rotates back on a signed-in reply (it refreshes the session and the CSRF token
      * over time). Writing them into the cookie store keeps a signed-in session alive with use instead of going
-     * stale after a week. Guest replies are never absorbed, so a logged-out request can't clobber a sign-in.
+     * stale after a week. Guest replies are never absorbed, so a logged-out request can't clobber a sign-in,
+     * and a signed-in reply can never overwrite the sign-in cookie with Pinterest's "_auth=0" signed-out marker
+     * or an expired copy — that alone used to sign people out for good.
      */
     fun absorb(resp: Response) {
         val fresh = resp.headers("Set-Cookie").filter { h ->
-            val nv = h.substringBefore(";"); nv.contains("=") && nv.substringAfter("=").isNotEmpty()
+            val nv = h.substringBefore(";").trim()
+            val name = nv.substringBefore("=").trim(); val value = nv.substringAfter("=", "").trim()
+            val killing = h.contains("max-age=0", ignoreCase = true) || h.contains("expires=Thu, 01 Jan 1970", ignoreCase = true)
+            val guarded = name == "_auth" || name == "_pinterest_sess"
+            nv.contains("=") && value.isNotEmpty() && !(guarded && (value == "0" || killing))
         }
         if (fresh.isEmpty()) return
         for (h in fresh) cookies.setCookie(SITE, h)
         cookies.flush()
     }
 
-    /** A signed-in request was refused twice: the saved session really is stale. Step down to signed-out. */
-    fun sessionRejected() {
-        if (prefs.getBoolean("signedIn", false)) markSignedIn(false)
+    /**
+     * A signed-in request was refused even after refreshing the session. Don't sign out behind your back:
+     * mark the sign-in as rejected so the app shows a "Sign in again" banner, and read guest-safe views logged-out.
+     */
+    fun sessionRejected(what: String) {
+        Diag.log("Pinterest refused the sign-in ($what). Cookie present: ${hasAuthCookie()}")
+        main.post { expired = true }
     }
 
     /**
@@ -192,7 +221,13 @@ object Account {
     suspend fun touch() = withContext(Dispatchers.IO) {
         val b = Request.Builder().url("$SITE/").header("User-Agent", Http.ua).header("X-Requested-With", "1")
         cookieHeader().takeIf { it.isNotEmpty() }?.let { b.header("Cookie", it) }
-        runCatching { Http.api.newCall(b.build()).await().use { absorb(it) } }
+        runCatching {
+            Http.api.newCall(b.build()).await().use { r ->
+                absorb(r)
+                Diag.log("Session refresh: ${r.code}")
+                runCatching { r.body?.string() }.getOrNull()?.let { readVersion(it) }
+            }
+        }
         delay(150)
     }
 
@@ -203,8 +238,9 @@ object Account {
         return withContext(Dispatchers.IO) {
             val b = Request.Builder().url("$SITE/").header("User-Agent", Http.ua)
             cookieHeader().takeIf { it.isNotEmpty() }?.let { b.header("Cookie", it) }
-            val html = runCatching { Http.api.newCall(b.build()).await().use { it.body?.string() } }.getOrNull() ?: ""
-            parseUsername(html)?.also { name ->
+            val html = runCatching { Http.api.newCall(b.build()).await().use { absorb(it); it.body?.string() } }.getOrNull() ?: ""
+            readVersion(html)
+            parseUsername(html).also { if (it == null) Diag.log("Couldn't read your username from the home page (${html.length} bytes)") }?.also { name ->
                 prefs.edit().putString("username", name).apply()
                 main.post { username = name }
             }
@@ -246,6 +282,8 @@ object Pinterest {
      */
     suspend fun get(resource: String, source: String, handler: String, options: JSONObject,
                     auth: Boolean = false, canGuest: Boolean = false, retried: Boolean = false): Pair<Any?, String?> {
+        // a sign-in Pinterest already refused: guest-safe views go straight to logged-out (no 4-request chain)
+        if (auth && canGuest && Account.expired) return get(resource, source, handler, options, auth = false)
         val url = "$SITE/resource/$resource/get/".toHttpUrl().newBuilder()
             .addQueryParameter("source_url", source)
             .addQueryParameter("data", body(options))
@@ -256,6 +294,7 @@ object Pinterest {
             .header("X-Pinterest-PWS-Handler", "www/$handler.js")
             .header("X-Pinterest-Source-Url", source)
         if (auth) { Account.authHeaders(b); b.header("X-Requested-With", "1") }
+        val t0 = android.os.SystemClock.elapsedRealtime()
         val (code, text) = withContext(Dispatchers.IO) {
             try {
                 Http.api.newCall(b.build()).await().use { r ->
@@ -263,25 +302,30 @@ object Pinterest {
                     r.code to (runCatching { r.body?.string() }.getOrNull() ?: "")
                 }
             } catch (e: IOException) {
+                Diag.log("$resource ✗ ${e.javaClass.simpleName} after ${Diag.ms(t0)} ms")
                 throw ApiError(offlineMessage(e))
             }
         }
+        Diag.log("$resource ${if (auth) "signed-in" else "guest"} → $code · ${Diag.ms(t0)} ms · ${text.length / 1024} KB")
         if (code == 403 && auth) {
             if (!retried) {
                 Account.touch()
                 return get(resource, source, handler, options, auth = true, canGuest = canGuest, retried = true)
             }
-            Account.sessionRejected()
+            Account.sessionRejected(resource)
             if (canGuest) return get(resource, source, handler, options, auth = false, canGuest = false)
-            throw ApiError("Your Pinterest sign-in expired. Sign in again to see this.")
+            throw ApiError("Pinterest didn't accept your sign-in. Tap “Sign in again” at the top.")
         }
         if (code !in 200..299) throw httpError(code)
-        val j = runCatching { JSONObject(text) }.getOrNull() ?: throw ApiError("Pinterest sent something unexpected. Pull down to try again.")
-        val rr = j.o("resource_response")
-        var bm = rr.s("bookmark")
-        if (bm.isEmpty()) bm = j.o("resource").o("options").optJSONArray("bookmarks")?.optString(0, "") ?: ""
-        val data = if (rr.isNull("data")) null else rr.opt("data")
-        return data to (if (bm.isEmpty() || bm == "-end-") null else bm)
+        // parsing a 300 KB reply is real work: keep it off the main thread
+        return withContext(Dispatchers.Default) {
+            val j = runCatching { JSONObject(text) }.getOrNull() ?: throw ApiError("Pinterest sent something unexpected. Pull down to try again.")
+            val rr = j.o("resource_response")
+            var bm = rr.s("bookmark")
+            if (bm.isEmpty()) bm = j.o("resource").o("options").optJSONArray("bookmarks")?.optString(0, "") ?: ""
+            val data = if (rr.isNull("data")) null else rr.opt("data")
+            data to (if (bm.isEmpty() || bm == "-end-") null else bm)
+        }
     }
 
     private fun httpError(code: Int) = ApiError(when (code) {
@@ -291,7 +335,8 @@ object Pinterest {
     })
 
     /** A write to one of the website's endpoints — create / update / delete. Needs sign-in. */
-    suspend fun post(resource: String, action: String = "create", source: String = "/", options: JSONObject): Any? {
+    suspend fun post(resource: String, action: String = "create", source: String = "/", options: JSONObject,
+                     retried: Boolean = false): Any? {
         val form = FormBody.Builder().add("source_url", source).add("data", body(options)).build()
         val b = Request.Builder().url("$SITE/resource/$resource/$action/").post(form)
             .header("User-Agent", Http.ua)
@@ -309,7 +354,13 @@ object Pinterest {
                 throw ApiError(offlineMessage(e))
             }
         }
-        if (code == 401 || code == 403) { Account.sessionRejected(); throw ApiError("Your Pinterest sign-in expired — sign in again.") }
+        Diag.log("$resource/$action → $code")
+        if (code == 401 || code == 403) {
+            // usually just a rotated CSRF token: refresh the session and try once more
+            if (!retried) { Account.touch(); return post(resource, action, source, options, retried = true) }
+            Account.sessionRejected("$resource/$action")
+            throw ApiError("Pinterest didn't accept your sign-in. Tap “Sign in again” at the top.")
+        }
         if (code !in 200..299) throw httpError(code)
         val j = runCatching { JSONObject(text) }.getOrNull() ?: throw ApiError("Pinterest sent something unexpected.")
         val rr = j.o("resource_response")
@@ -350,7 +401,7 @@ object Pinterest {
     private suspend fun pinPage(resource: String, source: String, handler: String, o: JSONObject,
                                 auth: Boolean, canGuest: Boolean = false): Page<Pin> {
         val (d, bm) = get(resource, source, handler, o, auth, canGuest)
-        return Page(pins(d), bm)
+        return withContext(Dispatchers.Default) { Page(pins(d), bm) }
     }
 
     /** Your own home feed (needs sign-in). */
@@ -366,7 +417,7 @@ object Pinterest {
     }
 
     suspend fun search(q: String, scope: String = "pins", bookmark: String?): Page<Pin> {
-        val (d, bm) = searchRaw(q, scope, bookmark); return Page(pins(d), bm)
+        val (d, bm) = searchRaw(q, scope, bookmark); return withContext(Dispatchers.Default) { Page(pins(d), bm) }
     }
 
     suspend fun searchBoards(q: String, bookmark: String?): Page<Board> {
