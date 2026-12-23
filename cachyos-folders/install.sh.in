@@ -1,0 +1,202 @@
+#!/bin/sh
+# yrs. folders for CachyOS (KDE Plasma): a hundred material folders for Dolphin and the desktop,
+# a different one for every folder.
+#   install:  curl -fsSL https://github.com/jrypzm/yrs/releases/download/cachyos-folders/install-yrs-folders.sh | sh
+#   undo:     curl -fsSL https://github.com/jrypzm/yrs/releases/download/cachyos-folders/install-yrs-folders.sh | sh -s -- --undo
+# Works the same from fish, bash or zsh. No root. Nothing reaches the internet after the install.
+set -eu
+
+PACK_URL=${YRS_FOLDERS_PACK:-https://github.com/jrypzm/yrs/releases/download/cachyos-folders/yrs-folders-designs.tar.gz}
+PACK_SHA=@SHA256@
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}
+CONF=${XDG_CONFIG_HOME:-$HOME/.config}
+KEEP=$DATA/yrs-folders
+APP=$KEEP/yrs-folders-kde.py
+UNIT_DIR=$CONF/systemd/user
+UNIT=$UNIT_DIR/yrs-folders.service
+SHORT=$(printf '%s' "$PACK_SHA" | cut -c1-12)
+DESIGNS=$KEEP/designs-$SHORT
+
+say() { printf '%s\n' "$*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ---- folder previews: Dolphin and the desktop draw a folder's photos over its icon ("Folders" preview).
+# Only that one preview is switched off; every file thumbnail stays. Undo puts it back as it was.
+
+thumb_plugins() {   # every preview Dolphin knows, by id (what it uses when you never changed the list)
+  {
+    for d in /usr/lib/qt6/plugins/kf6/thumbcreator /usr/lib64/qt6/plugins/kf6/thumbcreator /usr/local/lib/qt6/plugins/kf6/thumbcreator; do
+      for f in "$d"/*.so; do [ -e "$f" ] && basename "$f" .so; done
+    done
+    old_ifs=$IFS; IFS=:
+    for d in "$DATA" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+      for f in "$d"/thumbnailers/*.thumbnailer; do
+        [ -e "$f" ] && grep -q '^Exec=' "$f" && grep -q '^MimeType=' "$f" && basename "$f" .thumbnailer
+      done
+    done
+    IFS=$old_ifs
+  } 2>/dev/null | awk 'NF && !seen[$0]++' || true
+}
+without_folders() { printf '%s' "$1" | tr ',' '\n' | grep -vx directorythumbnail | paste -sd, - || true; }
+
+plasma_js() {
+  have dbus-send || return 1
+  dbus-send --session --print-reply=literal --dest=org.kde.plasmashell /PlasmaShell \
+    org.kde.PlasmaShell.evaluateScript string:"$1" 2>/dev/null | sed 's/^ *//'
+}
+
+folder_previews_off() {
+  defaults=$(thumb_plugins | grep -vx textthumbnail | paste -sd, - || true)
+  if have kreadconfig6 && have kwriteconfig6; then
+    cur=$(kreadconfig6 --file dolphinrc --group PreviewSettings --key Plugins --default __unset__)
+    if [ "$cur" = __unset__ ]; then list=$defaults; else list=$cur; fi
+    case ",$list," in
+      *,directorythumbnail,*)
+        new=$(without_folders "$list")
+        [ -f "$KEEP/previews-dolphin" ] || printf '%s\n%s\n' "$cur" "$new" > "$KEEP/previews-dolphin"
+        kwriteconfig6 --file dolphinrc --group PreviewSettings --key Plugins "$new" ;;
+    esac
+  fi
+  [ -f "$KEEP/previews-desktop" ] && return 0
+  saved=$(plasma_js "var def = '$defaults'.split(','); var saved = [];
+desktops().forEach(function (d) {
+  d.currentConfigGroup = ['General'];
+  var cur = String(d.readConfig('previewPlugins', ''));
+  var list = cur ? cur.split(',') : def.slice();
+  if (list.indexOf('directorythumbnail') < 0) return;
+  saved.push(d.id + '=' + cur);
+  d.writeConfig('previewPlugins', list.filter(function (x) { return x != 'directorythumbnail'; }));
+  d.reloadConfig();
+});
+print(saved.join(';'));") || saved=""
+  [ -n "$saved" ] && printf '%s\n' "$saved" > "$KEEP/previews-desktop"
+  return 0
+}
+
+folder_previews_back() {
+  if [ -f "$KEEP/previews-dolphin" ] && have kreadconfig6 && have kwriteconfig6; then
+    was=$(sed -n 1p "$KEEP/previews-dolphin"); wrote=$(sed -n 2p "$KEEP/previews-dolphin")
+    cur=$(kreadconfig6 --file dolphinrc --group PreviewSettings --key Plugins --default __unset__)
+    if [ "$cur" = "$wrote" ]; then
+      if [ "$was" = __unset__ ]; then
+        kwriteconfig6 --file dolphinrc --group PreviewSettings --key Plugins --delete
+      else
+        kwriteconfig6 --file dolphinrc --group PreviewSettings --key Plugins "$was"
+      fi
+    elif [ "$cur" != __unset__ ]; then   # you changed the list since: only switch "Folders" back on
+      case ",$cur," in *,directorythumbnail,*) ;; *) kwriteconfig6 --file dolphinrc --group PreviewSettings --key Plugins "$cur,directorythumbnail" ;; esac
+    fi
+  fi
+  if [ -f "$KEEP/previews-desktop" ]; then
+    plasma_js "var saved = '$(cat "$KEEP/previews-desktop")'.split(';');
+desktops().forEach(function (d) {
+  saved.forEach(function (s) {
+    var i = s.indexOf('='); if (i < 0 || s.slice(0, i) != String(d.id)) return;
+    var v = s.slice(i + 1);
+    d.currentConfigGroup = ['General'];
+    d.writeConfig('previewPlugins', v ? v.split(',') : []);
+    d.reloadConfig();
+  });
+});" >/dev/null || true
+  fi
+}
+
+stop_service() {
+  if have systemctl; then
+    systemctl --user disable --now yrs-folders.service >/dev/null 2>&1 || true
+  fi
+}
+
+# ---------------------------------------------------------------- undo
+
+if [ "${1:-}" = "--undo" ]; then
+  stop_service
+  rm -f "$UNIT"
+  have systemctl && systemctl --user daemon-reload >/dev/null 2>&1 || true
+  # the icons come off first, while the pictures they point at still exist
+  if [ -f "$APP" ] && have python3; then
+    python3 "$APP" undo || true
+  fi
+  folder_previews_back
+  rm -rf "$KEEP"
+  say "Your folders are back to your theme's icons."
+  say "Close and reopen Dolphin once to get folder previews back."
+  exit 0
+fi
+
+# ---------------------------------------------------------------- install
+
+if ! have python3; then
+  say "This needs Python. Install it, then run this again:" >&2
+  say "  sudo pacman -S python" >&2
+  exit 1
+fi
+if ! have systemctl || ! systemctl --user show-environment >/dev/null 2>&1; then
+  say "Run this from your desktop session (Konsole), not over ssh or a TTY." >&2
+  exit 1
+fi
+for tool in curl sha256sum tar; do
+  have "$tool" || { say "This needs $tool: sudo pacman -S $tool" >&2; exit 1; }
+done
+have dolphin || say "(Dolphin isn't installed; the designs will still show on the desktop and in file dialogs.)"
+
+mkdir -p "$KEEP" "$UNIT_DIR"
+if [ ! -d "$DESIGNS" ]; then
+  say "Fetching the hundred folders..."
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL "$PACK_URL" -o "$tmp/pack.tar.gz"
+  got=$(sha256sum "$tmp/pack.tar.gz" | cut -d' ' -f1)
+  if [ "$got" != "$PACK_SHA" ]; then
+    say "The download didn't match what was published. Nothing was changed; try again in a minute." >&2
+    exit 1
+  fi
+  mkdir -p "$tmp/designs"
+  tar -xzf "$tmp/pack.tar.gz" -C "$tmp/designs"
+  [ "$(find "$tmp/designs" -name "*.png" | wc -l)" -eq 100 ] || { say "The download was incomplete. Nothing was changed; try again." >&2; exit 1; }
+  chmod 755 "$tmp/designs"; chmod 644 "$tmp/designs"/*.png
+  mv "$tmp/designs" "$DESIGNS"
+fi
+
+stop_service
+cat > "$APP" <<'PY'
+@PLUGIN@
+PY
+chmod 755 "$APP"
+
+# pictures from an earlier version: move every icon onto the new ones first, then remove the old
+for old in "$KEEP"/designs "$KEEP"/designs-*; do
+  [ -d "$old" ] && [ "$old" != "$DESIGNS" ] || continue
+  python3 "$APP" repoint --designs "$DESIGNS" || true
+  rm -rf "$old"
+done
+
+PY3=$(command -v python3)
+cat > "$UNIT" <<EOF
+[Unit]
+Description=yrs. folders: a different material folder for every folder in Dolphin
+
+[Service]
+ExecStart="$PY3" "$APP" run --designs "$DESIGNS"
+Restart=on-failure
+RestartSec=5
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now yrs-folders.service >/dev/null 2>&1
+systemctl --user restart yrs-folders.service
+
+folder_previews_off
+
+sleep 2
+if systemctl --user is-active --quiet yrs-folders.service; then
+  say "Done. Open Dolphin: every folder has its own design, and new folders get one as you make them."
+else
+  say "Installed, but the service didn't start. See: journalctl --user -u yrs-folders" >&2
+fi
+say "Your icon size and view stay as they are. Close and reopen Dolphin once so photo folders show their design too."
+say "To undo: curl -fsSL https://github.com/jrypzm/yrs/releases/download/cachyos-folders/install-yrs-folders.sh | sh -s -- --undo"

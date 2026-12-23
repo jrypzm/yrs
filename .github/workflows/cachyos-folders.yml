@@ -1,0 +1,40 @@
+name: yrs. folders for CachyOS (KDE)
+
+on:
+  push:
+    paths:
+      - "cachyos-folders/**"
+      - ".github/workflows/cachyos-folders.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cachyos-folders-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the installer, the service and the pack belong together
+        working-directory: cachyos-folders
+        run: |
+          sh -n install-yrs-folders.sh
+          cp install-yrs-folders.sh /tmp/committed.sh
+          python3 make.py
+          cmp install-yrs-folders.sh /tmp/committed.sh || (echo "Run make.py and commit the result" && exit 1)
+          python3 -m unittest -v test_yrs_folders
+      - name: Publish to the "cachyos-folders" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view cachyos-folders >/dev/null 2>&1 || gh release create cachyos-folders --latest=false --title "yrs. folders for CachyOS (KDE)" \
+            --notes "A hundred material folders for Dolphin and the KDE desktop."
+          # the pack first, so a new installer never points at an old pack (the same pictures as the Linux Mint version)
+          gh release upload cachyos-folders mint-folders/yrs-folders-designs.tar.gz --clobber
+          gh release upload cachyos-folders cachyos-folders/install-yrs-folders.sh --clobber
+          gh release edit cachyos-folders --notes "A hundred material folders for Dolphin and the KDE desktop, a different one for every folder. Built from ${{ github.sha }}. Install: curl -fsSL https://github.com/${{ github.repository }}/releases/download/cachyos-folders/install-yrs-folders.sh | sh — undo: add -s -- --undo."
