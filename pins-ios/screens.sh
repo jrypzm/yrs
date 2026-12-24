@@ -36,10 +36,10 @@ measure() {   # label program
     xcrun simctl launch "$UDID" com.yrs.empty >/dev/null
     measure "an empty app (the floor iOS sets):" empty
     xcrun simctl terminate "$UDID" com.yrs.empty
-    for st in "home|" "search|search:wallpaper" "pin|pin:cats" "recipes|search:recipes"; do
+    for st in "home|" "search|search:wallpaper" "pin|pin:cats" "video|video:cats" "recipes|search:recipes" "diag|diag:cats"; do
         name=${st%%|*}; demo=${st#*|}
         if [ -n "$demo" ]; then xcrun simctl launch "$UDID" com.yrs.pins -demo "$demo" >/dev/null; else xcrun simctl launch "$UDID" com.yrs.pins >/dev/null; fi
-        sleep 6
+        if [ "$name" = diag ]; then sleep 10; else sleep 6; fi
         xcrun simctl io "$UDID" screenshot "$name.png" >/dev/null
         measure "$name:" yrspins
         xcrun simctl terminate "$UDID" com.yrs.pins

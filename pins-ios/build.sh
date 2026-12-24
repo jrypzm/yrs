@@ -9,10 +9,11 @@ rm -rf build
 mkdir -p build
 
 app() {   # sdk target dir [sources name id]
-    src="${4:-Sources/*.swift}"; name="${5:-yrspins}"; id="${6:-com.yrs.pins}"
+    src="${4:-Sources/*.swift Sources/*/*.swift}"; name="${5:-yrspins}"; id="${6:-com.yrs.pins}"
     a="$3/$name.app"
     mkdir -p "$a"
-    # -Osize: the smallest code; no libraries, so the app is just this
+    # -Osize: the smallest code; no libraries, so the app is just this. Swift 5 language mode with the
+    # Swift 6.3 compiler (the core is also checked in Swift 6 mode by the tests).
     xcrun -sdk "$1" swiftc -target "$2" -Osize -wmo -parse-as-library $src -o "$a/$name"
     xcrun strip -x "$a/$name" 2>/dev/null || true
     cp Info.plist "$a/Info.plist"

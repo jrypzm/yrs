@@ -31,7 +31,6 @@ final class BoardArchive {
         self.boardID = boardID
         self.progress = progress
         self.done = done
-        let lowRAM = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824 <= 2.5
         workers = lowRAM ? 6 : 10
         batchSize = lowRAM ? 15 : 25
         let c = URLSessionConfiguration.ephemeral
@@ -67,32 +66,33 @@ final class BoardArchive {
         }
     }
 
-    /// Page through the whole board first, collecting pins. (Pinterest calls back on the main queue, so
-    /// this recursion — and everything after it — runs on main; only the image fetches go off-thread.)
+    /// Page through the whole board first, collecting pins.
     private func gather(bookmark: String?) {
         if cancelled { return saveAll() }
-        report("Finding pins… (\(pins.count))")
-        Pinterest.boardFeed(boardID: boardID, bookmark: bookmark) { [weak self] r in
-            guard let self = self else { return }
-            switch r {
-            case .success(let (new, next)):
-                self.pins += new
-                if let next = next, !self.cancelled, self.pins.count < self.cap {
-                    self.gather(bookmark: next)
-                } else {
-                    self.saveAll()
+        report("Finding pins…")
+        let id = boardID, limit = self.cap
+        Task { @MainActor [weak self] in
+            var bm: String?
+            repeat {
+                guard let self, !self.cancelled else { break }
+                do {
+                    let page = try await API.boardFeed(id, bm)
+                    self.pins += page.items
+                    bm = page.next
+                    self.report("Finding pins… (\(self.pins.count))")
+                } catch {
+                    if self.pins.isEmpty { self.finishNow("Couldn't load the board — \(describe(error))"); return }
+                    break
                 }
-            case .failure(let e):
-                if self.pins.isEmpty { self.finishNow("Couldn't load the board — \(e.description)") }
-                else { self.saveAll() }           // save whatever we managed to list
-            }
+            } while bm != nil && (self?.pins.count ?? limit) < limit
+            self?.saveAll()
         }
     }
 
     /// Build the download jobs (skip videos and pins with no image), then run them in batches. On main.
     private func saveAll() {
         if cancelled { return finish() }
-        var jobs: [[URL]] = []
+        var jobs: [[String]] = []
         for p in pins {
             if p.isVideo { skipped += 1; continue }        // videos: save from the pin; skipped in bulk
             let urls = p.saveCandidates
@@ -107,7 +107,7 @@ final class BoardArchive {
     /// One batch at a time: download the batch in parallel, write the whole batch to Photos in a single
     /// transaction, then move to the next. Downloads overlap (up to the worker count); only the Photos
     /// write is grouped — which is the part that was slow when done one image at a time.
-    private func runBatch(_ jobs: [[URL]], from start: Int) {
+    private func runBatch(_ jobs: [[String]], from start: Int) {
         if cancelled || start >= jobs.count { return finish() }
         let end = min(start + batchSize, jobs.count)
         let slice = Array(jobs[start ..< end])
@@ -125,7 +125,7 @@ final class BoardArchive {
 
     /// Download every image in the batch at once (URLSession caps real parallelism to the worker count),
     /// then call back on the main queue with the bytes that came down cleanly.
-    private func downloadAll(_ slice: [[URL]], done: @escaping ([Data]) -> Void) {
+    private func downloadAll(_ slice: [[String]], done: @escaping ([Data]) -> Void) {
         let group = DispatchGroup()
         let lock = NSLock()
         var out: [Data] = []
@@ -141,11 +141,11 @@ final class BoardArchive {
 
     /// Try each candidate URL (orig, then the /originals/ full-res upgrade, then the sized one) until one
     /// returns real bytes. The completion runs on a background queue.
-    private func fetch(_ candidates: [URL], done: @escaping (Data?) -> Void) {
+    private func fetch(_ candidates: [String], done: @escaping (Data?) -> Void) {
         var cands = candidates
         func attempt() {
             guard !cands.isEmpty else { done(nil); return }
-            let u = cands.removeFirst()
+            guard let u = URL(string: cands.removeFirst()) else { attempt(); return }
             session.dataTask(with: u) { d, resp, _ in
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 if let d = d, !d.isEmpty, (200 ..< 300).contains(code) { done(d) } else { attempt() }

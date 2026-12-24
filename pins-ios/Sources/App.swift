@@ -1,6 +1,7 @@
 // yrs. pins: Pinterest for iPhone, light. Native UIKit, no libraries, no ads, no tracking.
-// Signed in, the main screen is your own home feed; signed out, it's search. Pictures are fetched
-// at the size they're shown and let go of when you move on.
+// Signed in, the main screen is your own home feed; signed out, it's search. The first request leaves
+// before any screen is built, pictures are decoded off the main thread at the size they're shown, and
+// last time's home page is on screen at once.
 
 import UIKit
 
@@ -9,6 +10,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        Warm.start()          // home page 1 and the picture connection start now, in parallel with building the UI
         let bar = UINavigationBarAppearance()
         bar.configureWithOpaqueBackground()
         bar.backgroundColor = .black
@@ -27,8 +29,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // signing in or out swaps the whole root between the tab bar and the welcome screen
         NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: Account.changed, object: nil)
         // the sign-in cookies may already be there from last time
-        Account.refresh()
-        Images.trimDisk()   // keep the on-disk picture cache within its size cap
+        Task { await Account.refresh() }
+        Pictures.shared.trimDisk()
+        FrameMeter.shared.start()
         demo()
         return true
     }
@@ -51,20 +54,24 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let kind = d[..<colon], arg = String(d[d.index(after: colon)...])
         switch kind {
         case "search": nav.pushViewController(Screen.search(arg), animated: false)
-        case "pin":
-            Pinterest.search(arg, bookmark: nil) { r in
-                if case .success(let (pins, _)) = r, let p = pins.first(where: { !$0.title.isEmpty }) ?? pins.first {
-                    nav.pushViewController(PinVC(p), animated: false)
-                }
+        case "pin", "video":
+            Task {
+                guard let page = try? await API.search(arg, scope: kind == "video" ? "videos" : "pins", nil) else { return }
+                let list = kind == "video" ? page.items.filter(\.isVideo) : page.items
+                if let p = list.first(where: { !$0.title.isEmpty }) ?? list.first { nav.pushViewController(PinVC(p), animated: false) }
             }
+        case "diag":
+            nav.pushViewController(Screen.search(arg), animated: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { nav.pushViewController(DiagnosticsVC(), animated: false) }
         default: break
         }
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
-        Images.forget()
+        Player.shared.pause()
+        Pictures.shared.forget()
         malloc_zone_pressure_relief(nil, 0)
     }
 
-    func applicationDidReceiveMemoryWarning(_ application: UIApplication) { Images.forget() }
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) { Pictures.shared.forget() }
 }

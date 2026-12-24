@@ -43,17 +43,19 @@ final class SectionsVC: UITableViewController {
         guard !loading else { return }
         loading = true
         let gen = generation
-        Pinterest.boardSections(boardID: board.id, bookmark: nil) { [weak self] r in
+        Task { [weak self] in
+            let r: Result<[Section], Error>
+            do { r = .success(try await API.boardSections(self?.board.id ?? "")) } catch { r = .failure(error) }
             guard let s = self, gen == s.generation else { return }
             s.loading = false
             s.refreshControl?.endRefreshing()
             switch r {
-            case .success(let (secs, _)):
+            case .success(let secs):
                 s.sections = secs
                 s.note = secs.isEmpty ? "No sections yet. Tap ＋ to make one." : ""
             case .failure(let e):
                 s.sections = []
-                s.note = e.description
+                s.note = describe(e)
             }
             s.tableView.reloadData()
         }
@@ -87,7 +89,7 @@ final class SectionsVC: UITableViewController {
         t.deselectRow(at: ip, animated: true)
         guard !sections.isEmpty, sections.indices.contains(ip.row) else { return }
         let sec = sections[ip.row]
-        let feed = GridVC(sec.title) { bm, done in Pinterest.sectionFeed(sectionID: sec.id, bookmark: bm, done: done) }
+        let feed = GridVC(sec.title) { bm in try await API.sectionFeed(sec.id, bm) }
         feed.pinEditLabel = "Remove from board"   // a section pin is one of your saved pins
         feed.pinEditAllowsMove = true
         navigationController?.pushViewController(feed, animated: true)
@@ -109,8 +111,9 @@ final class SectionsVC: UITableViewController {
         a.addAction(UIAlertAction(title: "Create", style: .default) { [weak self, weak a] _ in
             guard let self = self else { return }
             let name = a?.textFields?.first?.text ?? ""
-            Pinterest.createSection(boardID: self.board.id, name: name) { [weak self] err, _ in
-                if let err = err { self?.say(err) } else { self?.reload() }
+            let id = self.board.id
+            Task { [weak self] in
+                do { try await API.createSection(id, name: name); self?.reload() } catch { self?.say(describe(error)) }
             }
         })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -122,7 +125,9 @@ final class SectionsVC: UITableViewController {
                                  message: "The section goes away. Its pins stay on the board.",
                                  preferredStyle: .actionSheet)
         a.addAction(UIAlertAction(title: "Delete section", style: .destructive) { [weak self] _ in
-            Pinterest.deleteSection(sectionID: sec.id) { err in if let err = err { self?.say(err) } else { self?.reload() } }
+            Task { [weak self] in
+                do { try await API.deleteSection(sec.id); self?.reload() } catch { self?.say(describe(error)) }
+            }
         })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(a, animated: true)

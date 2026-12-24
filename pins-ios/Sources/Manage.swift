@@ -1,318 +1,216 @@
-// Pin and board management that's shared across screens:
-//   • PhotoSaver — save one pin to Photos (photo or video) from anywhere, e.g. a long-press on a grid
-//     tile, without opening the pin. Same full-quality path the pin screen uses.
+// Pin and board management shared across screens:
+//   • PhotoSaver — save one pin to Photos (photo or video) from anywhere, e.g. a long-press on a grid tile.
 //   • BoardMerge — move every pin from one board into another, then remove the emptied board.
 //   • BoardDedup — find pins that are the same image and remove the extras, keeping one of each.
 
-import UIKit
 import Photos
+import UIKit
 
-/// Saves a single pin to Photos. A photo saves the full-resolution original (raw bytes, no re-encode);
-/// a video saves the real MP4. It presents its own small progress/result alerts on the view controller
-/// you hand it, and retains itself until the save finishes so the caller doesn't have to hold it.
-final class PhotoSaver {
-    private static var live: [PhotoSaver] = []          // keeps savers alive while they run (main-thread only)
-    private let pin: Pin
-    private weak var vc: UIViewController?
-    private var dlObs: NSKeyValueObservation?
+/// Fetches bytes from i.pinimg.com / v.pinimg.com: no cache, Safari's name.
+enum Download {
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.httpMaximumConnectionsPerHost = lowRAM ? 6 : 10
+        c.timeoutIntervalForRequest = 30
+        c.httpAdditionalHeaders = ["User-Agent": safariUA]
+        return URLSession(configuration: c)
+    }()
 
-    /// Save `pin` to Photos, showing progress on `vc`. Call on the main queue.
-    static func save(_ pin: Pin, from vc: UIViewController) {
-        let s = PhotoSaver(pin: pin, vc: vc)
-        live.append(s)
-        s.run()
-    }
-
-    private init(pin: Pin, vc: UIViewController) { self.pin = pin; self.vc = vc }
-    private func retire() { PhotoSaver.live.removeAll { $0 === self } }
-
-    /// Show a final message and let go of this saver. Safe from any thread.
-    /// A brief floating toast — nothing to dismiss, so it never interrupts.
-    private func tell(_ t: String) {
-        DispatchQueue.main.async {
-            defer { self.retire() }
-            self.vc?.flash(t)
+    /// The first candidate that comes back as real bytes.
+    static func first(_ candidates: [String]) async -> Data? {
+        for s in candidates {
+            guard let u = URL(string: s), let (d, r) = try? await session.data(from: u) else { continue }
+            if !d.isEmpty, (r as? HTTPURLResponse).map({ (200 ..< 300).contains($0.statusCode) }) ?? false { return d }
         }
+        return nil
     }
 
-    private func run() {
-        if pin.isVideo { saveVideo(); return }
-        var candidates = pin.saveCandidates
-        guard !candidates.isEmpty else { tell("No picture to save."); return }
-        func attempt() {
-            guard !candidates.isEmpty else { tell("Couldn't fetch the picture."); return }
-            let u = candidates.removeFirst()
-            URLSession.shared.dataTask(with: u) { [weak self] d, resp, _ in
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                DispatchQueue.main.async {
-                    guard let self = self else { return }
-                    if let d = d, !d.isEmpty, (200 ..< 300).contains(code) { self.writeToPhotos(d) } else { attempt() }
-                }
-            }.resume()
-        }
-        attempt()
-    }
-
-    private func writeToPhotos(_ data: Data) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
-            guard let self = self else { return }
-            guard status == .authorized || status == .limited else {
-                self.tell("Allow yrs. pins to add to Photos in Settings › Privacy › Photos."); return
-            }
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
-            } completionHandler: { ok, err in
-                self.tell(ok ? "Saved to Photos — full quality." : "Couldn't save: \(err?.localizedDescription ?? "try again").")
-            }
-        }
-    }
-
-    // MARK: video
-
-    private func saveVideo() {
-        if let u = pin.videoFile { downloadVideoFile(u); return }     // direct MP4 — fast path
-        if let hls = pin.hlsURL { assembleHLS(hls); return }          // streaming-only — build an MP4 from HLS
-        tell("This one can't be saved here. Open the pin to watch it.")
-    }
-
-    private func assembleHLS(_ hls: URL) {
-        guard let vc = vc else { retire(); return }
-        let progress = UIAlertController(title: "Saving video", message: "Preparing… 0%", preferredStyle: .alert)
-        progress.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.retire() })
-        vc.present(progress, animated: true)
-        HLSVideo.assemble(hls, progress: { [weak progress] (frac: Double) in
-            progress?.message = "Downloading… \(Int(frac * 100))%"
-        }, done: { [weak self, weak progress, weak vc] (file: URL?, code: String?) in
-            guard let self = self, let vc = vc, vc.presentedViewController === progress else { self?.retire(); return }
-            progress?.dismiss(animated: true) {
-                if let file = file {
-                    if self.looksLikeVideo(file) { self.writeVideoToPhotos(file) }
-                    else { try? FileManager.default.removeItem(at: file); self.tell("Couldn't assemble the video. Open the pin to watch it.") }
-                } else if code == "ts" {
-                    self.tell("This video uses an older streaming format I can't rebuild on the phone. Open the pin to watch it.")
-                } else {
-                    self.tell("Couldn't download the video — try again.")
-                }
-            }
-        })
-    }
-
-    private func downloadVideoFile(_ u: URL) {
-        guard let vc = vc else { retire(); return }
-        let progress = UIAlertController(title: "Saving video", message: "Downloading… 0%", preferredStyle: .alert)
-        progress.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.dlObs = nil; self?.retire() })
-        vc.present(progress, animated: true)
-        let task = URLSession.shared.downloadTask(with: u) { [weak self, weak progress, weak vc] tmp, resp, err in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.dlObs = nil
-                guard let vc = vc, vc.presentedViewController === progress else { self.retire(); return }   // cancelled
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                let type = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? ""
-                progress?.dismiss(animated: true) {
-                    guard let tmp = tmp, err == nil, (200 ..< 300).contains(code) else {
-                        self.tell("Couldn't download the video — \(err?.localizedDescription ?? "try again")."); return
-                    }
-                    guard self.looksLikeVideo(tmp) || type.contains("video") else {
-                        self.tell("That didn't come back as a video. Open the pin to watch it."); return
-                    }
-                    let dest = FileManager.default.temporaryDirectory.appendingPathComponent("yrs-\(UUID().uuidString).mp4")
-                    try? FileManager.default.removeItem(at: dest)
-                    do { try FileManager.default.moveItem(at: tmp, to: dest) } catch { self.tell("Couldn't save the video."); return }
-                    self.writeVideoToPhotos(dest)
-                }
-            }
-        }
-        dlObs = task.progress.observe(\.fractionCompleted) { [weak progress] p, _ in
-            DispatchQueue.main.async { progress?.message = "Downloading… \(Int(p.fractionCompleted * 100))%" }
-        }
-        task.resume()
-    }
-
-    private func writeVideoToPhotos(_ file: URL) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
-            guard let self = self else { try? FileManager.default.removeItem(at: file); return }
-            guard status == .authorized || status == .limited else {
-                try? FileManager.default.removeItem(at: file)
-                self.tell("Allow yrs. pins to add to Photos in Settings › Privacy › Photos."); return
-            }
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: file, options: nil)
-            } completionHandler: { ok, err in
-                try? FileManager.default.removeItem(at: file)
-                self.tell(ok ? "Video saved to Photos." : "Couldn't save: \(err?.localizedDescription ?? "try again").")
-            }
-        }
-    }
-
-    /// A quick check that the download is really an MP4/MOV (an 'ftyp' box near the start).
-    private func looksLikeVideo(_ url: URL) -> Bool {
+    /// Whether a file is really an MP4/MOV (an 'ftyp' box near the start), never an error page.
+    static func looksLikeVideo(_ url: URL) -> Bool {
         guard let h = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? h.close() }
         let b = [UInt8](h.readData(ofLength: 12))
-        guard b.count >= 8 else { return false }
-        return b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70   // "ftyp"
+        return b.count >= 8 && b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70
     }
 }
 
-/// Merge one board into another: page the source board, move every pin into the target, then — only if
-/// every pin moved cleanly — remove the now-empty source. Pinterest calls back on the main queue, so all
-/// of this runs on main; a small amount of moves are kept in flight at once to stay quick but gentle.
+/// Saves a single pin to Photos. A photo saves the full-resolution original (raw bytes, no re-encode); a video
+/// saves the real MP4, or rebuilds one from the stream when that's all there is.
+@MainActor
+enum PhotoSaver {
+    static func save(_ pin: Pin, from vc: UIViewController) {
+        Task { @MainActor [weak vc] in
+            let msg = await run(pin, vc)
+            vc?.flash(msg)
+        }
+    }
+
+    private static func run(_ pin: Pin, _ vc: UIViewController?) async -> String {
+        guard await allowed() else { return "Allow yrs. pins to add to Photos in Settings › Privacy › Photos." }
+        guard let v = pin.video else {
+            guard !pin.saveCandidates.isEmpty else { return "No picture to save." }
+            guard let d = await Download.first(pin.saveCandidates) else { return "Couldn't fetch the picture." }
+            return await write { $0.addResource(with: .photo, data: d, options: nil) } ? "Saved to Photos — full quality." : "Couldn't save. Try again."
+        }
+        let progress = UIAlertController(title: "Saving video", message: "Downloading…", preferredStyle: .alert)
+        let job = Task { () -> String in
+            if let s = v.saveFile, let u = URL(string: s) {
+                guard let (tmp, r) = try? await Download.session.download(from: u),
+                      (r as? HTTPURLResponse).map({ (200 ..< 300).contains($0.statusCode) }) ?? false else {
+                    return "Couldn't download the video. Try again."
+                }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("yrs-\(UUID().uuidString).mp4")
+                try? FileManager.default.moveItem(at: tmp, to: file)
+                return await saveVideoFile(file)
+            }
+            guard let s = v.hls, let u = URL(string: s) else { return "This one can't be saved here." }
+            do {
+                let file = try await HLS.assemble(u) { f in progress.message = "Downloading… \(Int(f * 100))%" }
+                return await saveVideoFile(file)
+            } catch HLS.Failure.ts {
+                return "This video uses an older streaming format I can't rebuild on the phone."
+            } catch {
+                return Task.isCancelled ? "Stopped." : "Couldn't download the video. Try again."
+            }
+        }
+        progress.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in job.cancel() })
+        vc?.present(progress, animated: true)
+        let msg = await job.value
+        if progress.presentingViewController != nil { progress.dismiss(animated: true) }
+        return msg
+    }
+
+    private static func saveVideoFile(_ file: URL) async -> String {
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard Download.looksLikeVideo(file) else { return "That didn't come back as a video." }
+        return await write { $0.addResource(with: .video, fileURL: file, options: nil) } ? "Video saved to Photos." : "Couldn't save. Try again."
+    }
+
+    static func allowed() async -> Bool {
+        let s = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        return s == .authorized || s == .limited
+    }
+
+    /// One Photos transaction.
+    static func write(_ add: @escaping (PHAssetCreationRequest) -> Void) async -> Bool {
+        (try? await PHPhotoLibrary.shared().performChanges { add(PHAssetCreationRequest.forAsset()) }) != nil
+    }
+}
+
+/// Pages through a whole board (up to `cap` pins).
+func allPins(of boardID: String, cap: Int = 5000, progress: @MainActor (Int) -> Void) async throws -> [Pin] {
+    var pins: [Pin] = []
+    var bm: String?
+    repeat {
+        try Task.checkCancellation()
+        let page = try await API.boardFeed(boardID, bm)
+        pins += page.items
+        bm = page.next
+        await progress(pins.count)
+    } while bm != nil && pins.count < cap
+    return pins
+}
+
+/// Merge one board into another: move every pin into the target, then — only if every pin moved — remove the
+/// emptied source. A few moves run at once to stay quick but gentle.
+@MainActor
 final class BoardMerge {
-    private let fromID: String
-    private let toID: String
+    private let fromID: String, toID: String
     private let progress: (String) -> Void
     private let done: (_ moved: Int, _ failed: Int, _ removedSource: Bool, _ error: String?) -> Void
+    private var job: Task<Void, Never>?
 
-    private var pins: [Pin] = []
-    private var moved = 0, failed = 0
-    private var cancelled = false
-    private let cap = 5000
-    private let concurrency = 4
-
-    init(fromBoardID: String, toBoardID: String,
-         progress: @escaping (String) -> Void,
-         done: @escaping (Int, Int, Bool, String?) -> Void) {
-        self.fromID = fromBoardID
-        self.toID = toBoardID
-        self.progress = progress
-        self.done = done
+    init(fromBoardID: String, toBoardID: String, progress: @escaping (String) -> Void, done: @escaping (Int, Int, Bool, String?) -> Void) {
+        fromID = fromBoardID; toID = toBoardID; self.progress = progress; self.done = done
     }
 
-    func cancel() { cancelled = true }
+    func cancel() { job?.cancel() }
 
-    func start() { report("Finding pins…"); gather(nil) }
-
-    private func gather(_ bm: String?) {
-        if cancelled { return moveAll() }
-        Pinterest.boardFeed(boardID: fromID, bookmark: bm) { [weak self] r in
-            guard let self = self else { return }
-            switch r {
-            case .success(let (new, next)):
-                self.pins += new
-                self.report("Finding pins… (\(self.pins.count))")
-                if let next = next, !self.cancelled, self.pins.count < self.cap { self.gather(next) }
-                else { self.moveAll() }
-            case .failure(let e):
-                if self.pins.isEmpty { self.finish(error: e.description) } else { self.moveAll() }
+    func start() {
+        progress("Finding pins…")
+        job = Task { [fromID, toID, progress, done] in
+            let pins: [Pin]
+            do { pins = try await allPins(of: fromID) { progress("Finding pins… (\($0))") } } catch {
+                if !Task.isCancelled { done(0, 0, false, describe(error)) } else { done(0, 0, false, nil) }
+                return
             }
-        }
-    }
-
-    private func moveAll() {
-        let total = pins.count
-        if total == 0 { return afterMoves() }     // nothing to move; an empty source still gets removed
-        var idx = 0, active = 0
-        func launch() {
-            while !cancelled && active < concurrency && idx < pins.count {
-                let pin = pins[idx]; idx += 1; active += 1
-                Pinterest.movePin(pinID: pin.id, toBoardID: toID) { [weak self] err in
-                    guard let self = self else { return }
-                    if err == nil { self.moved += 1 } else { self.failed += 1 }
-                    active -= 1
-                    self.report("Merging… \(self.moved + self.failed) of \(total)")
-                    if (self.cancelled || idx >= self.pins.count) && active == 0 { self.afterMoves() }
-                    else { launch() }
+            var moved = 0, failed = 0
+            await withTaskGroup(of: Bool.self) { g in
+                var next = 0
+                func add() {
+                    guard next < pins.count, !Task.isCancelled else { return }
+                    let p = pins[next]; next += 1
+                    g.addTask { (try? await API.movePin(p.id, to: toID)) != nil }
+                }
+                for _ in 0 ..< 4 { add() }
+                while let ok = await g.next() {
+                    if ok { moved += 1 } else { failed += 1 }
+                    progress("Merging… \(moved + failed) of \(pins.count)")
+                    add()
                 }
             }
-        }
-        launch()
-    }
-
-    /// Remove the source board only if nothing was left behind — so a pin that failed to move is never lost.
-    private func afterMoves() {
-        if !cancelled && failed == 0 {
-            Pinterest.deleteBoard(boardID: fromID) { [weak self] err in
-                self?.finish(error: nil, removedSource: err == nil)
-            }
-        } else {
-            finish(error: nil, removedSource: false)
+            var removed = false
+            if !Task.isCancelled, failed == 0 { removed = (try? await API.deleteBoard(fromID)) != nil }
+            done(moved, failed, removed, nil)
         }
     }
-
-    private func finish(error: String?, removedSource: Bool = false) {
-        DispatchQueue.main.async { self.done(self.moved, self.failed, removedSource, error) }
-    }
-    private func report(_ s: String) { DispatchQueue.main.async { self.progress(s) } }
 }
 
-/// Find pins in a board that are the same image and remove the extras, keeping the first of each. Two pins
-/// are "the same" when their image file (the content-hashed name Pinterest serves at every size) matches,
-/// so it catches re-pins of the same picture even across different sizes. Scan first, then — after the
-/// caller confirms — remove. Runs on the main queue (Pinterest calls back there).
+/// Find pins in a board that are the same image and remove the extras, keeping the first of each. Two pins are
+/// the same when the picture's file name (the same content hash at every size) matches.
+@MainActor
 final class BoardDedup {
     private let boardID: String
-    private var pins: [Pin] = []
     private var extras: [Pin] = []
-    private var removed = 0, failed = 0
-    private var cancelled = false
-    private let cap = 5000
-    private let concurrency = 4
-    private var scanProgress: ((String) -> Void)?
+    private var job: Task<Void, Never>?
 
     init(boardID: String) { self.boardID = boardID }
-    func cancel() { cancelled = true }
+    func cancel() { job?.cancel() }
 
-    /// Page the board and work out which pins are duplicates. `done(count, error)` on the main queue —
-    /// `count` is how many extra copies can be removed.
+    /// `done(count, error)`: how many extra copies can be removed.
     func scan(progress: @escaping (String) -> Void, done: @escaping (Int, String?) -> Void) {
-        scanProgress = progress
-        gather(nil) { [weak self] error in
-            guard let self = self else { return }
-            if let error = error, self.pins.isEmpty { self.main { done(0, error) }; return }
-            var seen = Set<String>(); var dups: [Pin] = []
-            for p in self.pins {
-                guard let key = BoardDedup.identity(p) else { continue }   // no image key (e.g. a video): leave it
-                if seen.contains(key) { dups.append(p) } else { seen.insert(key) }
+        job = Task { [boardID] in
+            do {
+                let pins = try await allPins(of: boardID) { progress("Scanning… (\($0))") }
+                var seen = Set<String>()
+                self.extras = pins.filter { p in
+                    guard let key = BoardDedup.identity(p) else { return false }
+                    return !seen.insert(key).inserted
+                }
+                done(self.extras.count, nil)
+            } catch {
+                done(0, Task.isCancelled ? nil : describe(error))
             }
-            self.extras = dups
-            self.main { done(dups.count, nil) }
         }
     }
 
-    /// Remove the duplicates found by `scan`, keeping the first of each. `done(removed, failed)` on main.
+    /// Removes the duplicates `scan` found. `done(removed, failed)`.
     func removeFound(progress: @escaping (String) -> Void, done: @escaping (Int, Int) -> Void) {
-        let total = extras.count
-        if total == 0 || cancelled { main { done(0, 0) }; return }
-        var idx = 0, active = 0
-        func launch() {
-            while !cancelled && active < concurrency && idx < extras.count {
-                let pin = extras[idx]; idx += 1; active += 1
-                Pinterest.deletePin(pinID: pin.id) { [weak self] err in
-                    guard let self = self else { return }
-                    if err == nil { self.removed += 1 } else { self.failed += 1 }
-                    active -= 1
-                    progress("Removing… \(self.removed + self.failed) of \(total)")
-                    if (self.cancelled || idx >= self.extras.count) && active == 0 { self.main { done(self.removed, self.failed) } }
-                    else { launch() }
+        let list = extras
+        job = Task {
+            var removed = 0, failed = 0
+            await withTaskGroup(of: Bool.self) { g in
+                var next = 0
+                func add() {
+                    guard next < list.count, !Task.isCancelled else { return }
+                    let p = list[next]; next += 1
+                    g.addTask { (try? await API.deletePin(p.id)) != nil }
+                }
+                for _ in 0 ..< 4 { add() }
+                while let ok = await g.next() {
+                    if ok { removed += 1 } else { failed += 1 }
+                    progress("Removing… \(removed + failed) of \(list.count)")
+                    add()
                 }
             }
-        }
-        launch()
-    }
-
-    private func gather(_ bm: String?, done: @escaping (String?) -> Void) {
-        if cancelled { return done(nil) }
-        scanProgress?("Scanning… (\(pins.count))")
-        Pinterest.boardFeed(boardID: boardID, bookmark: bm) { [weak self] r in
-            guard let self = self else { return }
-            switch r {
-            case .success(let (new, next)):
-                self.pins += new
-                if let next = next, !self.cancelled, self.pins.count < self.cap { self.gather(next, done: done) }
-                else { done(nil) }
-            case .failure(let e):
-                done(e.description)
-            }
+            done(removed, failed)
         }
     }
 
-    /// The image's content identity: the file name Pinterest serves (same hash at every size), so the
-    /// 236x thumbnail and the original share it. Nil when the pin has no still image.
-    static func identity(_ p: Pin) -> String? {
-        guard let (u, _) = p.gridImage("236x") else { return nil }
-        return u.deletingPathExtension().lastPathComponent
+    nonisolated static func identity(_ p: Pin) -> String? {
+        guard let u = p.gridPicture(sharp: false)?.url, let url = URL(string: u) else { return nil }
+        return url.deletingPathExtension().lastPathComponent
     }
-
-    private func main(_ f: @escaping () -> Void) { DispatchQueue.main.async(execute: f) }
 }

@@ -40,10 +40,10 @@ final class ScopedSearchVC: UIViewController {
         let q = query
         let vc: UIViewController
         switch i {
-        case 1: vc = BoardsGridVC(title: "Boards") { bm, done in Pinterest.searchBoards(q, bookmark: bm, done: done) }
-        case 2: vc = PeopleVC { bm, done in Pinterest.searchPeople(q, bookmark: bm, done: done) }
-        case 3: vc = GridVC("Videos") { bm, done in Pinterest.search(q, scope: "videos", bookmark: bm, done: done) }
-        default: vc = GridVC("Pins") { bm, done in Pinterest.search(q, scope: "pins", bookmark: bm, done: done) }
+        case 1: vc = BoardsGridVC(title: "Boards") { bm in try await API.searchBoards(q, bm) }
+        case 2: vc = PeopleVC { bm in try await API.searchPeople(q, bm) }
+        case 3: vc = GridVC("Videos") { bm in try await API.search(q, scope: "videos", bm) }
+        default: vc = GridVC("Pins") { bm in try await API.search(q, scope: "pins", bm) }
         }
         built[i] = vc
         return vc
@@ -73,7 +73,7 @@ final class ScopedSearchVC: UIViewController {
 
 /// A two-column grid of boards from any source (here: a boards search). Tapping one opens its pins.
 final class BoardsGridVC: UICollectionViewController, UICollectionViewDelegateFlowLayout {
-    typealias Fetch = (_ bookmark: String?, _ done: @escaping (Result<([Board], String?), APIError>) -> Void) -> Void
+    typealias Fetch = (_ bookmark: String?) async throws -> Page<Board>
 
     private let fetch: Fetch
     private var boards: [Board] = []
@@ -122,11 +122,15 @@ final class BoardsGridVC: UICollectionViewController, UICollectionViewDelegateFl
         loading = true
         if boards.isEmpty { note.text = "Loading…" }
         let gen = generation
-        fetch(first ? nil : bookmark) { [weak self] r in
+        let bm0 = first ? nil : bookmark
+        Task { [weak self] in
+            let r: Result<Page<Board>, Error>
+            do { r = .success(try await self?.fetch(bm0) ?? Page(items: [], next: nil)) } catch { r = .failure(error) }
             guard let s = self, gen == s.generation else { return }
             s.loading = false
             switch r {
-            case .success(let (bs, bm)):
+            case .success(let page):
+                let bs = page.items, bm = page.next
                 if first { s.boards = bs } else { s.boards += bs }
                 s.bookmark = bm
                 s.more = bm != nil && !bs.isEmpty
@@ -135,7 +139,7 @@ final class BoardsGridVC: UICollectionViewController, UICollectionViewDelegateFl
             case .failure(let e):
                 if first { s.boards = []; s.collectionView.reloadData() }
                 s.more = false
-                s.note.text = s.boards.isEmpty ? e.description : nil
+                s.note.text = s.boards.isEmpty ? describe(e) : nil
             }
         }
     }
@@ -159,12 +163,12 @@ final class BoardsGridVC: UICollectionViewController, UICollectionViewDelegateFl
 
     override func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
         let b = boards[ip.item]
-        navigationController?.pushViewController(GridVC(b.name) { bm, done in Pinterest.boardFeed(boardID: b.id, bookmark: bm, done: done) }, animated: true)
+        navigationController?.pushViewController(GridVC(b.name) { bm in try await API.boardFeed(b.id, bm) }, animated: true)
     }
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        Images.forget()
+        Pictures.shared.forget()
     }
 }
 
@@ -172,7 +176,7 @@ final class BoardsGridVC: UICollectionViewController, UICollectionViewDelegateFl
 
 /// A list of people from a people search. Tapping one opens that person's pins.
 final class PeopleVC: UITableViewController {
-    typealias Fetch = (_ bookmark: String?, _ done: @escaping (Result<([Person], String?), APIError>) -> Void) -> Void
+    typealias Fetch = (_ bookmark: String?) async throws -> Page<Person>
 
     private let fetch: Fetch
     private var people: [Person] = []
@@ -212,11 +216,15 @@ final class PeopleVC: UITableViewController {
         guard more, !loading else { return }
         loading = true
         let gen = generation
-        fetch(first ? nil : bookmark) { [weak self] r in
+        let bm0 = first ? nil : bookmark
+        Task { [weak self] in
+            let r: Result<Page<Person>, Error>
+            do { r = .success(try await self?.fetch(bm0) ?? Page(items: [], next: nil)) } catch { r = .failure(error) }
             guard let s = self, gen == s.generation else { return }
             s.loading = false
             switch r {
-            case .success(let (ps, bm)):
+            case .success(let page):
+                let ps = page.items, bm = page.next
                 if first { s.people = ps } else { s.people += ps }
                 s.bookmark = bm
                 s.more = bm != nil && !ps.isEmpty
@@ -225,7 +233,7 @@ final class PeopleVC: UITableViewController {
             case .failure(let e):
                 if first { s.people = []; s.tableView.reloadData() }
                 s.more = false
-                s.note = s.people.isEmpty ? e.description : ""
+                s.note = s.people.isEmpty ? describe(e) : ""
                 s.tableView.reloadData()
             }
         }
@@ -258,7 +266,7 @@ final class PeopleVC: UITableViewController {
         guard !people.isEmpty, people.indices.contains(ip.row) else { return }
         let name = people[ip.row].username
         guard !name.isEmpty else { return }
-        navigationController?.pushViewController(GridVC("@" + name) { bm, done in Pinterest.user(name, bookmark: bm, done: done) }, animated: true)
+        navigationController?.pushViewController(GridVC("@" + name) { bm in try await API.user(name, bm) }, animated: true)
     }
 }
 
@@ -267,16 +275,13 @@ final class PersonCell: UITableViewCell {
     private let avatar = UIImageView()
     private let name = UILabel()
     private let sub = UILabel()
-    private var task: URLSessionDataTask?
-    private var url: URL?
+    private var task: Task<Void, Never>?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = .black
         let bg = UIView(); bg.backgroundColor = Style.card; selectedBackgroundView = bg
-        avatar.contentMode = .scaleAspectFill
-        avatar.clipsToBounds = true
-        avatar.backgroundColor = Style.card
+        avatar.contentMode = .scaleToFill
         contentView.addSubview(avatar)
         name.font = .systemFont(ofSize: 16, weight: .semibold)
         name.textColor = .white
@@ -292,7 +297,6 @@ final class PersonCell: UITableViewCell {
         super.layoutSubviews()
         let s: CGFloat = 48
         avatar.frame = CGRect(x: 16, y: (contentView.bounds.height - s) / 2, width: s, height: s)
-        avatar.layer.cornerRadius = s / 2
         let x = 16 + s + 14
         name.frame = CGRect(x: x, y: 16, width: contentView.bounds.width - x - 16, height: 20)
         sub.frame = CGRect(x: x, y: 38, width: contentView.bounds.width - x - 16, height: 18)
@@ -305,11 +309,12 @@ final class PersonCell: UITableViewCell {
         var bits: [String] = ["@\(p.username)"]
         if p.followers > 0 { bits.append("\(Format.compact(p.followers)) followers") }
         sub.text = bits.joined(separator: "  ·  ")
-        guard let u = p.image else { url = nil; return }
-        url = u
-        task = Images.thumb(u, side: 120) { [weak self] img in
-            guard let s = self, s.url == u else { return }
-            s.avatar.image = img
+        guard let u = p.image else { return }
+        let r = PictureRequest.tile(u, size: CGSize(width: 48, height: 48), corner: 24, scale: UIScreen.main.scale)
+        if let img = Pictures.shared.cached(r) { avatar.image = img; return }
+        task = Task { [weak self] in
+            guard let img = await Pictures.shared.load(r), !Task.isCancelled else { return }
+            self?.avatar.image = img
         }
     }
 
@@ -317,7 +322,6 @@ final class PersonCell: UITableViewCell {
         super.prepareForReuse()
         task?.cancel()
         task = nil
-        url = nil
         avatar.image = nil
     }
 }

@@ -1,7 +1,6 @@
 // The screens: the home feed (main), welcome and sign-in, search, one pin, and pictures full screen.
 
 import AVKit
-import Photos
 import UIKit
 import WebKit
 
@@ -13,15 +12,17 @@ enum Screen {
         ScopedSearchVC(q)
     }
 
-    /// The app's root: signed in, a Pinterest-style tab bar (Home · Search · Boards · You); signed
-    /// out, the welcome screen.
+    /// The app's root: signed in, a tab bar (Home · Search · Boards · You); signed out, the welcome screen.
     static func root() -> UIViewController {
         Account.isSignedIn ? MainTabs() : UINavigationController(rootViewController: WelcomeVC())
     }
 }
 
-/// The bottom tab bar — Home · Search · Boards · You — each its own navigation stack.
+/// The bottom tab bar — Home · Search · Boards · You — each its own navigation stack. If Pinterest stops
+/// accepting your sign-in, a slim banner above the tabs offers a fresh one (nothing signs you out silently).
 final class MainTabs: UITabBarController {
+    private let banner = UIButton(type: .system)
+
     override func viewDidLoad() {
         super.viewDidLoad()
         viewControllers = [
@@ -34,9 +35,34 @@ final class MainTabs: UITabBarController {
         a.configureWithOpaqueBackground()
         a.backgroundColor = .black
         tabBar.standardAppearance = a
-        if #available(iOS 15.0, *) { tabBar.scrollEdgeAppearance = a }
+        tabBar.scrollEdgeAppearance = a
         tabBar.tintColor = Style.accent
         tabBar.unselectedItemTintColor = Style.dim
+
+        banner.setTitle("Your Pinterest sign-in expired. Tap to sign in again.", for: .normal)
+        banner.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        banner.titleLabel?.numberOfLines = 2
+        banner.titleLabel?.textAlignment = .center
+        banner.setTitleColor(.white, for: .normal)
+        banner.backgroundColor = Style.accent
+        banner.isHidden = !Account.expired
+        banner.addTarget(self, action: #selector(signInAgain), for: .touchUpInside)
+        view.addSubview(banner)
+        NotificationCenter.default.addObserver(self, selector: #selector(expiryChanged), name: Account.expiryChanged, object: nil)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        banner.frame = CGRect(x: 0, y: tabBar.frame.minY - 44, width: view.bounds.width, height: 44)
+        view.bringSubviewToFront(banner)
+    }
+
+    @objc private func expiryChanged() { banner.isHidden = !Account.expired }
+
+    @objc private func signInAgain() {
+        let nav = UINavigationController(rootViewController: LoginVC())
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
     }
 
     private func tab(_ vc: UIViewController, _ title: String, _ icon: String) -> UINavigationController {
@@ -47,36 +73,76 @@ final class MainTabs: UITabBarController {
     }
 }
 
-/// Signed in: your own Pinterest home feed, the main screen.
+/// Signed in: your own Pinterest home feed, the main screen. It opens with last time's first page while the
+/// fresh one (already requested at launch) arrives.
 final class HomeFeedVC: GridVC {
     init() {
-        super.init("Home") { bm, done in Pinterest.home(bookmark: bm, done: done) }
+        super.init("Home") { bm in
+            if let bm { return try await API.home(bm) }
+            return try await Warm.freshHome()
+        }
+        seed = { await Warm.cachedHome() }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// The "You" tab: your own pins, with a Sign-out in the corner.
+/// The "You" tab: your own pins, with Account (Diagnostics, Sign out) in the corner.
 final class ProfileVC: GridVC {
     init() {
-        super.init("You") { bm, done in Pinterest.myPins(bookmark: bm, done: done) }
+        super.init("You") { bm in try await API.myPins(bm) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        pinEditLabel = "Unsave"        // long-press any of your saved pins to unsave it
+        pinEditLabel = "Unsave"
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Account", style: .plain, target: self, action: #selector(account))
-        Account.whoami { [weak self] name in if let n = name, !n.isEmpty { self?.title = "@" + n } }
+        Task { [weak self] in
+            if let n = await Account.whoami(), !n.isEmpty { self?.title = "@" + n }
+        }
     }
 
     @objc private func account() {
         let a = UIAlertController(title: "Account", message: nil, preferredStyle: .actionSheet)
-        a.addAction(UIAlertAction(title: "Sign out", style: .destructive) { _ in Account.signOut() })
+        a.addAction(UIAlertAction(title: "Diagnostics", style: .default) { [weak self] _ in
+            self?.navigationController?.pushViewController(DiagnosticsVC(), animated: true)
+        })
+        a.addAction(UIAlertAction(title: "Sign out", style: .destructive) { _ in Task { await Account.signOut() } })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
         present(a, animated: true)
+    }
+}
+
+/// What the app measured: request times, first pins, video start, scrolling smoothness.
+final class DiagnosticsVC: UIViewController {
+    private let text = UITextView()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Diagnostics"
+        view.backgroundColor = .black
+        text.backgroundColor = .black
+        text.textColor = Style.text
+        text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        text.isEditable = false
+        text.frame = view.bounds
+        text.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(text)
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .action, target: self, action: #selector(share))
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        text.text = Diag.report
+    }
+
+    @objc private func share() {
+        let s = UIActivityViewController(activityItems: [Diag.report], applicationActivities: nil)
+        s.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+        present(s, animated: true)
     }
 }
 
@@ -123,7 +189,6 @@ final class WelcomeVC: UIViewController, UISearchBarDelegate {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let w = view.bounds.width, cx = w / 2
-        // the block sits a little above centre, which reads as more composed than dead-centre
         let mid = view.bounds.height * 0.34
         title1.frame = CGRect(x: 0, y: mid, width: w, height: 60)
         subtitle.frame = CGRect(x: 24, y: mid + 66, width: w - 48, height: 24)
@@ -152,7 +217,7 @@ final class WelcomeVC: UIViewController, UISearchBarDelegate {
     }
 }
 
-/// A plain search-bar screen, pushed from the home feed's magnifier.
+/// A plain search-bar screen (the Search tab).
 final class SearchVC: UIViewController, UISearchBarDelegate {
     private let bar = UISearchBar()
 
@@ -190,9 +255,12 @@ final class SearchVC: UIViewController, UISearchBarDelegate {
     }
 }
 
-/// Pinterest's own sign-in page. Your password goes only to Pinterest; this app keeps no copy.
+/// Pinterest's own sign-in page. Your password goes only to Pinterest; this app keeps no copy. It notices the
+/// moment you're signed in (it watches for the login cookie), so there's no hunting for a Done button.
 final class LoginVC: UIViewController, WKNavigationDelegate {
-    private var web: WKWebView!
+    private var web: WKWebView?
+    private var poll: Task<Void, Never>?
+    private let hint = UILabel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -200,44 +268,71 @@ final class LoginVC: UIViewController, WKNavigationDelegate {
         view.backgroundColor = .black
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .default()
-        web = WKWebView(frame: view.bounds, configuration: c)
-        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        web.navigationDelegate = self
-        view.addSubview(web)
-        web.load(URLRequest(url: URL(string: "https://www.pinterest.com/login/")!))
+        let w = WKWebView(frame: .zero, configuration: c)
+        w.navigationDelegate = self
+        w.isOpaque = false
+        w.backgroundColor = .black
+        view.addSubview(w)
+        web = w
+        hint.text = "Sign in with your email and password."
+        hint.font = .systemFont(ofSize: 13)
+        hint.textColor = Style.dim
+        hint.textAlignment = .center
+        hint.backgroundColor = .black
+        view.addSubview(hint)
+        w.load(URLRequest(url: URL(string: "https://www.pinterest.com/login/")!))
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Cancel", style: .plain, target: self, action: #selector(cancel))
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Done", style: .done, target: self, action: #selector(done))
-    }
-
-    // after each page settles, check whether the login cookies are now set
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        Account.refresh { [weak self] yes in if yes { self?.finish() } }
-    }
-
-    @objc private func cancel() { dismiss(animated: true) }
-
-    @objc private func done() {
-        Account.refresh { [weak self] yes in
-            if yes { self?.finish() } else {
-                let a = UIAlertController(title: "Not signed in yet", message: "Sign in on the page first, then tap Done.", preferredStyle: .alert)
-                a.addAction(UIAlertAction(title: "OK", style: .default))
-                self?.present(a, animated: true)
+        poll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if await Account.refresh() { self?.finish(); return }
             }
         }
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let top = view.safeAreaInsets.top
+        hint.frame = CGRect(x: 0, y: top, width: view.bounds.width, height: 30)
+        web?.frame = CGRect(x: 0, y: top + 30, width: view.bounds.width, height: view.bounds.height - top - 30)
+    }
+
+    /// Only web pages open here; app links (and anything that isn't http/https) are blocked.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let scheme = action.request.url?.scheme?.lowercased() ?? ""
+        decisionHandler(scheme == "https" || scheme == "http" || scheme == "about" ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { [weak self] in if await Account.refresh() { self?.finish() } }
+    }
+
+    @objc private func cancel() { poll?.cancel(); dismiss(animated: true) }
+
+    @objc private func done() {
+        Task { [weak self] in
+            if await Account.refresh() { self?.finish(); return }
+            let a = UIAlertController(title: "Not signed in yet", message: "Sign in on the page first.", preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "OK", style: .default))
+            self?.present(a, animated: true)
+        }
+    }
+
     private func finish() {
-        web.navigationDelegate = nil
+        guard web != nil else { return }
+        poll?.cancel()
+        web?.navigationDelegate = nil
         web = nil
+        UserDefaults.standard.removeObject(forKey: "username")
         dismiss(animated: true)
     }
 }
 
 // MARK: - one pin
 
-// MARK: - one pin
-
-/// A pin: its picture and details sit in the header, and similar pins fill the grid below.
+/// A pin: its picture (or its video, playing right there) and details sit in the header, and similar pins fill
+/// the grid below.
 final class PinVC: GridVC {
     private let pin: Pin
     private let head: PinHeader
@@ -245,55 +340,56 @@ final class PinVC: GridVC {
     init(_ p: Pin) {
         pin = p
         head = PinHeader(p)
-        // "More like this" is Pinterest's own related feed. If that comes back empty (e.g. a pin whose
-        // id is one of the new search tokens Pinterest won't resolve) we fall back to a word search, so
-        // it's never worse than before and genuinely right when related works.
         let query = !p.title.isEmpty ? p.title : (!p.board.isEmpty ? p.board : p.about)
-        super.init(p.user.isEmpty ? "Pin" : p.user) { bm, done in
-            PinVC.moreLikeThis(p, query: query, bookmark: bm, done: done)
-        }
+        super.init(p.user.isEmpty ? "Pin" : p.user) { bm in try await PinVC.moreLikeThis(p, query: query, bm) }
         headerView = head
         head.onPicture = { [weak self] in self?.openPicture() }
         head.onUser = { [weak self] in self?.openUser() }
+        head.onFullScreen = { [weak self] in if let self { Player.shared.fullScreen(from: self) } }
     }
 
-    /// Related pins for the grid. The source is tagged into the bookmark ("R:" related, "S:" search)
-    /// so paging stays on whichever one answered; search is used only when related's first page is empty.
-    private static func moreLikeThis(_ p: Pin, query: String, bookmark: String?, done: @escaping (Result<([Pin], String?), APIError>) -> Void) {
-        func tag(_ list: [Pin], _ next: String?, _ t: String) -> ([Pin], String?) {
-            (list.filter { $0.id != p.id }, next.map { t + $0 })
+    /// Related pins for the grid, tagged in the bookmark ("R:" related, "S:" search) so paging stays on whichever
+    /// answered. Search is used when related has nothing (signed-out pins with new-style ids, or an error).
+    private static func moreLikeThis(_ p: Pin, query: String, _ bookmark: String?) async throws -> Page<Pin> {
+        func tag(_ page: Page<Pin>, _ t: String) -> Page<Pin> {
+            Page(items: page.items.filter { $0.id != p.id }, next: page.next.map { t + $0 })
         }
-        func search(_ bm: String?) {
-            if query.trimmingCharacters(in: .whitespaces).isEmpty { done(.success(([], nil))); return }
-            Pinterest.search(query, bookmark: bm) { r in done(r.map { tag($0.0, $0.1, "S:") }) }
+        func search(_ bm: String?) async throws -> Page<Pin> {
+            if query.trimmingCharacters(in: .whitespaces).isEmpty { return Page(items: [], next: nil) }
+            return tag(try await API.search(query, bm), "S:")
         }
         if let bm = bookmark {
-            if bm.hasPrefix("S:") { search(String(bm.dropFirst(2))) }
-            else { Pinterest.related(pinID: p.id, bookmark: bm.hasPrefix("R:") ? String(bm.dropFirst(2)) : bm) { r in done(r.map { tag($0.0, $0.1, "R:") }) } }
-            return
+            if bm.hasPrefix("S:") { return try await search(String(bm.dropFirst(2))) }
+            return tag(try await API.related(p, bm.hasPrefix("R:") ? String(bm.dropFirst(2)) : bm), "R:")
         }
-        Pinterest.related(pinID: p.id, bookmark: nil) { r in
-            if case .success(let (list, next)) = r, !list.filter({ $0.id != p.id }).isEmpty {
-                done(.success(tag(list, next, "R:")))
-            } else {
-                search(nil)   // related had nothing (or errored) — fall back to a word search
-            }
-        }
+        if let page = try? await API.related(p, nil), page.items.contains(where: { $0.id != p.id }) { return tag(page, "R:") }
+        return try await search(nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // a plain custom button, so no system background sits behind the dots
         let b = UIButton(type: .system)
         b.setTitle("⋯", for: .normal)
         b.titleLabel?.font = .systemFont(ofSize: 28, weight: .regular)
         b.tintColor = .white
         b.backgroundColor = .clear
         b.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+        b.accessibilityLabel = "More"
         b.addTarget(self, action: #selector(menu), for: .touchUpInside)
         navigationItem.rightBarButtonItem = UIBarButtonItem(customView: b)
+        Player.shared.onError = { [weak self] msg in self?.flash(msg) }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if pin.isVideo { head.startVideo() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if pin.isVideo, presentedViewController == nil { head.stopVideo() }
     }
 
     /// The ⋯ menu: everything you can do with the pin, kept out of the way.
@@ -302,216 +398,94 @@ final class PinVC: GridVC {
         if Account.isSignedIn {
             a.addAction(UIAlertAction(title: "Save to board", style: .default) { [weak self] _ in self?.pickBoardAndSave() })
         }
-        a.addAction(UIAlertAction(title: pin.isVideo ? "Save video to Photos" : "Save to Photos", style: .default) { [weak self] _ in self?.save() })
+        a.addAction(UIAlertAction(title: pin.isVideo ? "Save video to Photos" : "Save to Photos", style: .default) { [weak self] _ in
+            guard let self else { return }
+            PhotoSaver.save(self.pin, from: self)
+        })
+        if let link = pin.linkURL {
+            a.addAction(UIAlertAction(title: "Open link", style: .default) { _ in UIApplication.shared.open(link) })
+        }
+        if let page = pin.page {
+            a.addAction(UIAlertAction(title: "Open in Pinterest", style: .default) { _ in UIApplication.shared.open(page) })
+        }
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
         present(a, animated: true)
     }
 
-    /// Pick one of your boards, then repin onto it.
     private func pickBoardAndSave() {
+        let id = pin.id
         let picker = BoardPickerVC { [weak self] board in
-            guard let self = self, let board = board else { return }
-            Pinterest.save(pinID: self.pin.id, boardID: board.id) { [weak self] err in
-                self?.tell(err == nil ? "Saved to \(board.name)." : "Couldn't save — \(err!)")
+            guard let board else { return }
+            Task { [weak self] in
+                do { try await API.save(id, to: board.id); self?.flash("Saved to \(board.name).") }
+                catch { self?.flash("Couldn't save — \(describe(error))") }
             }
         }
         present(UINavigationController(rootViewController: picker), animated: true)
     }
 
     private func openPicture() {
-        if let v = pin.video { play(v); return }
-        let imgs = pin.allImages()
+        if pin.isVideo { Player.shared.toggle(); return }
+        let imgs = pin.viewerURLs
         if !imgs.isEmpty { present(ViewerVC(imgs), animated: true) }
-    }
-
-    private func play(_ u: URL) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        let p = AVPlayerViewController()
-        p.player = AVPlayer(url: u)
-        present(p, animated: true) { p.player?.play() }
     }
 
     private func openUser() {
         let name = pin.user
         guard !name.isEmpty else { return }
-        navigationController?.pushViewController(GridVC("@" + name) { bm, done in Pinterest.user(name, bookmark: bm, done: done) }, animated: true)
-    }
-
-    private var dlObs: NSKeyValueObservation?
-
-    /// Save to Photos: a video pin saves the actual video (720p MP4), a photo pin saves the
-    /// full-resolution original. Video is detected by the video_list, not the unreliable is_video flag.
-    private func save() {
-        if pin.isVideo { saveVideo(); return }
-        var candidates = pin.saveCandidates
-        guard !candidates.isEmpty else { tell("No picture to save."); return }
-        func attempt() {
-            guard !candidates.isEmpty else { tell("Couldn't fetch the picture."); return }
-            let u = candidates.removeFirst()
-            URLSession.shared.dataTask(with: u) { [weak self] d, resp, _ in
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                DispatchQueue.main.async {
-                    guard let self = self else { return }
-                    if let d = d, !d.isEmpty, (200 ..< 300).contains(code) { self.writeToPhotos(d) } else { attempt() }
-                }
-            }.resume()
-        }
-        attempt()
-    }
-
-    private func writeToPhotos(_ data: Data) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
-            guard status == .authorized || status == .limited else {
-                DispatchQueue.main.async { self?.tell("Allow yrs. pins to add photos in Settings › Privacy › Photos.") }
-                return
-            }
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
-            } completionHandler: { ok, err in
-                DispatchQueue.main.async { self?.tell(ok ? "Saved to Photos — full quality." : "Couldn't save: \(err?.localizedDescription ?? "try again").") }
-            }
-        }
-    }
-
-    /// Downloads the video's MP4 and saves it to Photos as a video (not the thumbnail). Pinterest's
-    /// MP4 is a clean 720p copy, so this is one download with no conversion. HLS-only pins can't be saved.
-    private func saveVideo() {
-        if let u = pin.videoFile { downloadVideoFile(u); return }     // direct MP4 — fast path
-        if let hls = pin.hlsURL { assembleHLS(hls); return }          // streaming-only — build an MP4 from HLS
-        tell("This one can't be saved. Tap the picture to watch it, or open it in Pinterest.")
-    }
-
-    /// Streaming-only pins: assemble the HLS stream's fragments into one lossless MP4, then save it.
-    private func assembleHLS(_ hls: URL) {
-        let progress = UIAlertController(title: "Saving video", message: "Preparing… 0%", preferredStyle: .alert)
-        progress.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(progress, animated: true)
-        HLSVideo.assemble(hls, progress: { [weak progress] (frac: Double) in
-            progress?.message = "Downloading… \(Int(frac * 100))%"
-        }, done: { [weak self] (file: URL?, code: String?) in
-            guard let self = self, self.presentedViewController === progress else { return }   // cancelled
-            progress.dismiss(animated: true) {
-                if let file = file {
-                    if self.looksLikeVideo(file) { self.writeVideoToPhotos(file) }
-                    else { try? FileManager.default.removeItem(at: file); self.tell("Couldn't assemble the video. Try opening it in Pinterest.") }
-                } else if code == "ts" {
-                    self.tell("This video uses an older streaming format I can't rebuild on the phone. Tap the picture to watch it, or open it in Pinterest.")
-                } else {
-                    self.tell("Couldn't download the video — try again, or open it in Pinterest.")
-                }
-            }
-        })
-    }
-
-    /// A pin that has a direct MP4: download it and save (one file, fastest).
-    private func downloadVideoFile(_ u: URL) {
-        let progress = UIAlertController(title: "Saving video", message: "Downloading… 0%", preferredStyle: .alert)
-        progress.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.dlObs = nil })
-        present(progress, animated: true)
-        let task = URLSession.shared.downloadTask(with: u) { [weak self] tmp, resp, err in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.dlObs = nil
-                guard self.presentedViewController === progress else { return }   // cancelled or dismissed
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                let type = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? ""
-                progress.dismiss(animated: true) {
-                    guard let tmp = tmp, err == nil, (200 ..< 300).contains(code) else {
-                        self.tell("Couldn't download the video — \(err?.localizedDescription ?? "try again, or open it in Pinterest").")
-                        return
-                    }
-                    guard self.looksLikeVideo(tmp) || type.contains("video") else {
-                        self.tell("That didn't come back as a video. Try opening it in Pinterest.")
-                        return
-                    }
-                    let dest = FileManager.default.temporaryDirectory.appendingPathComponent("yrs-\(UUID().uuidString).mp4")
-                    try? FileManager.default.removeItem(at: dest)
-                    do { try FileManager.default.moveItem(at: tmp, to: dest) } catch { self.tell("Couldn't save the video."); return }
-                    self.writeVideoToPhotos(dest)
-                }
-            }
-        }
-        dlObs = task.progress.observe(\.fractionCompleted) { p, _ in
-            DispatchQueue.main.async { progress.message = "Downloading… \(Int(p.fractionCompleted * 100))%" }
-        }
-        task.resume()
-    }
-
-    private func writeVideoToPhotos(_ file: URL) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
-            guard status == .authorized || status == .limited else {
-                try? FileManager.default.removeItem(at: file)
-                DispatchQueue.main.async { self?.tell("Allow yrs. pins to add to Photos in Settings › Privacy › Photos.") }
-                return
-            }
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: file, options: nil)
-            } completionHandler: { ok, err in
-                try? FileManager.default.removeItem(at: file)
-                DispatchQueue.main.async { self?.tell(ok ? "Video saved to Photos." : "Couldn't save: \(err?.localizedDescription ?? "try again").") }
-            }
-        }
-    }
-
-    /// A quick check that the download is really an MP4/MOV (an 'ftyp' box near the start), so we never
-    /// hand Photos a stray HTML error page or playlist.
-    private func looksLikeVideo(_ url: URL) -> Bool {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? h.close() }
-        let b = [UInt8](h.readData(ofLength: 12))
-        guard b.count >= 8 else { return false }
-        return b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70   // "ftyp"
-    }
-
-    private func tell(_ t: String) {
-        flash(t)   // non-blocking toast, no OK to tap
+        navigationController?.pushViewController(GridVC("@" + name) { bm in try await API.user(name, bm) }, animated: true)
     }
 }
 
-/// The picture and details shown above the similar-pins grid on a pin screen.
+/// The picture (or the playing video) and details shown above the similar-pins grid on a pin screen.
 final class PinHeader: UIView, GridHeader {
     private let pin: Pin
     private let picture = UIImageView()
-    private let badge = UILabel()
+    private var video: InlineVideoView?
+    private let expand = UIButton(type: .system)
     private let count = UILabel()
     private let stack = UIStackView()
     private var shownPictureFor = -1
+    private var pictureTask: Task<Void, Never>?
 
     var onPicture: (() -> Void)?
     var onUser: (() -> Void)?
-    var onLink: (() -> Void)?
-    var onSave: (() -> Void)?
-    var onPinterest: (() -> Void)?
+    var onFullScreen: (() -> Void)?
 
     init(_ p: Pin) {
         pin = p
         super.init(frame: .zero)
         picture.contentMode = .scaleAspectFit
-        picture.backgroundColor = p.color
-        picture.clipsToBounds = true
+        picture.backgroundColor = p.placeholder
         picture.layer.cornerRadius = 20
+        picture.layer.cornerCurve = .continuous
+        picture.clipsToBounds = true                     // one view, not scrolling with dozens: fine
         picture.isUserInteractionEnabled = true
         picture.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapPicture)))
+        picture.accessibilityLabel = p.isVideo ? "Video. Tap to pause or play." : "Picture. Tap to view full screen."
+        picture.isAccessibilityElement = true
         addSubview(picture)
-        if p.video != nil {
-            badge.text = "  ▶  "
-            badge.font = .systemFont(ofSize: 18, weight: .bold)
-            badge.textColor = .white
-            badge.backgroundColor = UIColor(white: 0, alpha: 0.55)
-            badge.textAlignment = .center
-            badge.layer.cornerRadius = 22
-            badge.clipsToBounds = true
-            picture.addSubview(badge)
+        if p.isVideo {
+            let v = InlineVideoView()
+            v.isUserInteractionEnabled = false
+            picture.addSubview(v)
+            video = v
+            expand.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
+            expand.tintColor = .white
+            expand.layer.backgroundColor = UIColor(white: 0, alpha: 0.55).cgColor
+            expand.layer.cornerRadius = 18
+            expand.accessibilityLabel = "Full screen"
+            expand.addTarget(self, action: #selector(tapExpand), for: .touchUpInside)
+            picture.addSubview(expand)
         }
         if p.isGallery {
             count.text = "  1 / \(p.slides.count)  "
             count.font = .systemFont(ofSize: 13, weight: .semibold)
             count.textColor = .white
-            count.backgroundColor = UIColor(white: 0, alpha: 0.6)
+            count.layer.backgroundColor = UIColor(white: 0, alpha: 0.6).cgColor
             count.textAlignment = .center
             count.layer.cornerRadius = 13
-            count.clipsToBounds = true
             picture.addSubview(count)
         }
         stack.axis = .vertical
@@ -519,13 +493,10 @@ final class PinHeader: UIView, GridHeader {
         stack.alignment = .fill
         addSubview(stack)
 
-        // minimal: just the caption and who posted it. Everything else lives in the ⋯ menu up top.
         if !p.title.isEmpty { stack.addArrangedSubview(label(p.title, .systemFont(ofSize: 20, weight: .semibold), .white)) }
         if !p.user.isEmpty {
-            let who = p.user.isEmpty ? p.userName : "@\(p.user)"
-            stack.addArrangedSubview(textButton(who, #selector(tapUser), size: 14, color: Style.dim))
+            stack.addArrangedSubview(textButton("@\(p.user)", #selector(tapUser), size: 14, color: Style.dim))
         }
-
         let more = label("More like this", .systemFont(ofSize: 18, weight: .bold), .white)
         stack.setCustomSpacing(22, after: stack.arrangedSubviews.last ?? more)
         stack.addArrangedSubview(more)
@@ -537,7 +508,6 @@ final class PinHeader: UIView, GridHeader {
         let l = UILabel(); l.text = t; l.font = f; l.textColor = c; l.numberOfLines = 0; return l
     }
 
-    /// A plain left-aligned tappable line (the author).
     private func textButton(_ t: String, _ a: Selector, size: CGFloat, color: UIColor) -> UIButton {
         let b = UIButton(type: .system)
         b.setTitle(t, for: .normal)
@@ -549,20 +519,7 @@ final class PinHeader: UIView, GridHeader {
         return b
     }
 
-    /// Unused now that actions moved to the ⋯ menu, kept harmless.
-    private func pill(_ t: String, accent: Bool, _ a: Selector) -> UIButton {
-        let b = UIButton(type: .system)
-        b.setTitle(t, for: .normal)
-        b.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
-        b.setTitleColor(accent ? .white : Style.text, for: .normal)
-        b.backgroundColor = accent ? Style.accent : Style.card
-        b.layer.cornerRadius = 25
-        b.heightAnchor.constraint(equalToConstant: 50).isActive = true
-        b.addTarget(self, action: a, for: .touchUpInside)
-        return b
-    }
-
-    private var ratio: CGFloat { min(max(pin.gridImage("736x")?.1 ?? 1, 0.4), 2.0) }
+    private var ratio: CGFloat { CGFloat(min(max(pin.detailPicture?.ratio ?? pin.ratio, 0.4), 2.0)) }
     private func picHeight(_ w: CGFloat) -> CGFloat { ceil((w - 24) * ratio) }
     private func stackHeight(_ w: CGFloat) -> CGFloat {
         stack.systemLayoutSizeFitting(CGSize(width: w - 32, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
@@ -577,7 +534,8 @@ final class PinHeader: UIView, GridHeader {
         let w = bounds.width
         let ph = picHeight(w)
         picture.frame = CGRect(x: 12, y: 12, width: w - 24, height: ph)
-        badge.frame = CGRect(x: (picture.bounds.width - 56) / 2, y: (ph - 56) / 2, width: 56, height: 56)
+        video?.frame = picture.bounds
+        expand.frame = CGRect(x: picture.bounds.width - 48, y: ph - 48, width: 36, height: 36)
         count.sizeToFit()
         count.frame = CGRect(x: picture.bounds.width - count.bounds.width - 12, y: ph - 38, width: count.bounds.width, height: 26)
         stack.frame = CGRect(x: 16, y: 12 + ph + 18, width: w - 32, height: stackHeight(w))
@@ -585,18 +543,40 @@ final class PinHeader: UIView, GridHeader {
     }
 
     private func loadPicture(_ w: CGFloat) {
-        let px = (w - 24) * UIScreen.main.scale
-        let key = Int(px)
-        guard key != shownPictureFor, let (u, _) = pin.gridImage(px > 500 ? "736x" : "474x") else { return }
-        shownPictureFor = key
-        Images.load(u, px: px) { [weak self] img in self?.picture.image = img }
+        let pts = w - 24
+        guard Int(pts) != shownPictureFor, pts > 0, let pic = pin.detailPicture else { return }
+        shownPictureFor = Int(pts)
+        let r = PictureRequest.fit(pic.url, maxPoints: max(pts, pts * ratio), scale: UIScreen.main.scale)
+        // the grid's tile is usually in memory already: show it at once, then the sharp copy
+        if let small = pin.gridPicture(sharp: true) ?? pin.gridPicture(sharp: false) {
+            let quick = PictureRequest.fit(small.url, maxPoints: max(pts, pts * ratio), scale: UIScreen.main.scale)
+            if let img = Pictures.shared.cached(quick) { picture.image = img }
+        }
+        if let img = Pictures.shared.cached(r) { picture.image = img; video?.poster.image = img; return }
+        pictureTask?.cancel()
+        pictureTask = Task { [weak self] in
+            guard let img = await Pictures.shared.load(r), let self else { return }
+            self.picture.image = img
+            self.video?.poster.image = img
+        }
+    }
+
+    func startVideo() {
+        guard let v = video else { return }
+        v.poster.image = picture.image
+        let px = Int(picture.bounds.width * UIScreen.main.scale)
+        Player.shared.play(pin, widthPx: px)
+        v.attach(Player.shared.player)
+    }
+
+    func stopVideo() {
+        video?.detach()
+        if Player.shared.pinID == pin.id { Player.shared.stop() }
     }
 
     @objc private func tapPicture() { onPicture?() }
     @objc private func tapUser() { onUser?() }
-    @objc private func tapLink() { onLink?() }
-    @objc private func tapSave() { onSave?() }
-    @objc private func tapPinterest() { onPinterest?() }
+    @objc private func tapExpand() { onFullScreen?() }
 }
 
 // MARK: - boards
@@ -661,12 +641,16 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         loading = true
         if boards.isEmpty { note.text = "Loading…" }
         let gen = generation
-        Pinterest.boards(bookmark: first ? nil : bookmark) { [weak self] r in
+        let bm0 = first ? nil : bookmark
+        Task { [weak self] in
+            let r: Result<Page<Board>, Error>
+            do { r = .success(try await API.boards(bm0)) } catch { r = .failure(error) }
             guard let s = self, gen == s.generation else { return }
             s.loading = false
             s.collectionView.refreshControl?.endRefreshing()
             switch r {
-            case .success(let (bs, bm)):
+            case .success(let page):
+                let bs = page.items, bm = page.next
                 if first { s.boards = bs } else { s.boards += bs }
                 s.bookmark = bm
                 s.more = bm != nil && !bs.isEmpty
@@ -675,7 +659,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
             case .failure(let e):
                 if first { s.boards = []; s.collectionView.reloadData() }
                 s.more = false
-                s.note.text = s.boards.isEmpty ? e.description : nil
+                s.note.text = s.boards.isEmpty ? describe(e) : nil
             }
         }
     }
@@ -699,7 +683,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
 
     override func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
         let b = boards[ip.item]
-        let feed = GridVC(b.name) { bm, done in Pinterest.boardFeed(boardID: b.id, bookmark: bm, done: done) }
+        let feed = GridVC(b.name) { bm in try await API.boardFeed(b.id, bm) }
         feed.pinEditLabel = "Remove from board"      // long-press a pin to take it out of this board…
         feed.pinEditAllowsMove = true                // …or move it to another board
         navigationController?.pushViewController(feed, animated: true)
@@ -712,8 +696,8 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         a.addTextField { tf in tf.placeholder = "Name"; tf.autocapitalizationType = .words; tf.returnKeyType = .done }
         let create: (Bool) -> Void = { [weak self, weak a] secret in
             let name = a?.textFields?.first?.text ?? ""
-            Pinterest.createBoard(name: name, secret: secret) { err, _ in
-                if let err = err { self?.say(err) } else { self?.reload() }
+            Task { [weak self] in
+                do { _ = try await API.createBoard(name, secret: secret); self?.reload() } catch { self?.say(describe(error)) }
             }
         }
         a.addAction(UIAlertAction(title: "Create", style: .default) { _ in create(false) })
@@ -744,15 +728,17 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         a.addTextField { tf in tf.text = b.name; tf.autocapitalizationType = .words; tf.clearButtonMode = .whileEditing }
         a.addAction(UIAlertAction(title: "Rename", style: .default) { [weak self, weak a] _ in
             let name = a?.textFields?.first?.text ?? ""
-            Pinterest.renameBoard(b, to: name) { err in if let err = err { self?.say(err) } else { self?.reload() } }
+            Task { [weak self] in
+                do { try await API.renameBoard(b, to: name); self?.reload() } catch { self?.say(describe(error)) }
+            }
         })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(a, animated: true)
     }
 
     private func setSecret(_ b: Board, _ secret: Bool) {
-        Pinterest.setBoardPrivacy(b, secret: secret) { [weak self] err in
-            if let err = err { self?.say(err) } else { self?.reload() }
+        Task { [weak self] in
+            do { try await API.setBoardPrivacy(b, secret: secret); self?.reload() } catch { self?.say(describe(error)) }
         }
     }
 
@@ -823,7 +809,9 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         a.addTextField { tf in tf.text = b.name; tf.autocapitalizationType = .words; tf.clearButtonMode = .whileEditing }
         a.addAction(UIAlertAction(title: "Rename", style: .default) { [weak self, weak a] _ in
             let name = a?.textFields?.first?.text ?? ""
-            Pinterest.renameBoard(b, to: name) { err in if let err = err { self?.say(err) } else { self?.reload() } }
+            Task { [weak self] in
+                do { try await API.renameBoard(b, to: name); self?.reload() } catch { self?.say(describe(error)) }
+            }
         })
         a.addAction(UIAlertAction(title: "Keep name", style: .cancel))
         present(a, animated: true)
@@ -870,7 +858,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
     }
 
     private func openMoreIdeas(_ b: Board) {
-        let feed = GridVC("More ideas") { bm, done in Pinterest.boardMoreIdeas(boardID: b.id, bookmark: bm, done: done) }
+        let feed = GridVC("More ideas") { bm in try await API.boardMoreIdeas(b.id, bm) }
         navigationController?.pushViewController(feed, animated: true)
     }
 
@@ -879,7 +867,9 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
                                  message: "This removes the board and everything saved in it. It can't be undone.",
                                  preferredStyle: .actionSheet)
         a.addAction(UIAlertAction(title: "Delete board", style: .destructive) { [weak self] _ in
-            Pinterest.deleteBoard(boardID: b.id) { err in if let err = err { self?.say(err) } else { self?.reload() } }
+            Task { [weak self] in
+                do { try await API.deleteBoard(b.id); self?.reload() } catch { self?.say(describe(error)) }
+            }
         })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(a, animated: true)
@@ -891,7 +881,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        Images.forget()
+        Pictures.shared.forget()
     }
 }
 
@@ -900,15 +890,13 @@ final class BoardCard: UICollectionViewCell {
     private let cover = UIImageView()
     private let name = UILabel()
     private let count = UILabel()
-    private var url: URL?
-    private var task: URLSessionDataTask?
+    private var task: Task<Void, Never>?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        cover.contentMode = .scaleAspectFill
-        cover.clipsToBounds = true
+        cover.contentMode = .scaleToFill              // corners are drawn into the picture
         cover.layer.cornerRadius = 16
-        cover.backgroundColor = Style.card
+        cover.layer.backgroundColor = Style.card.cgColor
         contentView.addSubview(cover)
         name.font = .systemFont(ofSize: 14, weight: .semibold)
         name.textColor = .white
@@ -934,11 +922,13 @@ final class BoardCard: UICollectionViewCell {
         cover.image = nil
         name.text = (b.isSecret ? "🔒 " : "") + b.name
         count.text = b.pinCount == 1 ? "1 pin" : "\(b.pinCount) pins"
-        guard let u = b.cover else { url = nil; return }
-        url = u
-        task = Images.thumb(u, side: 220) { [weak self] img in
-            guard let s = self, s.url == u else { return }
-            s.cover.image = img
+        guard let u = b.cover else { return }
+        let side = floor((UIScreen.main.bounds.width - 12 * 2 - 10) / 2)   // the card width BoardsVC lays out
+        let r = PictureRequest.tile(u, size: CGSize(width: side, height: side), corner: 16, scale: UIScreen.main.scale)
+        if let img = Pictures.shared.cached(r) { cover.image = img; return }
+        task = Task { [weak self] in
+            guard let img = await Pictures.shared.load(r), !Task.isCancelled else { return }
+            self?.cover.image = img
         }
     }
 
@@ -946,7 +936,6 @@ final class BoardCard: UICollectionViewCell {
         super.prepareForReuse()
         task?.cancel()
         task = nil
-        url = nil
         cover.image = nil
     }
 }
@@ -978,11 +967,13 @@ final class BoardPickerVC: UITableViewController {
     }
 
     private func load() {
-        Pinterest.boards(bookmark: nil) { [weak self] r in
+        Task { [weak self] in
+            let r: Result<Page<Board>, Error>
+            do { r = .success(try await API.boards(nil)) } catch { r = .failure(error) }
             guard let s = self else { return }
             switch r {
-            case .success(let (bs, _)): s.boards = bs; s.note = bs.isEmpty ? "No boards yet. Make one in Pinterest first." : ""
-            case .failure(let e): s.note = e.description
+            case .success(let page): s.boards = page.items; s.note = page.items.isEmpty ? "No boards yet. Tap ＋ New board." : ""
+            case .failure(let e): s.note = describe(e)
             }
             s.tableView.reloadData()
         }
@@ -1034,14 +1025,16 @@ final class BoardPickerVC: UITableViewController {
         let create: (Bool) -> Void = { [weak self, weak a] secret in
             guard let self = self else { return }
             let name = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            Pinterest.createBoard(name: name, secret: secret) { [weak self] err, id in
-                guard let self = self else { return }
-                if let err = err { self.note = err; self.tableView.reloadData(); return }
-                if let id = id, !id.isEmpty {
-                    self.onPick(Board(j: ["id": id, "name": name, "privacy": secret ? "secret" : "public"]))
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let board = try await API.createBoard(name, secret: secret)
+                    if board.id.isEmpty { self.load(); return }   // created, but no id came back: refresh the list
+                    self.onPick(board)
                     self.dismiss(animated: true)
-                } else {
-                    self.load()   // created, but no id came back — refresh so the new board can be tapped
+                } catch {
+                    self.note = describe(error)
+                    self.tableView.reloadData()
                 }
             }
         }
@@ -1161,8 +1154,10 @@ final class ZoomPage: UIScrollView, UIScrollViewDelegate {
     func show(_ u: URL, px: CGFloat) {
         guard url != u else { return }
         url = u
-        Images.load(u, px: px) { [weak self] img in
-            guard let s = self, s.url == u else { return }
+        let r = PictureRequest.fit(u.absoluteString, maxPoints: px / UIScreen.main.scale, scale: UIScreen.main.scale)
+        if let img = Pictures.shared.cached(r) { iv.image = img; return }
+        Task { [weak self] in
+            guard let img = await Pictures.shared.load(r), let s = self, s.url == u else { return }
             s.iv.image = img
         }
     }

@@ -20,11 +20,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Use Xcode 26.6 when the runner has it
+        shell: bash
+        run: |
+          if [ -d /Applications/Xcode_26.6.app ]; then sudo xcode-select -s /Applications/Xcode_26.6.app; fi
+          xcodebuild -version | tee pins-ios/build.log
+          xcrun swiftc --version 2>&1 | tee -a pins-ios/build.log
+      - name: Test the core (feed parsing, ad filter, layout maths, client retries) in Swift 6 mode
+        shell: bash
+        run: |
+          set -o pipefail
+          xcrun swiftc -swift-version 6 pins-ios/Sources/Core/*.swift pins-ios/Tests/main.swift -o /tmp/core-tests 2>&1 | tee -a pins-ios/build.log
+          /tmp/core-tests 2>&1 | tee -a pins-ios/build.log
       - name: Build the .ipa and a simulator app (tee everything to build.log)
         shell: bash
         run: |
           set -o pipefail
-          sh pins-ios/build.sh --simulator 2>&1 | tee pins-ios/build.log
+          sh pins-ios/build.sh --simulator 2>&1 | tee -a pins-ios/build.log
       - name: Run it on a simulated iPhone, take screenshots, measure it
         shell: bash
         run: |
@@ -53,4 +65,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload pins-ios pins-ios/build/yrs-pins.ipa pins-ios/build/*.png pins-ios/build/usage.txt --clobber
-          gh release edit pins-ios --notes "yrs. pins, a light Pinterest for iPhone, iOS 15 and later (iPhone 6s too). Built from ${{ github.sha }}. Install the .ipa with Sideloadly, AltStore or TrollStore."
+          gh release edit pins-ios --notes "yrs. pins, a light Pinterest for iPhone, iOS 15 and later (iPhone 6s too): opens already full, sharp tiles, video plays inside the pin, Diagnostics under You › Account. Built from ${{ github.sha }}. Install the .ipa with Sideloadly, AltStore or TrollStore."
