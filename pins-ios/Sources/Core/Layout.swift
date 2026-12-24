@@ -3,6 +3,9 @@
 // found by binary search, so the 5,000th pin costs the same as the 5th.
 
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 struct MasonryMath: Sendable {
     let width: Double
@@ -34,7 +37,9 @@ struct MasonryMath: Sendable {
             var c = 0
             for i in 1 ..< columns where bottoms[i] < bottoms[c] { c = i }
             let h = ceil(w * r)
-            frames.append(CGRect(x: gap + Double(c) * (w + gap), y: bottoms[c], width: w, height: h))
+            let x: Double = gap + Double(c) * (w + gap)
+            let y: Double = bottoms[c]
+            frames.append(CGRect(x: x, y: y, width: w, height: h))
             bottoms[c] += h + gap
             tallest = max(tallest, h)
         }
