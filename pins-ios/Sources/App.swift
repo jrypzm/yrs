@@ -10,6 +10,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        _ = Diag.launched     // start the launch clock now (it's read later for "first pins")
         Warm.start()          // home page 1 and the picture connection start now, in parallel with building the UI
         let bar = UINavigationBarAppearance()
         bar.configureWithOpaqueBackground()
