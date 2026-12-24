@@ -26,12 +26,12 @@ enum API {
     static func home(_ bookmark: String?) async throws -> Page<Pin> {
         try await pinterest.get(.make("UserHomefeedResource", options: options(
             ["field_set_key": "hf_grid", "in_nux": false, "prependPartner": false, "static_feed": false], bookmark), auth: true),
-            parse: Feed.pins)
+            parse: { Feed.pins($0) })
     }
 
     /// Search: `scope` "pins" or "videos" (both return pins). `gated: false` gives full pin data signed out.
     static func search(_ q: String, scope: String = "pins", _ bookmark: String?) async throws -> Page<Pin> {
-        try await pinterest.get(searchCall(q, scope, bookmark), parse: Feed.pins)
+        try await pinterest.get(searchCall(q, scope, bookmark), parse: { Feed.pins($0) })
     }
 
     static func searchBoards(_ q: String, _ bookmark: String?) async throws -> Page<Board> {
@@ -39,7 +39,7 @@ enum API {
     }
 
     static func searchPeople(_ q: String, _ bookmark: String?) async throws -> Page<Person> {
-        try await pinterest.get(searchCall(q, "users", bookmark), parse: Feed.people)
+        try await pinterest.get(searchCall(q, "users", bookmark), parse: { Feed.people($0) })
     }
 
     private static func searchCall(_ q: String, _ scope: String, _ bookmark: String?) -> Call {
@@ -54,7 +54,7 @@ enum API {
     static func user(_ name: String, _ bookmark: String?) async throws -> Page<Pin> {
         try await pinterest.get(.make("UserActivityPinsResource", source: "/\(name)/_created/", handler: "[username]/_created",
                                       options: options(["username": name, "field_set_key": "grid_item"], bookmark),
-                                      auth: signedIn, canGuest: true), parse: Feed.pins)
+                                      auth: signedIn, canGuest: true), parse: { Feed.pins($0) })
     }
 
     /// Pinterest's own "More like this". Signed in: the related modules. Signed out those need a login now, so the
@@ -65,11 +65,11 @@ enum API {
         if signedIn {
             return try await pinterest.get(.make("RelatedModulesResource", source: "/pin/\(pin.id)/", handler: "pin/[id]",
                 options: options(["pin_id": pin.id, "page_size": 25, "add_vase": true, "pins_only": false], bookmark),
-                auth: true, canGuest: false), parse: Feed.pins)
+                auth: true, canGuest: false), parse: { Feed.pins($0) })
         }
         return try await pinterest.get(.make("RelatedPinFeedResource", source: "/pin/\(pin.id)/", handler: "pin/[id]",
             options: options(["pin": pin.id, "page_size": 25, "add_vase": true, "pins_only": true], bookmark),
-            auth: false), parse: Feed.pins)
+            auth: false), parse: { Feed.pins($0) })
     }
 
     /// Your boards.
@@ -84,25 +84,25 @@ enum API {
     static func boardFeed(_ boardID: String, _ bookmark: String?) async throws -> Page<Pin> {
         try await pinterest.get(.make("BoardFeedResource", handler: "[username]/[slug]", options: options(
             ["board_id": boardID, "field_set_key": "react_grid_pin", "filter_section_pins": true, "page_size": 25], bookmark),
-            auth: signedIn, canGuest: true), parse: Feed.pins)
+            auth: signedIn, canGuest: true), parse: { Feed.pins($0) })
     }
 
     static func boardSections(_ boardID: String) async throws -> [Section] {
         try await pinterest.get(.make("BoardSectionsResource", handler: "[username]/[slug]", options:
             ["board_id": boardID, "isPrefetch": false, "redux_normalize_feed": true, "page_size": 100], auth: true),
-            parse: Feed.sections).items
+            parse: { Feed.sections($0) }).items
     }
 
     static func sectionFeed(_ sectionID: String, _ bookmark: String?) async throws -> Page<Pin> {
         try await pinterest.get(.make("BoardSectionPinsResource", handler: "[username]/[slug]", options: options(
             ["section_id": sectionID, "currentFilter": -1, "field_set_key": "react_grid_pin", "is_own_profile_pins": true,
-             "redux_normalize_feed": true, "page_size": 25], bookmark), auth: true), parse: Feed.pins)
+             "redux_normalize_feed": true, "page_size": 25], bookmark), auth: true), parse: { Feed.pins($0) })
     }
 
     /// Pinterest's ideas for what else to save on a board.
     static func boardMoreIdeas(_ boardID: String, _ bookmark: String?) async throws -> Page<Pin> {
         try await pinterest.get(.make("BoardContentRecommendationResource", handler: "[username]/[slug]", options: options(
-            ["type": "board", "id": boardID, "isPrefetch": false, "page_size": 25], bookmark), auth: true), parse: Feed.pins)
+            ["type": "board", "id": boardID, "isPrefetch": false, "page_size": 25], bookmark), auth: true), parse: { Feed.pins($0) })
     }
 
     /// Everything you've saved.
@@ -110,7 +110,7 @@ enum API {
         let name = try await me()
         return try await pinterest.get(.make("UserPinsResource", source: "/\(name)/_saved/", handler: "[username]", options: options(
             ["username": name, "field_set_key": "grid_item", "is_own_profile_pins": true, "page_size": 25], bookmark),
-            auth: true), parse: Feed.pins)
+            auth: true), parse: { Feed.pins($0) })
     }
 
     // MARK: changing things (signed in)

@@ -75,6 +75,7 @@ final class Masonry: UICollectionViewLayout {
 }
 
 /// A small round badge (▶, ✓) drawn with a layer background: no clipping, no off-screen pass.
+@MainActor
 private func badge(_ text: String, size: CGFloat, font: UIFont, color: UIColor) -> UILabel {
     let l = UILabel()
     l.text = text

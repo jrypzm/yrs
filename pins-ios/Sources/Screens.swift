@@ -6,6 +6,7 @@ import WebKit
 
 // MARK: - home, search, welcome, sign-in
 
+@MainActor
 enum Screen {
     /// Search results with a scope switcher — Pins · Boards · People · Videos.
     static func search(_ q: String) -> UIViewController {
