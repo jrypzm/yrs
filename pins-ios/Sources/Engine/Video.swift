@@ -63,6 +63,8 @@ final class Player {
     private(set) var pinID: String?
     /// A video is floating in picture-in-picture (so leaving its pin or the app doesn't stop it).
     var pipActive = false
+    /// The picture-in-picture controller while a video floats (so it outlives the pin page that started it).
+    var pipHold: AnyObject?
     private var started = Date()
     var onError: ((String) -> Void)?
 

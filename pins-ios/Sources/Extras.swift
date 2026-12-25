@@ -542,7 +542,7 @@ final class FindInSavesVC: GridVC, UISearchBarDelegate {
         box = b
         super.init("Find in your saves") { bm in
             guard bm == nil else { return Page(items: [], next: nil) }
-            return Page(items: await FindInSavesVC.matches(b.q), next: nil)
+            return Page(items: FindInSavesVC.matches(b.q), next: nil)
         }
     }
 
@@ -690,6 +690,7 @@ enum BoardTools {
                 if i % 5 == 0 { a.message = "Pictures: \(i + 1) of \(urls.count)" }
                 if let d = await Pictures.shared.bytes(u) { Offline.shared.keepImage(d, url: u) }
             }
+            if Task.isCancelled { vc?.flash("Stopped. The pictures kept so far stay offline."); return }
             let mb = Offline.shared.bytesUsed / 1_000_000
             a.dismiss(animated: true) { vc?.flash("“\(b.name)” works offline now (\(mb) MB kept in all).") }
         }
@@ -770,6 +771,7 @@ final class QRVC: UIViewController {
         image.layer.cornerCurve = .continuous
         image.clipsToBounds = true
         image.image = Looks.qr(url.absoluteString, side: 240)
+        image.layer.magnificationFilter = .nearest       // square modules stay sharp when scaled up
         image.accessibilityLabel = "QR code for \(url.absoluteString)"
         image.isAccessibilityElement = true
         view.addSubview(image)

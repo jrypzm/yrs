@@ -149,6 +149,20 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 let list = kind == "video" ? page.items.filter(\.isVideo) : page.items
                 if let p = list.first(where: { !$0.title.isEmpty }) ?? list.first { nav.pushViewController(PinPager([p], index: 0), animated: false) }
             }
+        case "gallery":
+            // a multi-photo pin (its photos fetched when the search reply leaves them out)
+            Task {
+                guard let page = try? await API.search(arg, nil) else { return }
+                var pick = page.items.first(where: \.isGallery)
+                if pick == nil, let p = page.items.first(where: \.needsSlides), let full = try? await API.pin(p.id) { pick = p.withSlides(of: full) }
+                if let p = pick ?? page.items.first { nav.pushViewController(PinPager([p], index: 0), animated: false) }
+            }
+        case "settings": nav.pushViewController(SettingsVC(), animated: false)
+        case "focus":
+            Task {
+                guard let page = try? await API.search(arg, nil), !page.items.isEmpty else { return }
+                nav.present(FocusVC(page.items, start: 0), animated: false)
+            }
         case "diag":
             nav.pushViewController(Screen.search(arg), animated: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { nav.pushViewController(DiagnosticsVC(), animated: false) }

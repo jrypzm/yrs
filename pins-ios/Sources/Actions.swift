@@ -265,13 +265,15 @@ final class TextSheetVC: UIViewController {
         title.text = "Text in picture"
         title.font = .systemFont(ofSize: 17, weight: .bold)
         title.textColor = .white
-        copy.setTitle("Copy all", for: .normal)
-        copy.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-        copy.setTitleColor(.white, for: .normal)
-        copy.backgroundColor = Style.accent
-        copy.layer.cornerRadius = 18
-        copy.layer.cornerCurve = .continuous
-        copy.contentEdgeInsets = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
+        var cfg = UIButton.Configuration.filled()
+        cfg.cornerStyle = .capsule
+        cfg.baseBackgroundColor = Style.accent
+        cfg.baseForegroundColor = .white
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+        var t = AttributedString("Copy all")
+        t.font = .systemFont(ofSize: 15, weight: .semibold)
+        cfg.attributedTitle = t
+        copy.configuration = cfg
         copy.isEnabled = false
         copy.alpha = 0.4
         copy.addTarget(self, action: #selector(copyAll), for: .touchUpInside)

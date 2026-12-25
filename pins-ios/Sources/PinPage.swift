@@ -330,7 +330,7 @@ final class PinVC: GridVC, UIGestureRecognizerDelegate {
 /// The picture (or the photos, or the playing video) and details shown above the similar-pins grid.
 final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate {
     private let pin: Pin
-    private let stage = UIView()
+    private let stage = Stage()
     private let picture = UIImageView()
     private var carousel: Carousel?
     private var video: InlineVideoView?
@@ -396,6 +396,11 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
             stage.addSubview(c)
             carousel = c
             stage.accessibilityTraits = .adjustable
+            stage.onStep = { [weak self] d in
+                guard let self, let c = self.carousel else { return }
+                c.go(c.page + d, animated: false)
+                self.stage.accessibilityValue = "Photo \(c.page + 1) of \(self.pin.slides.count)"
+            }
             stage.accessibilityValue = "Photo \(slide + 1) of \(p.slides.count)"
         }
         if p.isVideo {
@@ -580,9 +585,9 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
         guard !paletteDone, !pin.isVideo, let cg = img.cgImage else { return }
         paletteDone = true
         let source = Sent(value: cg)
-        Task.detached(priority: .utility) { [weak self] in
-            let colours = Palette.extract(Looks.pixels(source.value, side: 40), k: 5)
-            await MainActor.run { self?.showPalette(colours) }
+        Task { [weak self] in
+            let colours = await Task.detached(priority: .utility) { Palette.extract(Looks.pixels(source.value, side: 40), k: 5) }.value
+            self?.showPalette(colours)
         }
     }
 
@@ -625,8 +630,20 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
         if Player.shared.pinID == pin.id { Player.shared.stop() }
     }
 
-    func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { Player.shared.pipActive = true }
-    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) { Player.shared.pipActive = false }
+    // marked as soon as it starts (going to the Home Screen starts it, and the app mustn't pause the video then), and
+    // the controller is kept alive while it floats, even after this pin's page is gone
+    func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
+        Player.shared.pipActive = true
+        Player.shared.pipHold = c
+    }
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
+        Player.shared.pipActive = false
+        Player.shared.pipHold = nil
+    }
+    func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        Player.shared.pipActive = false
+        Player.shared.pipHold = nil
+    }
 
     @objc private func tapPip() {
         guard let p = pip else { return }
@@ -667,6 +684,11 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
         }
     }
 
-    override func accessibilityIncrement() { carousel?.go(slide + 1, animated: false) }
-    override func accessibilityDecrement() { carousel?.go(slide - 1, animated: false) }
+}
+
+/// The picture's frame; with VoiceOver, swiping up or down on it moves through a multi-photo pin's photos.
+final class Stage: UIView {
+    var onStep: ((Int) -> Void)?
+    override func accessibilityIncrement() { onStep?(1) }
+    override func accessibilityDecrement() { onStep?(-1) }
 }
