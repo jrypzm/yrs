@@ -696,7 +696,7 @@ class GridVC: UICollectionViewController {
         // holds the screen only between pages, so leaving it ends the loop and frees it
         loading = Task { [weak self] in
             var bm = self?.bookmark
-            func goOn() -> Bool {
+            @MainActor func goOn() -> Bool {
                 guard let s = self else { return false }
                 return s.more && s.all.count < 1500 && !Task.isCancelled && gen == s.generation
             }

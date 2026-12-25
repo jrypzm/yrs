@@ -709,14 +709,17 @@ final class Stage: UIView {
 }
 
 /// Notices picture in picture starting and ending, whichever pin page started it (and after that page is gone).
-@MainActor
+/// AVKit calls it on the main thread; the hop to the main queue keeps the player's state on the main actor.
 final class PipWatch: NSObject, AVPictureInPictureControllerDelegate {
     static let shared = PipWatch()
 
     // marked as soon as it starts: going to the Home Screen starts it, and the app mustn't pause the video then
     func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
-        Player.shared.pipActive = true
-        Player.shared.pipHold = c
+        let hold = Sent(value: c)
+        DispatchQueue.main.async {
+            Player.shared.pipActive = true
+            Player.shared.pipHold = hold.value
+        }
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) { ended() }
@@ -724,9 +727,11 @@ final class PipWatch: NSObject, AVPictureInPictureControllerDelegate {
     func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) { ended() }
 
     private func ended() {
-        Player.shared.pipActive = false
-        Player.shared.pipHold = nil
-        // closed while its pin page is gone: nothing should keep playing
-        if UIApplication.shared.applicationState != .active || !Player.shared.onScreen { Player.shared.pause() }
+        DispatchQueue.main.async {
+            Player.shared.pipActive = false
+            Player.shared.pipHold = nil
+            // closed while its pin page is gone (or the app is in the background): nothing should keep playing
+            if UIApplication.shared.applicationState != .active || !Player.shared.onScreen { Player.shared.pause() }
+        }
     }
 }

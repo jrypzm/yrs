@@ -160,7 +160,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 if let p = pick ?? page.items.first {
                     nav.pushViewController(PinPager([p], index: 0), animated: false)
                     // for the screenshot: what the reply held, so a missing counter can be told apart from a bug
-                    Toast.show("demo: \(p.slides.count) photos · \(galleries) multi-photo pins, \(partial) partial, of \(page.items.count)")
+                    Toast.show("demo: \(p.slides.count) photos · \(galleries) multi-photo pins, \(partial) partial, of \(page.items.count)", actions: [], hold: 30)
                 }
             }
         case "settings": nav.pushViewController(SettingsVC(), animated: false)
