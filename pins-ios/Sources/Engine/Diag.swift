@@ -13,6 +13,9 @@ enum Diag {
     static var lastVideoStart: TimeInterval?
     static var videoError: String?
     static var homeFromCache = false
+    /// Multi-photo pins whose feed entry left pages out, and how many lookups brought them back.
+    static var slidesMissing = 0
+    static var slidesFetched = 0
 
     static func add(_ l: RequestLog) {
         lines.append(l)
@@ -32,6 +35,7 @@ enum Diag {
         if let s = lastVideoStart { out.append(String(format: "Last video started in %.2f s", s)) }
         if let e = videoError { out.append("Last video problem: \(e)") }
         out.append(FrameMeter.shared.summary)
+        if slidesMissing > 0 { out.append("Multi-photo pins missing pages: \(slidesMissing), filled in: \(slidesFetched)") }
         out.append("")
         out.append("Recent requests:")
         for l in lines.reversed().prefix(30) {
@@ -87,9 +91,15 @@ final class FrameMeter: NSObject {
 
 /// Plays it lighter when the phone is in Low Power Mode, hot, or short of memory.
 enum Adapt {
+    /// Saver mode: Settings › Saver mode (automatic in Low Power Mode or when the phone runs hot, or always/never).
     static var lean: Bool {
-        let p = ProcessInfo.processInfo
-        return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
+        switch UserDefaults.standard.integer(forKey: "pref.saver") {
+        case 1: return true
+        case 2: return false
+        default:
+            let p = ProcessInfo.processInfo
+            return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
+        }
     }
 
     /// How many tiles ahead to fetch while scrolling.

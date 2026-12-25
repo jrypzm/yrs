@@ -113,9 +113,18 @@ enum API {
             auth: true), parse: { Feed.pins($0) })
     }
 
+    /// One pin in full (for multi-photo pins whose feed entry left pages out). Numeric ids only.
+    static func pin(_ id: String) async throws -> Pin? {
+        try await pinterest.get(.make("PinResource", source: "/pin/\(id)/", handler: "pin/[id]",
+            options: ["id": id, "field_set_key": "detailed"], auth: signedIn, canGuest: true),
+            parse: { d in (d as? JSON).map { [Pin($0)] } ?? [] }).items.first
+    }
+
     // MARK: changing things (signed in)
 
-    static func save(_ pinID: String, to boardID: String) async throws {
+    /// Returns the id of your new saved copy (to undo or move it), when Pinterest says.
+    @discardableResult
+    static func save(_ pinID: String, to boardID: String) async throws -> String? {
         try await pinterest.write(.make("RepinResource", action: "create", source: "/pin/\(pinID)/",
                                         options: ["pin_id": pinID, "board_id": boardID, "is_buyable_pin": false], auth: true))
     }

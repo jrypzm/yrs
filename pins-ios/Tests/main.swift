@@ -211,5 +211,114 @@ do {
     check(Profile.username(in: html) == "me_here", "username next to has_password: \(Profile.username(in: html) ?? "nil")")
     check(Profile.username(in: "<html>nothing</html>") == nil, "no username on a signed-out page")
 }
+
+// MARK: multi-photo pins, keys, domains
+do {
+    let slots = #","carousel_data":{"carousel_slots":[{"images":{"474x":\#(img(474, 600, "s1t")),"736x":\#(img(736, 900, "s1"))}},{"images":{"236x":\#(img(236, 300, "s2t")),"orig":\#(img(1000, 1200, "s2"))}}]}"#
+    let p = Pin(json(pinJSON("7", extra: slots + #","link":"https://www.Example.com/a","board":{"id":"b9","name":"B"}"#)) as! JSON)
+    check(p.isGallery && p.slides.count == 2 && p.thumbs.count == 2, "carousel slides and thumbs: \(p.slides.count) \(p.thumbs.count)")
+    check(p.thumb(0, sharp: true)?.contains("s1t") == true && p.thumb(1, sharp: true)?.contains("s2t") == true, "slide thumbs at grid size")
+    check(p.domain == "example.com", "domain without www: \(p.domain)")
+    check(p.boardID == "b9", "board id read")
+    check(p.imageKey == "7", "image key is the file name: \(p.imageKey)")
+
+    let pages = #","story_pin_data":{"page_count":3,"pages":[{"blocks":[{"image_signature":"9ca4a5c1226ae0fd9bda74276c439b4d"}]},{"image_signature":"0011223344556677889900aabbccddee"}]}"#
+    let q = Pin(json(pinJSON("8", extra: pages)) as! JSON)
+    check(q.slides.count == 2 && q.slides[0] == "https://i.pinimg.com/736x/9c/a4/a5/9ca4a5c1226ae0fd9bda74276c439b4d.jpg", "idea-pin pages from signatures: \(q.slides)")
+    check(q.thumbs.first == "https://i.pinimg.com/474x/9c/a4/a5/9ca4a5c1226ae0fd9bda74276c439b4d.jpg", "page thumbs at 474")
+    check(q.pageCount == 3 && q.needsSlides, "page count says one is missing")
+    check(Pin.signatureURL("zz", "736x") == nil, "bad signature refused")
+
+    let plain = Pin(json(pinJSON("9")) as! JSON)
+    check(!plain.isGallery && plain.thumbs.isEmpty && !plain.needsSlides, "an ordinary pin has no slides to swipe")
+    let fuller = Pin(id: "9", slides: ["a", "b", "c"], thumbs: ["at", "bt", "ct"], pageCount: 3)
+    let merged = plain.withSlides(of: fuller)
+    check(merged.slides == ["a", "b", "c"] && merged.thumbs == ["at", "bt", "ct"] && merged.title == plain.title, "slides merged from a fuller copy")
+
+    let data = try! JSONEncoder().encode([q])
+    let back = try! JSONDecoder().decode([Pin].self, from: data)
+    check(back == [q], "pins round-trip through the cache")
+    let b = Board(json(#"{"id":"1","name":"N","url":"/me/n-board/"}"#) as! JSON)
+    check(b.webURL?.absoluteString == "https://www.pinterest.com/me/n-board/", "board address")
+}
+
+// MARK: colour
+do {
+    check(Colour.family(0xE61F38) == .red, "red")
+    check(Colour.family(0x2E86DE) == .blue, "blue")
+    check(Colour.family(0x3BB273) == .green, "green")
+    check(Colour.family(0x808080) == .neutral && Colour.family(0x0A0505) == .neutral, "greys and near-black are neutral")
+    check(Colour.family(0x8B5A2B) == .brown, "brown")
+    check(Colour.hex(0x0A0B0C) == "#0A0B0C", "hex")
+    let pins = [Pin(id: "grey", color: 0x777777), Pin(id: "blue", color: 0x2244DD), Pin(id: "none"),
+                Pin(id: "red", color: 0xDD2222), Pin(id: "white", color: 0xF0F0F0), Pin(id: "green", color: 0x22AA44)]
+    check(Colour.sortedByColour(pins).map(\.id) == ["red", "green", "blue", "white", "grey", "none"], "rainbow then greys then none: \(Colour.sortedByColour(pins).map(\.id))")
+    check(Colour.distance(0xFF0000, 0xFF0000) < 0.001 && Colour.distance(0xFF0000, 0x0000FF) > 100, "Lab distance")
+    var px = [UInt32](repeating: 0xFF0000, count: 60) + [UInt32](repeating: 0x0000FF, count: 30) + [UInt32](repeating: 0xFFFFFF, count: 10)
+    px.shuffle()
+    let pal = Palette.extract(px, k: 3)
+    check(pal == [0xFF0000, 0x0000FF, 0xFFFFFF], "palette biggest first: \(pal.map(Colour.hex))")
+    check(Palette.extract([0x123456], k: 5) == [0x123456], "one colour, one swatch")
+}
+
+// MARK: filters and words
+do {
+    let q = SearchQuery("cake  -chocolate -nuts")
+    check(q.text == "cake" && q.excluded == ["chocolate", "nuts"], "minus words: \(q)")
+    check(!q.allows(Pin(id: "1", title: "Chocolate cake")) && q.allows(Pin(id: "2", title: "Lemon cake")), "minus word hides")
+    check(LikelyAI.guess(Pin(id: "1", title: "Castle, Midjourney v6")) && LikelyAI.guess(Pin(id: "2", about: "#ai fantasy")), "AI words")
+    check(!LikelyAI.guess(Pin(id: "3", title: "Painted chair, said to be old")), "no false AI match inside words")
+    let wide = Pin(id: "w", small: Picture(url: "u", width: 200, height: 100))
+    let tall = Pin(id: "t", small: Picture(url: "u", width: 100, height: 200))
+    check(Shape.of(ratio: wide.rawRatio) == .wide && Shape.of(ratio: tall.rawRatio) == .tall && Shape.of(ratio: 1) == .square, "shapes")
+    var f = FeedFilter()
+    f.hiddenIDs = ["h"]; f.mutedDomains = ["spam.com"]; f.mutedUsers = ["bob"]; f.hideVideos = true
+    check(!f.allows(Pin(id: "h")), "hidden id")
+    check(!f.allows(Pin(id: "d", link: "https://www.spam.com/x")), "muted site")
+    check(!f.allows(Pin(id: "u", user: "Bob")), "muted person, any case")
+    check(!f.allows(Pin(id: "v", video: { var v = Video(); v.mp4 = "x"; return v }())), "videos hidden")
+    check(f.allows(Pin(id: "ok", user: "ann", link: "https://good.com")), "others pass")
+    f = FeedFilter(); f.shape = .tall
+    check(f.allows(tall) && !f.allows(wide), "shape filter")
+    f = FeedFilter(); f.family = .blue
+    check(f.allows(Pin(id: "b", color: 0x2244DD)) && !f.allows(Pin(id: "r", color: 0xDD2222)) && !f.allows(Pin(id: "n")), "colour filter")
+}
+
+// MARK: recent searches
+do {
+    var r = RecentList(cap: 3)
+    r.add(" cats "); r.add("dogs"); r.add("Cats"); r.add("birds"); r.add("fish"); r.add("")
+    check(r.items == ["fish", "birds", "Cats"], "newest first, no duplicates, capped: \(r.items)")
+    check(r.matching("ca") == ["Cats"] && r.matching("") == r.items, "typing filters")
+    r.remove("BIRDS")
+    check(r.items == ["fish", "Cats"], "remove ignores case")
+    let back = try! JSONDecoder().decode(RecentList.self, from: try! JSONEncoder().encode(r))
+    check(back == r, "recents round-trip")
+}
+
+// MARK: look-alikes, smart boards, mixing, sampling
+do {
+    let ramp = (0 ..< 72).map { UInt8(255 - ($0 % 9) * 20) }
+    check(DHash.hash(ramp) == UInt64.max, "falling ramp sets every bit")
+    check(DHash.hash([UInt8](repeating: 9, count: 72)) == 0, "flat picture clears every bit")
+    check(DHash.distance(0b1011, 0b0001) == 2, "hamming distance")
+    let g = DHash.groups([("a", 0), ("b", 0b111), ("c", UInt64.max), ("d", 0b1111_1111_1111), ("e", UInt64.max ^ 1)], within: 4)
+    check(g == [["a", "b"], ["c", "e"]], "look-alike groups: \(g)")
+
+    let rule = SmartRule(name: "Blue tall", words: "kitchen -dark", family: .blue, shape: .tall, videosOnly: false, minStars: 2)
+    let tallBlue = Pin(id: "1", title: "Bright kitchen", color: 0x2244DD, small: Picture(url: "u", width: 100, height: 200))
+    check(rule.matches(tallBlue, stars: 3), "rule matches")
+    check(!rule.matches(tallBlue, stars: 1), "too few stars")
+    check(!rule.matches(Pin(id: "2", title: "Dark kitchen", color: 0x2244DD, small: Picture(url: "u", width: 100, height: 200)), stars: 3), "minus word in a rule")
+    check(SmartRule(name: "x", words: "note").matches(Pin(id: "3"), note: "my note"), "rules search private notes too")
+    check(rule.summary.contains("Blue") && SmartRule(name: "all").summary == "Everything you've saved", "rule summary")
+
+    func pk(_ id: String) -> Pin { Pin(id: id, small: Picture(url: "https://i.pinimg.com/236x/\(id).jpg", width: 1, height: 1)) }
+    let mixed = Mix.shared([[pk("a"), pk("s"), pk("b")], [pk("c"), pk("s"), pk("d"), pk("e")]], excluding: ["c"])
+    check(mixed.map(\.id) == ["s", "a", "b", "d", "e"], "shared first, then in turn: \(mixed.map(\.id))")
+    let s1 = Sample.pick(Array(0 ..< 50), count: 10, seed: 42), s2 = Sample.pick(Array(0 ..< 50), count: 10, seed: 42)
+    check(s1 == s2 && Set(s1).count == 10 && s1 != Array(0 ..< 10), "seeded sample: \(s1)")
+    check(Sample.pick([1, 2], count: 5, seed: 1).count == 2, "sample never invents items")
+}
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

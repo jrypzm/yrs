@@ -92,6 +92,9 @@ final class SectionsVC: UITableViewController {
         let feed = GridVC(sec.title) { bm in try await API.sectionFeed(sec.id, bm) }
         feed.pinEditLabel = "Remove from board"   // a section pin is one of your saved pins
         feed.pinEditAllowsMove = true
+        feed.allowsSort = true
+        let b = board
+        feed.onPage = { Saved.record($0, board: b.name, boardID: b.id) }
         navigationController?.pushViewController(feed, animated: true)
     }
 

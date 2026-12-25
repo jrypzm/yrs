@@ -61,6 +61,8 @@ final class Player {
     private var statusObs: NSKeyValueObservation?
     private var candidates: [String] = []
     private(set) var pinID: String?
+    /// A video is floating in picture-in-picture (so leaving its pin or the app doesn't stop it).
+    var pipActive = false
     private var started = Date()
     var onError: ((String) -> Void)?
 
@@ -104,7 +106,7 @@ final class Player {
             }
         }
         watchFirstFrame()
-        player.isMuted = false
+        player.isMuted = Prefs.startMuted
         if autoplay { player.play() }
     }
 

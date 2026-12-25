@@ -113,6 +113,16 @@ final class Pictures: @unchecked Sendable {
         return Task.isCancelled ? nil : result.value
     }
 
+    /// A picture's original bytes (disk copy, offline copy, or downloaded and then kept on disk).
+    func bytes(_ url: String) async -> Data? {
+        let file = diskURL(url)
+        if let d = (try? Data(contentsOf: file, options: .mappedIfSafe)) ?? Offline.shared.data(url) { return d }
+        guard let u = URL(string: url), let (d, resp) = try? await session.data(from: u),
+              (resp as? HTTPURLResponse).map({ (200 ..< 300).contains($0.statusCode) }) ?? false, !d.isEmpty else { return nil }
+        writer.async { try? d.write(to: file, options: .atomic) }
+        return d
+    }
+
     /// Fetch and decode ahead of time; cancel the returned task if it's no longer needed.
     @discardableResult
     func prefetch(_ r: PictureRequest) -> Task<Void, Never>? {
@@ -135,7 +145,7 @@ final class Pictures: @unchecked Sendable {
 
     private func produce(_ r: PictureRequest) async -> UIImage? {
         let file = diskURL(r.url)
-        var data = try? Data(contentsOf: file, options: .mappedIfSafe)
+        var data = (try? Data(contentsOf: file, options: .mappedIfSafe)) ?? Offline.shared.data(r.url)
         if data == nil {
             guard !Task.isCancelled, let u = URL(string: r.url),
                   let (d, resp) = try? await session.data(from: u),
@@ -190,7 +200,8 @@ final class Pictures: @unchecked Sendable {
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
         let bounds = CGRect(x: 0, y: 0, width: w, height: h)
         if r.corner > 0 {
-            ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: CGFloat(r.corner), cornerHeight: CGFloat(r.corner), transform: nil))
+            // UIKit's rounded rectangle has the continuous ("squircle") corners the rest of iOS uses
+            ctx.addPath(UIBezierPath(roundedRect: bounds, cornerRadius: CGFloat(r.corner)).cgPath)
             ctx.clip()
         }
         let iw = Double(cg.width), ih = Double(cg.height)

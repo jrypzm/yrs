@@ -88,11 +88,37 @@ struct Pin: Sendable, Equatable, Codable, Identifiable {
     let original: Picture?
     /// Every full-size picture of a multi-photo pin (one entry for an ordinary pin).
     let slides: [String]
+    /// The same pictures at grid size (474 wide), one per slide; empty for an ordinary pin.
+    let thumbs: [String]
+    /// How many pages Pinterest says the pin has (may be more than `slides` when a reply leaves some out).
+    let pageCount: Int
+    /// The board it's saved on (empty when the reply doesn't say).
+    let boardID: String
     let video: Video?
     let isAd: Bool
 
     var isVideo: Bool { video != nil }
     var isGallery: Bool { slides.count > 1 }
+    /// Pinterest says there are more pages than the reply carried, and the pin can be looked up for them.
+    var needsSlides: Bool { pageCount > max(slides.count, 1) && hasNumericID }
+    /// The grid picture for slide `i` (the cover for an ordinary pin).
+    func thumb(_ i: Int, sharp: Bool) -> String? {
+        if isGallery, thumbs.indices.contains(i) { return thumbs[i] }
+        return gridPicture(sharp: sharp)?.url
+    }
+    /// The picture's file name without extension: the same for every copy (repin) of a picture, so it says
+    /// "you've saved this" even though your saved copy has its own pin id.
+    var imageKey: String {
+        guard let u = (small ?? medium ?? large ?? original)?.url, let last = u.split(separator: "/").last else { return id }
+        return String(last.split(separator: ".").first ?? last)
+    }
+    /// The website the pin links to, without "www." (empty when it links nowhere).
+    var domain: String {
+        guard let h = URL(string: link)?.host?.lowercased() else { return "" }
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
+    /// The picture's height ÷ width, unclamped (for shape filters).
+    var rawRatio: Double { (small ?? medium ?? large ?? original)?.ratio ?? 1 }
     /// Pinterest's own lookups only accept numeric ids; signed out, most pins now carry `e1_…` ids instead.
     var hasNumericID: Bool { !id.isEmpty && id.allSatisfy(\.isASCII) && id.allSatisfy(\.isNumber) }
     var page: URL? { hasNumericID ? URL(string: "https://www.pinterest.com/pin/\(id)/") : nil }
@@ -125,10 +151,29 @@ struct Pin: Sendable, Equatable, Codable, Identifiable {
 
     init(id: String, title: String = "", about: String = "", user: String = "", userName: String = "", board: String = "",
          link: String = "", color: UInt32? = nil, small: Picture? = nil, medium: Picture? = nil, large: Picture? = nil,
-         original: Picture? = nil, slides: [String] = [], video: Video? = nil, isAd: Bool = false) {
+         original: Picture? = nil, slides: [String] = [], thumbs: [String] = [], pageCount: Int = 1, boardID: String = "",
+         video: Video? = nil, isAd: Bool = false) {
         self.id = id; self.title = title; self.about = about; self.user = user; self.userName = userName
         self.board = board; self.link = link; self.color = color; self.small = small; self.medium = medium
-        self.large = large; self.original = original; self.slides = slides; self.video = video; self.isAd = isAd
+        self.large = large; self.original = original; self.slides = slides
+        self.thumbs = slides.count > 1 && thumbs.count == slides.count ? thumbs : (slides.count > 1 ? slides : [])
+        self.pageCount = max(pageCount, slides.count, 1); self.boardID = boardID; self.video = video; self.isAd = isAd
+    }
+
+    /// This pin with the slides of a fuller copy of it (looked up because the feed left them out).
+    func withSlides(of detail: Pin) -> Pin {
+        guard detail.slides.count > slides.count else { return self }
+        return Pin(id: id, title: title, about: about, user: user, userName: userName, board: board, link: link, color: color,
+                   small: small, medium: medium, large: large, original: original, slides: detail.slides, thumbs: detail.thumbs,
+                   pageCount: max(pageCount, detail.pageCount), boardID: boardID, video: video, isAd: isAd)
+    }
+
+    /// An i.pinimg.com address for a picture signature at a size folder ("236x", "474x", "736x").
+    static func signatureURL(_ sig: String, _ size: String) -> String? {
+        let s = sig.lowercased()
+        guard s.count >= 6, s.allSatisfy({ $0.isHexDigit }) else { return nil }
+        let a = s.prefix(2), b = s.dropFirst(2).prefix(2), c = s.dropFirst(4).prefix(2)
+        return "https://i.pinimg.com/\(size)/\(a)/\(b)/\(c)/\(s).jpg"
     }
 
     init(_ j: JSON) {
@@ -143,11 +188,33 @@ struct Pin: Sendable, Equatable, Codable, Identifiable {
         func pic(_ keys: String...) -> Picture? { keys.lazy.compactMap { Picture(imgs.o($0)) }.first }
         let small = pic("236x", "170x"), medium = pic("474x", "564x"), large = pic("736x", "600x"), original = pic("orig")
 
-        var slides = j.o("carousel_data").a("carousel_slots").compactMap { s -> String? in
+        // multi-photo pins: a carousel's slots, or an idea pin's pages (by their picture, or their picture signature)
+        var slides: [String] = [], thumbs: [String] = []
+        let slots = j.o("carousel_data").a("carousel_slots")
+        for s in slots {
             let si = s.o("images")
-            return (Picture(si.o("orig")) ?? Picture(si.o("736x")) ?? Picture(si.o("474x")))?.url
+            guard let full = (Picture(si.o("orig")) ?? Picture(si.o("736x")) ?? Picture(si.o("474x")) ?? Picture(si.o("236x")))?.url else { continue }
+            slides.append(full)
+            thumbs.append((Picture(si.o("474x")) ?? Picture(si.o("236x")) ?? Picture(si.o("736x")))?.url ?? full)
         }
-        if slides.count < 2 { slides = [(original ?? large ?? medium ?? small)?.url].compactMap { $0 } }
+        if slides.count < 2, pages.count > 1 {
+            slides = []; thumbs = []
+            for page in pages {
+                let pi = page.o("image").o("images")
+                if let full = (Picture(pi.o("736x")) ?? Picture(pi.o("orig")) ?? Picture(pi.o("originals")))?.url {
+                    slides.append(full)
+                    thumbs.append((Picture(pi.o("474x")) ?? Picture(pi.o("236x")))?.url ?? full)
+                    continue
+                }
+                var sig = page.s("image_signature")
+                if sig.isEmpty { sig = page.a("blocks").lazy.map { $0.s("image_signature") }.first { !$0.isEmpty } ?? "" }
+                if let full = Pin.signatureURL(sig, "736x"), let small = Pin.signatureURL(sig, "474x") {
+                    slides.append(full); thumbs.append(small)
+                }
+            }
+        }
+        if slides.count < 2 { slides = [(original ?? large ?? medium ?? small)?.url].compactMap { $0 }; thumbs = [] }
+        let pageCount = max(j.o("story_pin_data").i("page_count"), slots.count, slides.count)
 
         var video = Video(j.o("videos").o("video_list"))
         if video == nil {
@@ -161,8 +228,8 @@ struct Pin: Sendable, Equatable, Codable, Identifiable {
         self.init(id: j.s("id"), title: title, about: j.s("description").trimmingCharacters(in: .whitespacesAndNewlines),
                   user: j.o("pinner").s("username"), userName: j.o("pinner").s("full_name"), board: j.o("board").s("name"),
                   link: j.s("link"), color: hex.count == 6 ? UInt32(hex, radix: 16) : nil,
-                  small: small, medium: medium, large: large, original: original, slides: slides, video: video,
-                  isAd: Ads.isAd(j))
+                  small: small, medium: medium, large: large, original: original, slides: slides, thumbs: thumbs,
+                  pageCount: pageCount, boardID: j.o("board").s("id"), video: video, isAd: Ads.isAd(j))
     }
 }
 
@@ -199,10 +266,15 @@ struct Board: Sendable, Equatable, Codable, Identifiable {
     let cover: String?
     /// Who owns it: shown on boards from search, blank for your own.
     let owner: String
+    /// Its address on pinterest.com ("/name/slug/"), when the reply gives it.
+    let url: String
 
-    init(id: String, name: String, pinCount: Int = 0, isSecret: Bool = false, cover: String? = nil, owner: String = "") {
+    init(id: String, name: String, pinCount: Int = 0, isSecret: Bool = false, cover: String? = nil, owner: String = "", url: String = "") {
         self.id = id; self.name = name; self.pinCount = pinCount; self.isSecret = isSecret; self.cover = cover; self.owner = owner
+        self.url = url
     }
+
+    var webURL: URL? { url.hasPrefix("/") ? URL(string: "https://www.pinterest.com" + url) : nil }
 
     init(_ j: JSON) {
         var cover: String?
@@ -211,7 +283,7 @@ struct Board: Sendable, Equatable, Codable, Identifiable {
         for k in ["474x", "236x", "736x", "216x", "200x"] where cover == nil { cover = Picture(covers.o(k))?.url ?? (covers.o(k).s("url").isEmpty ? nil : covers.o(k).s("url")) }
         if cover == nil { cover = Picture(j.o("cover_pin").o("images").o("236x"))?.url ?? Picture(j.o("images").o("236x"))?.url }
         self.init(id: j.s("id"), name: j.s("name"), pinCount: j.i("pin_count"), isSecret: j.s("privacy") == "secret",
-                  cover: cover, owner: j.o("owner").s("username"))
+                  cover: cover, owner: j.o("owner").s("username"), url: j.s("url"))
     }
 }
 

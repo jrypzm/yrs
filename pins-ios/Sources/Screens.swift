@@ -10,22 +10,27 @@ import WebKit
 enum Screen {
     /// Search results with a scope switcher — Pins · Boards · People · Videos.
     static func search(_ q: String) -> UIViewController {
-        ScopedSearchVC(q)
+        Recents.add(q)
+        return ScopedSearchVC(q)
     }
 
     /// The app's root: signed in, a tab bar (Home · Search · Boards · You); signed out, the welcome screen.
     static func root() -> UIViewController {
-        Account.isSignedIn ? MainTabs() : UINavigationController(rootViewController: WelcomeVC())
+        if Account.isSignedIn { return MainTabs() }
+        let nav = UINavigationController(rootViewController: WelcomeVC())
+        nav.delegate = Hero.shared
+        return nav
     }
 }
 
 /// The bottom tab bar — Home · Search · Boards · You — each its own navigation stack. If Pinterest stops
 /// accepting your sign-in, a slim banner above the tabs offers a fresh one (nothing signs you out silently).
-final class MainTabs: UITabBarController {
+final class MainTabs: UITabBarController, UITabBarControllerDelegate {
     private let banner = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        delegate = self
         viewControllers = [
             tab(HomeFeedVC(), "Home", "house.fill"),
             tab(SearchVC(), "Search", "magnifyingglass"),
@@ -69,8 +74,28 @@ final class MainTabs: UITabBarController {
     private func tab(_ vc: UIViewController, _ title: String, _ icon: String) -> UINavigationController {
         vc.title = title
         let n = UINavigationController(rootViewController: vc)
+        n.delegate = Hero.shared
         n.tabBarItem = UITabBarItem(title: title, image: UIImage(systemName: icon), tag: 0)
         return n
+    }
+
+    /// Tapping the tab you're on: back to its first screen, then to the top, then refresh.
+    func tabBarController(_ t: UITabBarController, shouldSelect vc: UIViewController) -> Bool {
+        guard vc === selectedViewController, let nav = vc as? UINavigationController else { return true }
+        if nav.viewControllers.count > 1 { return true }            // the system pops to the root
+        if let g = nav.viewControllers.first as? GridVC { g.scrollToTopOrRefresh() }
+        else if let s = nav.viewControllers.first as? SearchVC { s.focus() }
+        else if let b = nav.viewControllers.first as? BoardsVC { b.scrollToTop() }
+        return true
+    }
+
+    /// For Home Screen quick actions.
+    func go(to index: Int) -> UINavigationController? {
+        guard let vcs = viewControllers, vcs.indices.contains(index) else { return nil }
+        selectedIndex = index
+        let nav = vcs[index] as? UINavigationController
+        nav?.popToRootViewController(animated: false)
+        return nav
     }
 }
 
@@ -92,14 +117,18 @@ final class HomeFeedVC: GridVC {
 final class ProfileVC: GridVC {
     init() {
         super.init("You") { bm in try await API.myPins(bm) }
+        allowsSort = true
+        onPage = { Saved.record($0) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
+        let account = UIBarButtonItem(image: UIImage(systemName: "person.crop.circle"), style: .plain, target: self, action: #selector(account))
+        account.accessibilityLabel = "Account"
+        extraBarItems = [account]
         super.viewDidLoad()
         pinEditLabel = "Unsave"
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Account", style: .plain, target: self, action: #selector(account))
         Task { [weak self] in
             if let n = await Account.whoami(), !n.isEmpty { self?.title = "@" + n }
         }
@@ -107,12 +136,18 @@ final class ProfileVC: GridVC {
 
     @objc private func account() {
         let a = UIAlertController(title: "Account", message: nil, preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "Settings", style: .default) { [weak self] _ in
+            self?.navigationController?.pushViewController(SettingsVC(), animated: true)
+        })
+        a.addAction(UIAlertAction(title: "Find in your saves", style: .default) { [weak self] _ in
+            self?.navigationController?.pushViewController(FindInSavesVC(), animated: true)
+        })
         a.addAction(UIAlertAction(title: "Diagnostics", style: .default) { [weak self] _ in
             self?.navigationController?.pushViewController(DiagnosticsVC(), animated: true)
         })
         a.addAction(UIAlertAction(title: "Sign out", style: .destructive) { _ in Task { await Account.signOut() } })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+        a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItems?.last
         present(a, animated: true)
     }
 }
@@ -179,6 +214,15 @@ final class WelcomeVC: UIViewController, UISearchBarDelegate {
         signIn.layer.cornerRadius = 27
         signIn.addTarget(self, action: #selector(tapSignIn), for: .touchUpInside)
         [title1, subtitle, bar, signIn].forEach { view.addSubview($0) }
+        let gear = UIButton(type: .system)
+        gear.setImage(UIImage(systemName: "gearshape"), for: .normal)
+        gear.tintColor = UIColor(white: 0.62, alpha: 1)
+        gear.accessibilityLabel = "Settings"
+        gear.tag = 11
+        gear.addAction(UIAction { [weak self] _ in
+            self?.present(UINavigationController(rootViewController: SettingsVC()), animated: true)
+        }, for: .touchUpInside)
+        view.addSubview(gear)
         view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard)))
     }
 
@@ -195,6 +239,7 @@ final class WelcomeVC: UIViewController, UISearchBarDelegate {
         subtitle.frame = CGRect(x: 24, y: mid + 66, width: w - 48, height: 24)
         bar.frame = CGRect(x: 28, y: mid + 118, width: w - 56, height: 56)
         signIn.frame = CGRect(x: cx - 120, y: mid + 190, width: 240, height: 54)
+        view.viewWithTag(11)?.frame = CGRect(x: w - 56, y: view.safeAreaInsets.top + 6, width: 44, height: 44)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -218,41 +263,119 @@ final class WelcomeVC: UIViewController, UISearchBarDelegate {
     }
 }
 
-/// A plain search-bar screen (the Search tab).
-final class SearchVC: UIViewController, UISearchBarDelegate {
+/// The Search tab: a search bar over your recent searches (tap to run one, swipe to delete, typing filters them).
+final class SearchVC: UIViewController, UISearchBarDelegate, UITableViewDataSource, UITableViewDelegate {
     private let bar = UISearchBar()
+    private let table = UITableView(frame: .zero, style: .plain)
+    private var rows: [String] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Search"
         navigationItem.backButtonDisplayMode = .minimal
         view.backgroundColor = .black
-        bar.placeholder = "Search Pinterest"
+        bar.placeholder = "Search Pinterest  (try: cake -chocolate)"
         bar.searchBarStyle = .minimal
         bar.barStyle = .black
         bar.autocorrectionType = .no
         bar.delegate = self
         view.addSubview(bar)
-        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard)))
+        table.backgroundColor = .black
+        table.separatorColor = Style.faint
+        table.keyboardDismissMode = .onDrag
+        table.dataSource = self
+        table.delegate = self
+        table.register(UITableViewCell.self, forCellReuseIdentifier: "r")
+        view.addSubview(table)
+        let gear = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(settings))
+        gear.accessibilityLabel = "Settings"
+        navigationItem.rightBarButtonItem = gear
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refresh()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        bar.becomeFirstResponder()
+        if rows.isEmpty { bar.becomeFirstResponder() }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        bar.frame = CGRect(x: 8, y: view.safeAreaInsets.top + 8, width: view.bounds.width - 16, height: 56)
+        let top = view.safeAreaInsets.top + 8
+        bar.frame = CGRect(x: 8, y: top, width: view.bounds.width - 16, height: 56)
+        table.frame = CGRect(x: 0, y: top + 60, width: view.bounds.width, height: view.bounds.height - top - 60)
     }
 
-    @objc private func dismissKeyboard() { bar.resignFirstResponder() }
+    func focus() { bar.becomeFirstResponder() }
 
-    func searchBarSearchButtonClicked(_ b: UISearchBar) {
-        let q = (b.text ?? "").trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return }
-        b.resignFirstResponder()
-        navigationController?.pushViewController(Screen.search(q), animated: true)
+    /// Runs a search (from a Home Screen quick action, too).
+    func run(_ q: String) {
+        let t = q.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        bar.resignFirstResponder()
+        navigationController?.pushViewController(Screen.search(t), animated: true)
+    }
+
+    private func refresh() {
+        rows = Recents.matching(bar.text ?? "")
+        table.reloadData()
+    }
+
+    @objc private func settings() { navigationController?.pushViewController(SettingsVC(), animated: true) }
+
+    func searchBar(_ b: UISearchBar, textDidChange t: String) { refresh() }
+    func searchBarSearchButtonClicked(_ b: UISearchBar) { run(b.text ?? "") }
+
+    func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { rows.count }
+
+    func tableView(_ t: UITableView, viewForHeaderInSection s: Int) -> UIView? {
+        guard !rows.isEmpty else { return nil }
+        let v = UIView()
+        let l = UILabel(frame: CGRect(x: 16, y: 8, width: 200, height: 24))
+        l.text = "Recent"
+        l.font = .systemFont(ofSize: 15, weight: .bold)
+        l.textColor = .white
+        v.addSubview(l)
+        let clear = UIButton(type: .system)
+        clear.setTitle("Clear", for: .normal)
+        clear.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        clear.tintColor = UIColor(white: 0.62, alpha: 1)
+        clear.frame = CGRect(x: t.bounds.width - 76, y: 4, width: 64, height: 32)
+        clear.autoresizingMask = [.flexibleLeftMargin]
+        clear.addAction(UIAction { [weak self] _ in Recents.clear(); self?.refresh() }, for: .touchUpInside)
+        v.addSubview(clear)
+        return v
+    }
+
+    func tableView(_ t: UITableView, heightForHeaderInSection s: Int) -> CGFloat { rows.isEmpty ? 0 : 40 }
+
+    func tableView(_ t: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
+        let c = t.dequeueReusableCell(withIdentifier: "r", for: ip)
+        var cfg = c.defaultContentConfiguration()
+        cfg.text = rows[ip.row]
+        cfg.textProperties.color = Style.text
+        cfg.image = UIImage(systemName: "clock.arrow.circlepath")
+        cfg.imageProperties.tintColor = UIColor(white: 0.5, alpha: 1)
+        c.contentConfiguration = cfg
+        c.backgroundColor = .black
+        return c
+    }
+
+    func tableView(_ t: UITableView, didSelectRowAt ip: IndexPath) {
+        t.deselectRow(at: ip, animated: true)
+        run(rows[ip.row])
+    }
+
+    func tableView(_ t: UITableView, trailingSwipeActionsConfigurationForRowAt ip: IndexPath) -> UISwipeActionsConfiguration? {
+        let q = rows[ip.row]
+        return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+            Recents.remove(q)
+            self?.refresh()
+            done(true)
+        }])
     }
 }
 
@@ -330,256 +453,6 @@ final class LoginVC: UIViewController, WKNavigationDelegate {
     }
 }
 
-// MARK: - one pin
-
-/// A pin: its picture (or its video, playing right there) and details sit in the header, and similar pins fill
-/// the grid below.
-final class PinVC: GridVC {
-    private let pin: Pin
-    private let head: PinHeader
-
-    init(_ p: Pin) {
-        pin = p
-        head = PinHeader(p)
-        let query = !p.title.isEmpty ? p.title : (!p.board.isEmpty ? p.board : p.about)
-        super.init(p.user.isEmpty ? "Pin" : p.user) { bm in try await PinVC.moreLikeThis(p, query: query, bm) }
-        headerView = head
-        head.onPicture = { [weak self] in self?.openPicture() }
-        head.onUser = { [weak self] in self?.openUser() }
-        head.onFullScreen = { [weak self] in if let self { Player.shared.fullScreen(from: self) } }
-    }
-
-    /// Related pins for the grid, tagged in the bookmark ("R:" related, "S:" search) so paging stays on whichever
-    /// answered. Search is used when related has nothing (signed-out pins with new-style ids, or an error).
-    private static func moreLikeThis(_ p: Pin, query: String, _ bookmark: String?) async throws -> Page<Pin> {
-        func tag(_ page: Page<Pin>, _ t: String) -> Page<Pin> {
-            Page(items: page.items.filter { $0.id != p.id }, next: page.next.map { t + $0 })
-        }
-        func search(_ bm: String?) async throws -> Page<Pin> {
-            if query.trimmingCharacters(in: .whitespaces).isEmpty { return Page(items: [], next: nil) }
-            return tag(try await API.search(query, bm), "S:")
-        }
-        if let bm = bookmark {
-            if bm.hasPrefix("S:") { return try await search(String(bm.dropFirst(2))) }
-            return tag(try await API.related(p, bm.hasPrefix("R:") ? String(bm.dropFirst(2)) : bm), "R:")
-        }
-        if let page = try? await API.related(p, nil), page.items.contains(where: { $0.id != p.id }) { return tag(page, "R:") }
-        return try await search(nil)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        let b = UIButton(type: .system)
-        b.setTitle("⋯", for: .normal)
-        b.titleLabel?.font = .systemFont(ofSize: 28, weight: .regular)
-        b.tintColor = .white
-        b.backgroundColor = .clear
-        b.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
-        b.accessibilityLabel = "More"
-        b.addTarget(self, action: #selector(menu), for: .touchUpInside)
-        navigationItem.rightBarButtonItem = UIBarButtonItem(customView: b)
-        Player.shared.onError = { [weak self] msg in self?.flash(msg) }
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        if pin.isVideo { head.startVideo() }
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        if pin.isVideo, presentedViewController == nil { head.stopVideo() }
-    }
-
-    /// The ⋯ menu: everything you can do with the pin, kept out of the way.
-    @objc private func menu() {
-        let a = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-        if Account.isSignedIn {
-            a.addAction(UIAlertAction(title: "Save to board", style: .default) { [weak self] _ in self?.pickBoardAndSave() })
-        }
-        a.addAction(UIAlertAction(title: pin.isVideo ? "Save video to Photos" : "Save to Photos", style: .default) { [weak self] _ in
-            guard let self else { return }
-            PhotoSaver.save(self.pin, from: self)
-        })
-        if let link = pin.linkURL {
-            a.addAction(UIAlertAction(title: "Open link", style: .default) { _ in UIApplication.shared.open(link) })
-        }
-        if let page = pin.page {
-            a.addAction(UIAlertAction(title: "Open in Pinterest", style: .default) { _ in UIApplication.shared.open(page) })
-        }
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
-        present(a, animated: true)
-    }
-
-    private func pickBoardAndSave() {
-        let id = pin.id
-        let picker = BoardPickerVC { [weak self] board in
-            guard let board else { return }
-            Task { [weak self] in
-                do { try await API.save(id, to: board.id); self?.flash("Saved to \(board.name).") }
-                catch { self?.flash("Couldn't save — \(describe(error))") }
-            }
-        }
-        present(UINavigationController(rootViewController: picker), animated: true)
-    }
-
-    private func openPicture() {
-        if pin.isVideo { Player.shared.toggle(); return }
-        let imgs = pin.viewerURLs
-        if !imgs.isEmpty { present(ViewerVC(imgs), animated: true) }
-    }
-
-    private func openUser() {
-        let name = pin.user
-        guard !name.isEmpty else { return }
-        navigationController?.pushViewController(GridVC("@" + name) { bm in try await API.user(name, bm) }, animated: true)
-    }
-}
-
-/// The picture (or the playing video) and details shown above the similar-pins grid on a pin screen.
-final class PinHeader: UIView, GridHeader {
-    private let pin: Pin
-    private let picture = UIImageView()
-    private var video: InlineVideoView?
-    private let expand = UIButton(type: .system)
-    private let count = UILabel()
-    private let stack = UIStackView()
-    private var shownPictureFor = -1
-    private var pictureTask: Task<Void, Never>?
-
-    var onPicture: (() -> Void)?
-    var onUser: (() -> Void)?
-    var onFullScreen: (() -> Void)?
-
-    init(_ p: Pin) {
-        pin = p
-        super.init(frame: .zero)
-        picture.contentMode = .scaleAspectFit
-        picture.backgroundColor = p.placeholder
-        picture.layer.cornerRadius = 20
-        picture.layer.cornerCurve = .continuous
-        picture.clipsToBounds = true                     // one view, not scrolling with dozens: fine
-        picture.isUserInteractionEnabled = true
-        picture.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapPicture)))
-        picture.accessibilityLabel = p.isVideo ? "Video. Tap to pause or play." : "Picture. Tap to view full screen."
-        picture.isAccessibilityElement = true
-        addSubview(picture)
-        if p.isVideo {
-            let v = InlineVideoView()
-            v.isUserInteractionEnabled = false
-            picture.addSubview(v)
-            video = v
-            expand.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
-            expand.tintColor = .white
-            expand.layer.backgroundColor = UIColor(white: 0, alpha: 0.55).cgColor
-            expand.layer.cornerRadius = 18
-            expand.accessibilityLabel = "Full screen"
-            expand.addTarget(self, action: #selector(tapExpand), for: .touchUpInside)
-            picture.addSubview(expand)
-        }
-        if p.isGallery {
-            count.text = "  1 / \(p.slides.count)  "
-            count.font = .systemFont(ofSize: 13, weight: .semibold)
-            count.textColor = .white
-            count.layer.backgroundColor = UIColor(white: 0, alpha: 0.6).cgColor
-            count.textAlignment = .center
-            count.layer.cornerRadius = 13
-            picture.addSubview(count)
-        }
-        stack.axis = .vertical
-        stack.spacing = 8
-        stack.alignment = .fill
-        addSubview(stack)
-
-        if !p.title.isEmpty { stack.addArrangedSubview(label(p.title, .systemFont(ofSize: 20, weight: .semibold), .white)) }
-        if !p.user.isEmpty {
-            stack.addArrangedSubview(textButton("@\(p.user)", #selector(tapUser), size: 14, color: Style.dim))
-        }
-        let more = label("More like this", .systemFont(ofSize: 18, weight: .bold), .white)
-        stack.setCustomSpacing(22, after: stack.arrangedSubviews.last ?? more)
-        stack.addArrangedSubview(more)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    private func label(_ t: String, _ f: UIFont, _ c: UIColor) -> UILabel {
-        let l = UILabel(); l.text = t; l.font = f; l.textColor = c; l.numberOfLines = 0; return l
-    }
-
-    private func textButton(_ t: String, _ a: Selector, size: CGFloat, color: UIColor) -> UIButton {
-        let b = UIButton(type: .system)
-        b.setTitle(t, for: .normal)
-        b.titleLabel?.font = .systemFont(ofSize: size)
-        b.titleLabel?.numberOfLines = 1
-        b.contentHorizontalAlignment = .leading
-        b.tintColor = color
-        b.addTarget(self, action: a, for: .touchUpInside)
-        return b
-    }
-
-    private var ratio: CGFloat { CGFloat(min(max(pin.detailPicture?.ratio ?? pin.ratio, 0.4), 2.0)) }
-    private func picHeight(_ w: CGFloat) -> CGFloat { ceil((w - 24) * ratio) }
-    private func stackHeight(_ w: CGFloat) -> CGFloat {
-        stack.systemLayoutSizeFitting(CGSize(width: w - 32, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
-    }
-
-    func height(for width: CGFloat) -> CGFloat {
-        12 + picHeight(width) + 18 + stackHeight(width) + 18
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let w = bounds.width
-        let ph = picHeight(w)
-        picture.frame = CGRect(x: 12, y: 12, width: w - 24, height: ph)
-        video?.frame = picture.bounds
-        expand.frame = CGRect(x: picture.bounds.width - 48, y: ph - 48, width: 36, height: 36)
-        count.sizeToFit()
-        count.frame = CGRect(x: picture.bounds.width - count.bounds.width - 12, y: ph - 38, width: count.bounds.width, height: 26)
-        stack.frame = CGRect(x: 16, y: 12 + ph + 18, width: w - 32, height: stackHeight(w))
-        loadPicture(w)
-    }
-
-    private func loadPicture(_ w: CGFloat) {
-        let pts = w - 24
-        guard Int(pts) != shownPictureFor, pts > 0, let pic = pin.detailPicture else { return }
-        shownPictureFor = Int(pts)
-        let r = PictureRequest.fit(pic.url, maxPoints: max(pts, pts * ratio), scale: UIScreen.main.scale)
-        // the grid's tile is usually in memory already: show it at once, then the sharp copy
-        if let small = pin.gridPicture(sharp: true) ?? pin.gridPicture(sharp: false) {
-            let quick = PictureRequest.fit(small.url, maxPoints: max(pts, pts * ratio), scale: UIScreen.main.scale)
-            if let img = Pictures.shared.cached(quick) { picture.image = img }
-        }
-        if let img = Pictures.shared.cached(r) { picture.image = img; video?.poster.image = img; return }
-        pictureTask?.cancel()
-        pictureTask = Task { [weak self] in
-            guard let img = await Pictures.shared.load(r), let self else { return }
-            self.picture.image = img
-            self.video?.poster.image = img
-        }
-    }
-
-    func startVideo() {
-        guard let v = video else { return }
-        v.poster.image = picture.image
-        let px = Int(picture.bounds.width * UIScreen.main.scale)
-        Player.shared.play(pin, widthPx: px)
-        v.attach(Player.shared.player)
-    }
-
-    func stopVideo() {
-        video?.detach()
-        if Player.shared.pinID == pin.id { Player.shared.stop() }
-    }
-
-    @objc private func tapPicture() { onPicture?() }
-    @objc private func tapUser() { onUser?() }
-    @objc private func tapExpand() { onFullScreen?() }
-}
-
 // MARK: - boards
 
 /// The "Boards" tab: a two-column grid of your boards, each a cover with its name and pin count.
@@ -621,12 +494,51 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         r.addTarget(self, action: #selector(reload), for: .valueChanged)
         collectionView.refreshControl = r
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(newBoard))
+        let extras = UIBarButtonItem(image: UIImage(systemName: "sparkles"), menu: UIMenu(title: "", children: [
+            UIAction(title: "Rediscover", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.rediscover(nil) },
+            UIAction(title: "Smart boards", image: UIImage(systemName: "wand.and.stars")) { [weak self] _ in
+                self?.navigationController?.pushViewController(SmartBoardsVC(), animated: true)
+            },
+            UIAction(title: "Find in your saves", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
+                self?.navigationController?.pushViewController(FindInSavesVC(), animated: true)
+            },
+        ]))
+        extras.accessibilityLabel = "Rediscover, smart boards and find"
+        navigationItem.leftBarButtonItem = extras
         reload()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if boards.isEmpty, !loading { reload() }
+        if boards.isEmpty, !loading { reload() } else { collectionView.reloadData() }
+    }
+
+    func scrollToTop() {
+        collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.adjustedContentInset.top), animated: true)
+    }
+
+    /// Rediscover: your saves (or one board's pins), one card at a time.
+    private func rediscover(_ b: Board?) {
+        if let b {
+            flash("Gathering “\(b.name)”…")
+            Task { [weak self] in
+                guard let pins = try? await BoardTools.allPins(b, cap: 200), let self else { return }
+                self.navigationController?.pushViewController(RediscoverVC(pins), animated: true)
+            }
+            return
+        }
+        if Saved.count >= 10 { navigationController?.pushViewController(RediscoverVC(Saved.all), animated: true); return }
+        flash("Gathering your saves…")
+        Task { [weak self] in
+            var bm: String?
+            for _ in 0 ..< 3 {
+                guard let page = try? await API.myPins(bm) else { break }
+                Saved.record(page.items)
+                bm = page.next
+                if bm == nil { break }
+            }
+            self?.navigationController?.pushViewController(RediscoverVC(Saved.all), animated: true)
+        }
     }
 
     @objc private func reload() {
@@ -652,7 +564,7 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
             switch r {
             case .success(let page):
                 let bs = page.items, bm = page.next
-                if first { s.boards = bs } else { s.boards += bs }
+                s.boards = PinnedBoards.order(first ? bs : s.boards + bs)
                 s.bookmark = bm
                 s.more = bm != nil && !bs.isEmpty
                 s.note.text = s.boards.isEmpty ? "No boards yet." : nil
@@ -684,10 +596,29 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
 
     override func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
         let b = boards[ip.item]
-        let feed = GridVC(b.name) { bm in try await API.boardFeed(b.id, bm) }
+        navigationController?.pushViewController(BoardsVC.feed(b), animated: true)
+    }
+
+    /// One of your boards: its pins (kept offline if you asked, used when there's no connection), sortable by
+    /// colour, with "More ideas" in the bar.
+    static func feed(_ b: Board) -> GridVC {
+        let feed = GridVC(b.name) { bm in
+            do { return try await API.boardFeed(b.id, bm) } catch {
+                if bm == nil, let kept = Offline.shared.pins(b.id) { return Page(items: kept, next: nil) }
+                throw error
+            }
+        }
         feed.pinEditLabel = "Remove from board"      // long-press a pin to take it out of this board…
         feed.pinEditAllowsMove = true                // …or move it to another board
-        navigationController?.pushViewController(feed, animated: true)
+        feed.allowsSort = true
+        feed.onPage = { Saved.record($0, board: b.name, boardID: b.id) }
+        let ideas = UIBarButtonItem(image: UIImage(systemName: "lightbulb"), style: .plain, target: nil, action: nil)
+        ideas.accessibilityLabel = "More ideas"
+        ideas.primaryAction = UIAction(image: UIImage(systemName: "lightbulb")) { [weak feed] _ in
+            feed?.navigationController?.pushViewController(GridVC("More ideas") { bm in try await API.boardMoreIdeas(b.id, bm) }, animated: true)
+        }
+        feed.extraBarItems = [ideas]
+        return feed
     }
 
     // MARK: make / rename / delete your boards (＋ to create, long-press a board to edit it)
@@ -711,15 +642,47 @@ final class BoardsVC: UICollectionViewController, UICollectionViewDelegateFlowLa
         guard boards.indices.contains(ip.item) else { return nil }
         let b = boards[ip.item]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-            UIMenu(title: b.name, children: [
-                UIAction(title: "Download all to Photos", image: UIImage(systemName: "square.and.arrow.down")) { _ in self?.downloadAll(b) },
-                UIAction(title: "Sections", image: UIImage(systemName: "square.grid.3x3")) { _ in self?.openSections(b) },
-                UIAction(title: "More ideas", image: UIImage(systemName: "sparkles")) { _ in self?.openMoreIdeas(b) },
-                UIAction(title: "Merge into another board…", image: UIImage(systemName: "arrow.triangle.merge")) { _ in self?.merge(b) },
-                UIAction(title: "Remove duplicates", image: UIImage(systemName: "square.on.square.dashed")) { _ in self?.removeDuplicates(b) },
-                UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in self?.rename(b) },
-                UIAction(title: b.isSecret ? "Make public" : "Make secret", image: UIImage(systemName: b.isSecret ? "lock.open" : "lock")) { _ in self?.setSecret(b, !b.isSecret) },
-                UIAction(title: "Delete board", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.confirmDelete(b) },
+            guard let self else { return nil }
+            let kept = Offline.shared.isKept(b.id)
+            let tools = UIMenu(title: "", options: .displayInline, children: [
+                UIAction(title: PinnedBoards.contains(b) ? "Unpin from top" : "Pin to top", image: UIImage(systemName: PinnedBoards.contains(b) ? "pin.slash" : "pin")) { [weak self] _ in
+                    PinnedBoards.toggle(b)
+                    guard let self else { return }
+                    self.boards = PinnedBoards.order(self.boards)
+                    self.collectionView.reloadData()
+                },
+                UIAction(title: "Rediscover this board", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.rediscover(b) },
+                UIAction(title: kept ? "Stop keeping offline" : "Keep offline", image: UIImage(systemName: kept ? "icloud.slash" : "arrow.down.circle")) { [weak self] _ in
+                    guard let self else { return }
+                    BoardTools.keepOffline(b, from: self)
+                },
+                UIAction(title: "Find look-alikes", image: UIImage(systemName: "square.on.square")) { [weak self] _ in
+                    guard let self else { return }
+                    BoardTools.lookAlikes(b, from: self)
+                },
+                UIAction(title: "Suggested groups", image: UIImage(systemName: "rectangle.3.group")) { [weak self] _ in
+                    guard let self else { return }
+                    BoardTools.suggestedGroups(b, from: self)
+                },
+                UIAction(title: "Make a poster", image: UIImage(systemName: "photo.on.rectangle")) { [weak self] _ in
+                    guard let self else { return }
+                    BoardTools.poster(b, from: self)
+                },
+                UIAction(title: "Share as QR code", image: UIImage(systemName: "qrcode")) { [weak self] _ in
+                    guard let self else { return }
+                    BoardTools.qr(b, from: self)
+                },
+            ])
+            return UIMenu(title: b.name, children: [
+                tools,
+                UIAction(title: "Download all to Photos", image: UIImage(systemName: "square.and.arrow.down")) { [weak self] _ in self?.downloadAll(b) },
+                UIAction(title: "Sections", image: UIImage(systemName: "square.grid.3x3")) { [weak self] _ in self?.openSections(b) },
+                UIAction(title: "More ideas", image: UIImage(systemName: "sparkles")) { [weak self] _ in self?.openMoreIdeas(b) },
+                UIAction(title: "Merge into another board…", image: UIImage(systemName: "arrow.triangle.merge")) { [weak self] _ in self?.merge(b) },
+                UIAction(title: "Remove duplicates", image: UIImage(systemName: "square.on.square.dashed")) { [weak self] _ in self?.removeDuplicates(b) },
+                UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(b) },
+                UIAction(title: b.isSecret ? "Make public" : "Make secret", image: UIImage(systemName: b.isSecret ? "lock.open" : "lock")) { [weak self] _ in self?.setSecret(b, !b.isSecret) },
+                UIAction(title: "Delete board", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.confirmDelete(b) },
             ])
         }
     }
@@ -922,7 +885,8 @@ final class BoardCard: UICollectionViewCell {
         task?.cancel()
         cover.image = nil
         name.text = (b.isSecret ? "🔒 " : "") + b.name
-        count.text = b.pinCount == 1 ? "1 pin" : "\(b.pinCount) pins"
+        let pinned = PinnedBoards.contains(b) ? "📌 " : ""
+        count.text = Prefs.calm ? (pinned.isEmpty ? nil : "📌 Pinned") : pinned + (b.pinCount == 1 ? "1 pin" : "\(b.pinCount) pins")
         guard let u = b.cover else { return }
         let side = floor((UIScreen.main.bounds.width - 12 * 2 - 10) / 2)   // the card width BoardsVC lays out
         let r = PictureRequest.tile(u, size: CGSize(width: side, height: side), corner: 16, scale: UIScreen.main.scale)
@@ -1056,8 +1020,11 @@ final class ViewerVC: UIViewController, UIScrollViewDelegate {
     private let counter = UILabel()
     private var current = -1
 
-    init(_ urls: [URL]) {
+    private let start: Int
+
+    init(_ urls: [URL], start: Int = 0) {
         self.urls = urls
+        self.start = min(max(0, start), max(0, urls.count - 1))
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -1101,6 +1068,7 @@ final class ViewerVC: UIViewController, UIScrollViewDelegate {
         pager.frame = b
         pager.contentSize = CGSize(width: b.width * CGFloat(urls.count), height: b.height)
         for (i, p) in pages.enumerated() { p.frame = CGRect(x: b.width * CGFloat(i), y: 0, width: b.width, height: b.height) }
+        if current < 0, start > 0 { pager.contentOffset = CGPoint(x: b.width * CGFloat(start), y: 0) }
         counter.frame = CGRect(x: b.width - 116, y: 20, width: 100, height: 40)
         show(Int(round(pager.contentOffset.x / max(b.width, 1))))
     }

@@ -37,13 +37,21 @@ final class ScopedSearchVC: UIViewController {
 
     private func child(_ i: Int) -> UIViewController {
         if let c = built[i] { return c }
-        let q = query
+        // "cake -chocolate": Pinterest gets "cake", and pins mentioning chocolate are left out on the phone
+        let parsed = SearchQuery(query)
+        let q = parsed.text.isEmpty ? query : parsed.text
         let vc: UIViewController
         switch i {
         case 1: vc = BoardsGridVC(title: "Boards") { bm in try await API.searchBoards(q, bm) }
         case 2: vc = PeopleVC { bm in try await API.searchPeople(q, bm) }
-        case 3: vc = GridVC("Videos") { bm in try await API.search(q, scope: "videos", bm) }
-        default: vc = GridVC("Pins") { bm in try await API.search(q, scope: "pins", bm) }
+        case 3:
+            let g = GridVC("Videos") { bm in try await API.search(q, scope: "videos", bm) }
+            g.query = parsed
+            vc = g
+        default:
+            let g = GridVC("Pins") { bm in try await API.search(q, scope: "pins", bm) }
+            g.query = parsed
+            vc = g
         }
         built[i] = vc
         return vc
@@ -61,6 +69,8 @@ final class ScopedSearchVC: UIViewController {
         view.addSubview(vc.view)
         vc.didMove(toParent: self)
         current = vc
+        // a pins grid puts its view menu in this screen's bar; boards and people have none
+        if let g = vc as? GridVC { g.refreshBar() } else { navigationItem.rightBarButtonItems = nil }
     }
 
     override func viewDidLayoutSubviews() {

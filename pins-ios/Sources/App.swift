@@ -3,6 +3,8 @@
 // before any screen is built, pictures are decoded off the main thread at the size they're shown, and
 // last time's home page is on screen at once.
 
+import BackgroundTasks
+import CoreSpotlight
 import UIKit
 
 @main
@@ -11,6 +13,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         _ = Diag.launched     // start the launch clock now (it's read later for "first pins")
+        registerRefresh()     // must happen before launching ends
         Warm.start()          // home page 1 and the picture connection start now, in parallel with building the UI
         let bar = UINavigationBarAppearance()
         bar.configureWithOpaqueBackground()
@@ -34,7 +37,92 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         Pictures.shared.trimDisk()
         FrameMeter.shared.start()
         demo()
+        // opened from a Home Screen quick action: handled here, so iOS mustn't call performActionFor as well
+        if let item = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem {
+            DispatchQueue.main.async { [weak self] in _ = self?.handle(item) }
+            return false
+        }
         return true
+    }
+
+    // MARK: Home Screen quick actions (press and hold the icon)
+
+    func applicationWillResignActive(_ application: UIApplication) { updateQuickActions() }
+
+    private func updateQuickActions() {
+        var items = [UIApplicationShortcutItem(type: "search", localizedTitle: "Search", localizedSubtitle: nil,
+                                               icon: UIApplicationShortcutIcon(systemImageName: "magnifyingglass"))]
+        if let q = Recents.items.first {
+            items.append(UIApplicationShortcutItem(type: "recent", localizedTitle: q, localizedSubtitle: "Search again",
+                                                   icon: UIApplicationShortcutIcon(systemImageName: "clock.arrow.circlepath"), userInfo: ["q": q as NSString]))
+        }
+        if Account.isSignedIn {
+            items.append(UIApplicationShortcutItem(type: "boards", localizedTitle: "Your boards", localizedSubtitle: nil,
+                                                   icon: UIApplicationShortcutIcon(systemImageName: "square.grid.2x2")))
+            if let b = LastBoard.current {
+                items.append(UIApplicationShortcutItem(type: "board", localizedTitle: b.name, localizedSubtitle: "Last board you saved to",
+                                                       icon: UIApplicationShortcutIcon(systemImageName: "pin"), userInfo: ["id": b.id as NSString]))
+            }
+        }
+        UIApplication.shared.shortcutItems = items
+    }
+
+    func application(_ application: UIApplication, performActionFor item: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(handle(item))
+    }
+
+    private func handle(_ item: UIApplicationShortcutItem) -> Bool {
+        let tabs = window?.rootViewController as? MainTabs
+        switch item.type {
+        case "search", "recent":
+            let q = item.userInfo?["q"] as? String
+            if let tabs, let nav = tabs.go(to: 1), let s = nav.viewControllers.first as? SearchVC {
+                if let q { s.loadViewIfNeeded(); s.run(q) } else { s.focus() }
+            } else if let nav = topNav() {
+                nav.popToRootViewController(animated: false)
+                if let q { nav.pushViewController(Screen.search(q), animated: false) }
+            }
+            return true
+        case "boards":
+            _ = tabs?.go(to: 2)
+            return tabs != nil
+        case "board":
+            guard let tabs, let nav = tabs.go(to: 2), let b = LastBoard.current else { return false }
+            nav.pushViewController(BoardsVC.feed(b), animated: false)
+            return true
+        default: return false
+        }
+    }
+
+    // MARK: Spotlight (pins you've saved show up in iPhone search)
+
+    func application(_ application: UIApplication, continue activity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
+        guard activity.activityType == CSSearchableItemActionType,
+              let key = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+              let pin = Saved.pin(forKey: key), let nav = topNav() else { return false }
+        nav.pushViewController(PinPager([pin], index: 0), animated: false)
+        return true
+    }
+
+    // MARK: background refresh (home feed ready before you open the app)
+
+    private static let refreshID = "com.yrs.pins.refresh"
+
+    private func registerRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: AppDelegate.refreshID, using: .main) { task in
+            AppDelegate.scheduleRefresh()
+            let job = Task { @MainActor in
+                let ok = (try? await Warm.freshHome()) != nil
+                task.setTaskCompleted(success: ok)
+            }
+            task.expirationHandler = { job.cancel() }
+        }
+    }
+
+    private static func scheduleRefresh() {
+        let r = BGAppRefreshTaskRequest(identifier: refreshID)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 3 * 3600)
+        try? BGTaskScheduler.shared.submit(r)
     }
 
     @objc private func accountChanged() {
@@ -59,7 +147,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             Task {
                 guard let page = try? await API.search(arg, scope: kind == "video" ? "videos" : "pins", nil) else { return }
                 let list = kind == "video" ? page.items.filter(\.isVideo) : page.items
-                if let p = list.first(where: { !$0.title.isEmpty }) ?? list.first { nav.pushViewController(PinVC(p), animated: false) }
+                if let p = list.first(where: { !$0.title.isEmpty }) ?? list.first { nav.pushViewController(PinPager([p], index: 0), animated: false) }
             }
         case "diag":
             nav.pushViewController(Screen.search(arg), animated: false)
@@ -69,7 +157,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
-        Player.shared.pause()
+        updateQuickActions()
+        if Account.isSignedIn { AppDelegate.scheduleRefresh() }
+        if !Player.shared.pipActive { Player.shared.pause() }
         Pictures.shared.forget()
         malloc_zone_pressure_relief(nil, 0)
     }
