@@ -12,6 +12,12 @@ let safariUA: String = {
     return "Mozilla/5.0 (iPhone; CPU iPhone OS \(os) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(v.majorVersion).0 Mobile/15E148 Safari/604.1"
 }()
 
+/// The user agent for Pinterest's resource API. With an iPhone user agent Pinterest answers with its mobile-web
+/// reply: five pins a page instead of 25, and no carousel data, so multi-photo pins arrive as single pictures
+/// (checked against the live site on 2026-12-25: the same search gave 5 pins and 0 carousels as an iPhone, 23 pins
+/// and 6 carousels as Safari on a Mac). The sign-in page keeps the iPhone agent, so it looks right on the phone.
+let apiUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
 /// Whether this is a 2 GB phone like the iPhone 6s (it gets smaller caches and fewer parallel jobs).
 let lowRAM = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824 <= 2.5
 
@@ -63,7 +69,7 @@ struct WebCookies: CookieJar {
 
 /// The one Pinterest client the whole app shares.
 let pinterest = PinterestClient(
-    transport: URLSessionTransport(), cookies: WebCookies(), userAgent: safariUA,
+    transport: URLSessionTransport(), cookies: WebCookies(), userAgent: apiUA,
     refreshSession: { await Account.touch() },
     log: { line in Task { @MainActor in Diag.add(line) } },
     onExpired: { Task { @MainActor in Account.markExpired() } })
