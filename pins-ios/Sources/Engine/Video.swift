@@ -65,6 +65,9 @@ final class Player {
     var pipActive = false
     /// The picture-in-picture controller while a video floats (so it outlives the pin page that started it).
     var pipHold: AnyObject?
+    /// The inline view showing the video (gone or off screen once its pin page is closed).
+    weak var surface: UIView?
+    var onScreen: Bool { surface?.window != nil }
     private var started = Date()
     var onError: ((String) -> Void)?
 

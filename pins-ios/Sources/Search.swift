@@ -60,6 +60,7 @@ final class ScopedSearchVC: UIViewController {
     private func show(_ i: Int) {
         let vc = child(i)
         guard vc !== current else { return }
+        (current as? GridVC)?.endSelectingIfNeeded()
         current?.willMove(toParent: nil)
         current?.view.removeFromSuperview()
         current?.removeFromParent()

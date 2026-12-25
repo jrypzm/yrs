@@ -15,7 +15,9 @@ enum PinActions {
             do {
                 let newID = try await API.save(pin.id, to: board.id)
                 LastBoard.set(board)
-                Saved.record([pin], board: board.name, boardID: board.id)
+                // remember the copy Pinterest made (its own id), so Rediscover and Undo act on your copy
+                let mine = newID.map { pin.withID($0, boardID: board.id) } ?? pin
+                Saved.record([mine], board: board.name, boardID: board.id)
                 Feel.saved()
                 Feel.celebrate(board: board.id, in: window)
                 Toast.show("Saved to \(board.name)", actions: [
@@ -66,7 +68,7 @@ enum PinActions {
                 do {
                     try await API.movePin(id, to: b.id)
                     LastBoard.set(b)
-                    Saved.record([pin], board: b.name, boardID: b.id)
+                    Saved.record([pin.withID(id, boardID: b.id)], board: b.name, boardID: b.id)
                     vc?.flash("Moved to \(b.name).")
                 } catch { vc?.flash("Couldn't move — \(describe(error))") }
             }

@@ -12,7 +12,13 @@ final class SidewaysScroll: UIScrollView {
         if g === panGestureRecognizer {
             let v = panGestureRecognizer.velocity(in: self), t = panGestureRecognizer.translation(in: self)
             let dx = max(abs(v.x), abs(t.x) * 10), dy = max(abs(v.y), abs(t.y) * 10)
-            return dx > dy * 1.2
+            guard dx > dy * 1.2 else { return false }
+            // at the first or last photo, a swipe further out is left to whatever is behind (the next pin)
+            let sideways = v.x != 0 ? v.x : t.x
+            let atStart = contentOffset.x <= 0.5, atEnd = contentOffset.x >= contentSize.width - bounds.width - 0.5
+            if atStart, sideways > 0 { return false }
+            if atEnd, sideways < 0 { return false }
+            return true
         }
         return super.gestureRecognizerShouldBegin(g)
     }

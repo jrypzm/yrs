@@ -235,6 +235,10 @@ do {
     let merged = plain.withSlides(of: fuller)
     check(merged.slides == ["a", "b", "c"] && merged.thumbs == ["at", "bt", "ct"] && merged.title == plain.title, "slides merged from a fuller copy")
 
+    let copy = merged.withID("777", boardID: "b1")
+    check(copy.id == "777" && copy.boardID == "b1" && copy.slides == merged.slides && copy.imageKey == merged.imageKey, "a saved copy keeps the picture under its own id")
+    check(merged.withID("8").boardID == merged.boardID, "no board given keeps the board")
+
     let data = try! JSONEncoder().encode([q])
     let back = try! JSONDecoder().decode([Pin].self, from: data)
     check(back == [q], "pins round-trip through the cache")

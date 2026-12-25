@@ -450,9 +450,13 @@ class GridVC: UICollectionViewController {
     private var chosenIDs = Set<String>()
 
     /// The bar that's on screen: a pin page shows its pager's bar, not its own.
-    var bar: UINavigationItem {
-        if let p = parent, p is UIPageViewController || p is ScopedSearchVC { return p.navigationItem }
-        return navigationItem
+    var bar: UINavigationItem { barOwner.navigationItem }
+
+    /// The screen whose bar and toolbar are on show: a pin page's pager, or the search screen holding this grid.
+    /// (A navigation controller only shows its top screen's toolbar items.)
+    var barOwner: UIViewController {
+        if let p = parent, p is UIPageViewController || p is ScopedSearchVC { return p }
+        return self
     }
 
     init(_ title: String, fetch: @escaping Fetch) {
@@ -688,20 +692,27 @@ class GridVC: UICollectionViewController {
         loading?.cancel()
         loading = nil
         let gen = generation
+        let fetch = self.fetch
+        // holds the screen only between pages, so leaving it ends the loop and frees it
         loading = Task { [weak self] in
-            guard let self else { return }
-            var bm = self.bookmark
-            while self.more, self.all.count < 1500, !Task.isCancelled, gen == self.generation {
-                guard let page = try? await self.fetch(bm) else { break }
-                let fresh = page.items.filter { self.ids.insert($0.id).inserted }
-                self.all += fresh
-                self.onPage?(page.items)
-                bm = page.next
-                self.bookmark = bm
-                self.more = bm != nil && !page.items.isEmpty
+            var bm = self?.bookmark
+            func goOn() -> Bool {
+                guard let s = self else { return false }
+                return s.more && s.all.count < 1500 && !Task.isCancelled && gen == s.generation
             }
-            guard gen == self.generation else { return }
-            self.loading = nil
+            while goOn() {
+                let next = bm
+                guard let page = try? await fetch(next) else { break }
+                guard let s = self, gen == s.generation else { return }
+                let fresh = page.items.filter { s.ids.insert($0.id).inserted }
+                s.all += fresh
+                s.onPage?(page.items)
+                bm = page.next
+                s.bookmark = bm
+                s.more = bm != nil && !page.items.isEmpty
+            }
+            guard let s = self, gen == s.generation, !Task.isCancelled else { return }
+            s.loading = nil
             then()
         }
     }
@@ -1121,19 +1132,24 @@ class GridVC: UICollectionViewController {
             bulkMoveItem = move
             bar += [move, flex()]
         }
-        toolbarItems = bar
+        barOwner.toolbarItems = bar
+        (parent as? PinPager)?.setSwiping(false)          // the selection belongs to this page
         navigationController?.setToolbarHidden(false, animated: true)
         refreshVisibleSelection()
         updateSelectionUI()
     }
 
+    /// Leaves select mode, if it's on (when the screen holding this grid switches it out).
+    func endSelectingIfNeeded() { if selecting { endSelecting() } }
+
     @objc private func endSelecting() {
         selecting = false
+        (parent as? PinPager)?.setSwiping(true)
         chosenIDs.removeAll()
         bar.rightBarButtonItems = savedRight
         bar.leftBarButtonItem = savedLeft
         bar.title = savedTitle
-        toolbarItems = nil
+        barOwner.toolbarItems = nil
         navigationController?.setToolbarHidden(true, animated: true)
         bulkMoveItem = nil; bulkRemoveItem = nil; bulkSaveItem = nil; bulkBoardItem = nil; bulkMixItem = nil; selectAllItem = nil
         refreshVisibleSelection()
@@ -1204,8 +1220,9 @@ class GridVC: UICollectionViewController {
             guard let board else { return }
             LastBoard.set(board)
             self?.runBulk(chosen, verb: "saved to \(board.name)", dropsPins: false) { p in
-                try await API.save(p.id, to: board.id)
-                await MainActor.run { Saved.record([p], board: board.name, boardID: board.id) }
+                let newID = try await API.save(p.id, to: board.id)
+                let mine = newID.map { p.withID($0, boardID: board.id) } ?? p
+                await MainActor.run { Saved.record([mine], board: board.name, boardID: board.id) }
             }
         }
         present(UINavigationController(rootViewController: picker), animated: true)

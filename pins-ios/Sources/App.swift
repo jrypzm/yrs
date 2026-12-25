@@ -14,6 +14,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         _ = Diag.launched     // start the launch clock now (it's read later for "first pins")
         registerRefresh()     // must happen before launching ends
+        KeptFiles.warm()      // your saves, notes and hidden pins are read in the background
         Warm.start()          // home page 1 and the picture connection start now, in parallel with building the UI
         let bar = UINavigationBarAppearance()
         bar.configureWithOpaqueBackground()
@@ -172,6 +173,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidEnterBackground(_ application: UIApplication) {
         updateQuickActions()
+        KeptFiles.flushAll()  // notes, stars and saves written before iOS may end the app
         if Account.isSignedIn { AppDelegate.scheduleRefresh() }
         if !Player.shared.pipActive { Player.shared.pause() }
         Pictures.shared.forget()

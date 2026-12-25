@@ -7,32 +7,83 @@ import CoreSpotlight
 import Foundation
 import UniformTypeIdentifiers
 
-/// A JSON file in Application Support (kept by iOS, unlike Caches), read once and written in the background.
+/// Writes happen one after another on this queue, so an older snapshot can never land after a newer one.
+private let keptQueue = DispatchQueue(label: "yrs.pins.kept", qos: .utility)
+
+/// A JSON file in Application Support (kept by iOS, unlike Caches). It's read off the main thread when warmed at
+/// launch (or on first use, if that comes sooner), and written on a background queue: changes in a row are written
+/// once, and everything pending is written when the app goes to the background.
 @MainActor
 final class Kept<T: Codable> {
     private let url: URL
+    private let empty: T
+    private var loaded: T?
     private var pending = false
-    var value: T { didSet { scheduleSave() } }
+
+    var value: T {
+        get {
+            if let v = loaded { return v }
+            let v = Kept.read(url) ?? empty
+            loaded = v
+            return v
+        }
+        set { loaded = newValue; scheduleSave() }
+    }
 
     init(_ name: String, _ empty: T) {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         url = base.appendingPathComponent(name)
-        value = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? empty
+        self.empty = empty
+        KeptFiles.flushers.append { [weak self] in self?.flush() }
     }
 
-    /// Several changes in a row are written once.
+    nonisolated private static func read(_ u: URL) -> T? {
+        (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    /// Reads and decodes the file in the background now, so the first use doesn't wait for it.
+    func warm() {
+        guard loaded == nil else { return }
+        let u = url
+        Task { [weak self] in
+            let read = await Task.detached(priority: .userInitiated) { Sent(value: Kept.read(u)) }.value
+            guard let self, self.loaded == nil else { return }
+            self.loaded = read.value ?? self.empty
+        }
+    }
+
     private func scheduleSave() {
         guard !pending else { return }
         pending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            guard let self else { return }
-            self.pending = false
-            let u = self.url
-            if let d = try? JSONEncoder().encode(self.value) {
-                DispatchQueue.global(qos: .utility).async { try? d.write(to: u, options: .atomic) }
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.flush() }
+    }
+
+    func flush() {
+        guard pending, let v = loaded else { return }
+        pending = false
+        let snapshot = Sent(value: v), u = url
+        keptQueue.async {
+            if let d = try? JSONEncoder().encode(snapshot.value) { try? d.write(to: u, options: .atomic) }
         }
+    }
+}
+
+@MainActor
+enum KeptFiles {
+    fileprivate static var flushers: [() -> Void] = []
+
+    /// Writes everything pending and waits for it (called when the app goes to the background).
+    static func flushAll() {
+        flushers.forEach { $0() }
+        keptQueue.sync {}
+    }
+
+    /// Starts reading the bigger files at launch.
+    static func warm() {
+        Saved.warm()
+        Notes.warm()
+        Hidden.warm()
     }
 }
 
@@ -81,6 +132,7 @@ enum Hidden {
         var users: [String] = []
     }
     private static let store = Kept("hidden.json", Sets())
+    static func warm() { store.warm() }
 
     static var count: Int { store.value.ids.count }
     static var domains: [String] { store.value.domains }
@@ -162,6 +214,7 @@ enum LastBoard {
 enum Notes {
     static let changed = Notification.Name("yrs.notes.changed")
     private static let store = Kept("notes.json", [String: PinNote]())
+    static func warm() { store.warm() }
 
     static func get(_ p: Pin) -> PinNote { store.value[p.imageKey] ?? PinNote() }
     static func stars(_ p: Pin) -> Int { store.value[p.imageKey]?.stars ?? 0 }
@@ -181,8 +234,16 @@ enum Saved {
     static let cap = 4000
 
     static var count: Int { store.value.count }
-    /// Newest first.
-    static var all: [Pin] { store.value.values.sorted { $0.seen > $1.seen }.map(\.pin) }
+    static func warm() { store.warm() }
+
+    /// Newest first (sorted once, until the next change).
+    static var all: [Pin] {
+        if let a = sortedCache { return a }
+        let a = store.value.values.sorted { $0.seen > $1.seen }.map(\.pin)
+        sortedCache = a
+        return a
+    }
+    private static var sortedCache: [Pin]?
     static func contains(_ p: Pin) -> Bool { store.value[p.imageKey] != nil }
     static func pin(forKey k: String) -> Pin? { store.value[k]?.pin }
     static func boards(for p: Pin) -> [String] { store.value[p.imageKey]?.boards ?? [] }
@@ -208,11 +269,13 @@ enum Saved {
             for (k, _) in s.sorted(by: { $0.value.seen < $1.value.seen }).prefix(s.count - cap) { s[k] = nil }
         }
         store.value = s
+        sortedCache = nil
         Spotlight.index(fresh, boards: { boards(for: $0) })
     }
 
     static func forget(_ p: Pin) {
         store.value[p.imageKey] = nil
+        sortedCache = nil
         Spotlight.remove(p.imageKey)
     }
 }

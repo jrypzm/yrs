@@ -572,7 +572,19 @@ final class FindInSavesVC: GridVC, UISearchBarDelegate {
         navigationItem.titleView = search
     }
 
-    func searchBar(_ b: UISearchBar, textDidChange t: String) { box.q = t; reload() }
+    private var typing: DispatchWorkItem?
+
+    // searched a moment after you stop typing, not on every letter
+    func searchBar(_ b: UISearchBar, textDidChange t: String) {
+        typing?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.box.q = t
+            self.reload()
+        }
+        typing = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+    }
     func searchBarSearchButtonClicked(_ b: UISearchBar) { b.resignFirstResponder() }
 
     @objc private func readAll() {
@@ -688,7 +700,9 @@ enum BoardTools {
             for (i, u) in urls.enumerated() {
                 if Task.isCancelled { break }
                 if i % 5 == 0 { a.message = "Pictures: \(i + 1) of \(urls.count)" }
-                if let d = await Pictures.shared.bytes(u) { Offline.shared.keepImage(d, url: u) }
+                if let d = await Pictures.shared.bytes(u) {
+                    await Task.detached(priority: .utility) { Offline.shared.keepImage(d, url: u) }.value   // file writes off the main thread
+                }
             }
             if Task.isCancelled { vc?.flash("Stopped. The pictures kept so far stay offline."); return }
             let mb = Offline.shared.bytesUsed / 1_000_000
@@ -700,10 +714,15 @@ enum BoardTools {
     static func poster(_ b: Board, from vc: UIViewController) {
         progress("Making a poster", on: vc) { [weak vc] a in
             guard let pins = try? await allPins(b, cap: 60) else { a.dismiss(animated: true) { vc?.flash("Couldn't load the board.") }; return }
-            let list = Array(pins.filter { !$0.isVideo || $0.gridPicture(sharp: true) != nil }.prefix(36))
             let width: CGFloat = 1536, gap: CGFloat = 16, cols = 3
             var math = MasonryMath(width: Double(width), gap: Double(gap), columns: cols, top: 150)
-            math.append(ratios: list.map(\.ratio))
+            // at most 36 pins and about 6000 px tall (a 1536 × 6000 picture is ~37 MB while it's drawn)
+            var list: [Pin] = []
+            for p in pins where !p.isVideo || p.gridPicture(sharp: true) != nil {
+                if list.count == 36 || math.height > 5600 { break }
+                list.append(p)
+                math.append(ratios: [p.ratio])
+            }
             var images: [UIImage?] = []
             for (i, p) in list.enumerated() {
                 if Task.isCancelled { return }

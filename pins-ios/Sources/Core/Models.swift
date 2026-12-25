@@ -168,6 +168,14 @@ struct Pin: Sendable, Equatable, Codable, Identifiable {
                    pageCount: max(pageCount, detail.pageCount), boardID: boardID, video: video, isAd: isAd)
     }
 
+    /// This pin under another id: the copy Pinterest made when you saved it to one of your boards (deleting or moving
+    /// that copy must use its own id, not the id of the pin it came from).
+    func withID(_ newID: String, boardID newBoard: String = "") -> Pin {
+        Pin(id: newID, title: title, about: about, user: user, userName: userName, board: board, link: link, color: color,
+            small: small, medium: medium, large: large, original: original, slides: slides, thumbs: thumbs,
+            pageCount: pageCount, boardID: newBoard.isEmpty ? boardID : newBoard, video: video, isAd: isAd)
+    }
+
     /// An i.pinimg.com address for a picture signature at a size folder ("236x", "474x", "736x").
     static func signatureURL(_ sig: String, _ size: String) -> String? {
         let s = sig.lowercased()

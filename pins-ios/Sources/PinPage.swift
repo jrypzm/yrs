@@ -38,6 +38,21 @@ final class PinPager: UIPageViewController, UIPageViewControllerDataSource, UIPa
         mirror()
     }
 
+    private var scroller: UIScrollView? { view.subviews.first { $0 is UIScrollView } as? UIScrollView }
+    private var edgeLinked = false
+
+    /// Off while a page is in select mode, so the selection and its toolbar stay with that page.
+    func setSwiping(_ on: Bool) { scroller?.isScrollEnabled = on }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // a swipe from the left edge goes back, rather than to the previous pin
+        if !edgeLinked, let pop = navigationController?.interactivePopGestureRecognizer, let s = scroller {
+            s.panGestureRecognizer.require(toFail: pop)
+            edgeLinked = true
+        }
+    }
+
     private func page(_ i: Int) -> PinVC {
         let v = PinVC(pins[i], slide: slides[pins[i].id] ?? 0)
         v.index = i
@@ -56,6 +71,7 @@ final class PinPager: UIPageViewController, UIPageViewControllerDataSource, UIPa
     }
 
     func pageViewController(_ p: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+        if completed { previousViewControllers.forEach { ($0 as? GridVC)?.endSelectingIfNeeded() } }
         mirror()
         if completed { UIAccessibility.post(notification: .screenChanged, argument: current?.title) }
     }
@@ -178,6 +194,7 @@ final class PinVC: GridVC, UIGestureRecognizerDelegate {
         head.onLink = { [weak self] in if let u = self?.pin.linkURL { UIApplication.shared.open(u) } }
         head.onResize = { [weak self] in self?.view.setNeedsLayout() }
         head.onCopied = { [weak self] hex in self?.flash("Copied \(hex)") }
+        head.onSlide = { [weak self] in self?.rebuildMenu() }     // the ⋯ menu acts on the photo on screen
     }
 
     /// Related pins for the grid, tagged in the bookmark ("R:" related, "S:" search) so paging stays on whichever
@@ -219,11 +236,12 @@ final class PinVC: GridVC, UIGestureRecognizerDelegate {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         Player.shared.onError = { [weak self] msg in self?.flash(msg) }
-        if pin.isVideo { head.startVideo(autoplay: !Adapt.lean) }
+        if pin.isVideo, !head.isPlaying { head.startVideo(autoplay: !Adapt.lean) }
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
+    // stopped only once the page has really gone (a sideways swipe that's let go of doesn't restart the video)
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
         if pin.isVideo, presentedViewController == nil, !Player.shared.pipActive { head.stopVideo() }
     }
 
@@ -296,15 +314,16 @@ final class PinVC: GridVC, UIGestureRecognizerDelegate {
     @objc private func dragDown(_ g: UIPanGestureRecognizer) {
         let host: UIViewController = (parent as? PinPager) ?? self
         guard let v = host.view else { return }
-        let dy = max(0, g.translation(in: view).y)
-        let h = max(view.bounds.height, 1)
+        let space = v.superview ?? v                    // measured outside the view that shrinks, so the drag stays steady
+        let dy = max(0, g.translation(in: space).y)
+        let h = max(space.bounds.height, 1)
         switch g.state {
         case .changed:
             let s = 1 - min(dy / h, 0.4) * 0.5
             v.transform = CGAffineTransform(translationX: 0, y: dy * 0.6).scaledBy(x: s, y: s)
             v.alpha = 1 - min(dy / 600, 0.45)
         case .ended, .cancelled, .failed:
-            let vy = g.velocity(in: view).y
+            let vy = g.velocity(in: space).y
             if g.state == .ended, dy + vy * 0.15 > 120 || vy > 800 {
                 UIView.animate(withDuration: 0.2, delay: 0, options: .curveEaseIn) {
                     v.transform = CGAffineTransform(translationX: 0, y: dy * 0.6 + 160).scaledBy(x: 0.6, y: 0.6)
@@ -328,7 +347,7 @@ final class PinVC: GridVC, UIGestureRecognizerDelegate {
 // MARK: - the header
 
 /// The picture (or the photos, or the playing video) and details shown above the similar-pins grid.
-final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate {
+final class PinHeader: UIView, GridHeader {
     private let pin: Pin
     private let stage = Stage()
     private let picture = UIImageView()
@@ -359,6 +378,8 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
     var onLink: (() -> Void)?
     var onResize: (() -> Void)?
     var onCopied: ((String) -> Void)?
+    var onSlide: (() -> Void)?
+    private var cachedHeight: (width: CGFloat, height: CGFloat)?
 
     var slide: Int { carousel?.page ?? 0 }
 
@@ -392,6 +413,7 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
             c.onPage = { [weak self] i in
                 guard let self else { return }
                 self.stage.accessibilityValue = "Photo \(i + 1) of \(self.pin.slides.count)"
+                self.onSlide?()
             }
             stage.addSubview(c)
             carousel = c
@@ -531,6 +553,7 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
         let boards = Saved.boards(for: pin)
         connections.text = boards.isEmpty ? nil : "In your boards: " + boards.prefix(4).joined(separator: ", ")
         connections.isHidden = boards.isEmpty
+        cachedHeight = nil
         onResize?()
     }
 
@@ -538,8 +561,12 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
         stack.systemLayoutSizeFitting(CGSize(width: w - 32, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
     }
 
+    /// Asked on every layout pass (each scroll frame), so it's worked out once per width.
     func height(for width: CGFloat) -> CGFloat {
-        12 + PinHeader.pictureHeight(pin, width: width) + 18 + stackHeight(width) + 18
+        if let c = cachedHeight, c.width == width { return c.height }
+        let h = 12 + PinHeader.pictureHeight(pin, width: width) + 18 + stackHeight(width) + 18
+        cachedHeight = (width, h)
+        return h
     }
 
     override func layoutSubviews() {
@@ -556,7 +583,7 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
         expand.frame = CGRect(x: stage.bounds.width - 48, y: ph - 48, width: 36, height: 36)
         mute.frame = CGRect(x: 12, y: ph - 48, width: 36, height: 36)
         pipButton.frame = CGRect(x: 12, y: 12, width: 36, height: 36)
-        stack.frame = CGRect(x: 16, y: 12 + ph + 18, width: w - 32, height: stackHeight(w))
+        stack.frame = CGRect(x: 16, y: 12 + ph + 18, width: w - 32, height: height(for: w) - 12 - ph - 36)
         loadPicture(w)
     }
 
@@ -616,33 +643,21 @@ final class PinHeader: UIView, GridHeader, AVPictureInPictureControllerDelegate 
         let px = Int(stage.bounds.width * UIScreen.main.scale)
         Player.shared.play(pin, widthPx: px, autoplay: autoplay)
         v.attach(Player.shared.player)
+        Player.shared.surface = v
         if pip == nil, AVPictureInPictureController.isPictureInPictureSupported() {
             let c = AVPictureInPictureController(playerLayer: v.playerLayer)
-            c?.delegate = self
+            c?.delegate = PipWatch.shared                // outlives this page, so the end of PiP is always noticed
             c?.canStartPictureInPictureAutomaticallyFromInline = true
             pip = c
         }
         mute.setImage(UIImage(systemName: Player.shared.player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill"), for: .normal)
     }
 
+    var isPlaying: Bool { Player.shared.pinID == pin.id && Player.shared.player.timeControlStatus != .paused }
+
     func stopVideo() {
         video?.detach()
         if Player.shared.pinID == pin.id { Player.shared.stop() }
-    }
-
-    // marked as soon as it starts (going to the Home Screen starts it, and the app mustn't pause the video then), and
-    // the controller is kept alive while it floats, even after this pin's page is gone
-    func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
-        Player.shared.pipActive = true
-        Player.shared.pipHold = c
-    }
-    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
-        Player.shared.pipActive = false
-        Player.shared.pipHold = nil
-    }
-    func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
-        Player.shared.pipActive = false
-        Player.shared.pipHold = nil
     }
 
     @objc private func tapPip() {
@@ -691,4 +706,27 @@ final class Stage: UIView {
     var onStep: ((Int) -> Void)?
     override func accessibilityIncrement() { onStep?(1) }
     override func accessibilityDecrement() { onStep?(-1) }
+}
+
+/// Notices picture in picture starting and ending, whichever pin page started it (and after that page is gone).
+@MainActor
+final class PipWatch: NSObject, AVPictureInPictureControllerDelegate {
+    static let shared = PipWatch()
+
+    // marked as soon as it starts: going to the Home Screen starts it, and the app mustn't pause the video then
+    func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
+        Player.shared.pipActive = true
+        Player.shared.pipHold = c
+    }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) { ended() }
+
+    func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) { ended() }
+
+    private func ended() {
+        Player.shared.pipActive = false
+        Player.shared.pipHold = nil
+        // closed while its pin page is gone: nothing should keep playing
+        if UIApplication.shared.applicationState != .active || !Player.shared.onScreen { Player.shared.pause() }
+    }
 }
