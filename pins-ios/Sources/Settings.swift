@@ -52,6 +52,9 @@ final class SettingsVC: UITableViewController {
                 .choice("Saver mode", ["Automatic", "On", "Off"], Prefs.saver) { Prefs.saver = $0 },
                 .toggle("Buzz on save (older iPhones)", nil, Prefs.oldTaptic) { Prefs.oldTaptic = $0 },
             ]),
+            ("Private section (18+)", "Adds a Private tab, opened with Touch ID, Face ID or your passcode and locked again when you leave it. Its searches are made signed out and kept apart, what you keep there stays on this iPhone, and it's hidden in the app switcher. Pinterest filters explicit content on its side, so it shows what Pinterest allows.", [
+                Row.toggle("Private section", nil, Prefs.privateSection) { [weak self] on in self?.setPrivate(on) },
+            ] + (Prefs.privateSection ? [Row.link("Delete everything kept privately", Vault.pins.isEmpty ? "None" : "\(Vault.pins.count)") { [weak self] in self?.clearPrivate() }] : [])),
             ("App icon", nil, [
                 .choice("Icon", icons, iconNow) { i in
                     guard UIApplication.shared.supportsAlternateIcons else { return }
@@ -72,6 +75,36 @@ final class SettingsVC: UITableViewController {
                 .link("Kept offline", "\(Offline.shared.bytesUsed / 1_000_000) MB") {},
             ]),
         ]
+    }
+
+    /// Switching it on asks you to confirm you're 18 or older; switching it off asks for Touch ID or the passcode.
+    private func setPrivate(_ on: Bool) {
+        let refresh = { [weak self] in self?.build(); self?.tableView.reloadData() }
+        if on {
+            let a = UIAlertController(title: "Are you 18 or older?", message: "The private section can show adult content. Only switch it on if you're an adult.", preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "I'm 18 or older", style: .default) { _ in Prefs.privateSection = true; refresh() })
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in refresh() })
+            present(a, animated: true)
+        } else {
+            PrivateGate.unlock { [weak self] ok, msg in
+                if ok { PrivateGate.lock(); Prefs.privateSection = false } else if let msg { self?.flash(msg) }
+                refresh()
+            }
+        }
+    }
+
+    private func clearPrivate() {
+        guard !Vault.pins.isEmpty || !PrivateRecents.items.isEmpty else { return }
+        PrivateGate.unlock { [weak self] ok, msg in
+            guard let self else { return }
+            guard ok else { if let msg { self.flash(msg) }; return }
+            PrivateGate.lock()
+            let a = UIAlertController(title: "Delete everything kept privately?", message: "Your \(Vault.pins.count) private pins and private recent searches are removed from this iPhone.", preferredStyle: .actionSheet)
+            a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in Vault.clear(); self?.build(); self?.tableView.reloadData() })
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            a.popoverPresentationController?.sourceView = self.view
+            self.present(a, animated: true)
+        }
     }
 
     private func clearHidden() {

@@ -48,7 +48,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     // MARK: Home Screen quick actions (press and hold the icon)
 
-    func applicationWillResignActive(_ application: UIApplication) { updateQuickActions() }
+    func applicationWillResignActive(_ application: UIApplication) {
+        PrivacyCover.show(on: window)      // the private section never shows in the app switcher
+        updateQuickActions()
+    }
+
+    func applicationDidBecomeActive(_ application: UIApplication) { PrivacyCover.hide() }
 
     private func updateQuickActions() {
         var items = [UIApplicationShortcutItem(type: "search", localizedTitle: "Search", localizedSubtitle: nil,
@@ -164,6 +169,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 }
             }
         case "settings": nav.pushViewController(SettingsVC(), animated: false)
+        case "private":
+            // the simulator has no passcode, so this shows the lock screen and its "set a passcode" note
+            let p = UINavigationController(rootViewController: PrivateVC())
+            p.modalPresentationStyle = .fullScreen
+            nav.present(p, animated: false)
         case "focus":
             Task {
                 guard let page = try? await API.search(arg, nil), !page.items.isEmpty else { return }
@@ -177,6 +187,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        PrivateGate.lock()                 // leaving the app locks the private section
         updateQuickActions()
         KeptFiles.flushAll()  // notes, stars and saves written before iOS may end the app
         if Account.isSignedIn { AppDelegate.scheduleRefresh() }

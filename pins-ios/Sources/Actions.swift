@@ -36,9 +36,20 @@ enum PinActions {
 
     /// Saves to the board you last saved to (or asks which board, the first time). The pin glyph pops at `point`.
     static func saveToLast(_ pin: Pin, from vc: UIViewController, at point: CGPoint? = nil, in view: UIView? = nil) {
+        if PrivateMode.active {                          // in the private section, double-tap keeps it there
+            if let p = point, let v = view { Feel.burst(at: p, in: v) }
+            keepPrivately(pin, from: vc)
+            return
+        }
         guard Account.isSignedIn else { vc.flash("Sign in to save pins to your boards."); return }
         if let p = point, let v = view { Feel.burst(at: p, in: v) }
         if let b = LastBoard.current { save(pin, to: b, from: vc) } else { pickBoard(pin, from: vc) }
+    }
+
+    static func keepPrivately(_ pin: Pin, from vc: UIViewController) {
+        Vault.keep(pin)
+        Feel.saved()
+        Toast.show("Kept privately", actions: [("Undo", { Vault.remove(pin) })], in: vc.view.window)
     }
 
     static func pickBoard(_ pin: Pin, from vc: UIViewController) {
@@ -201,6 +212,17 @@ enum PinActions {
     /// more like this, copy text, similar in your saves, not for me; then whatever the screen adds.
     static func menu(for pin: Pin, slide: Int = 0, in vc: UIViewController, openMore: (() -> Void)?, extra: [UIMenuElement] = []) -> UIMenu {
         var top: [UIMenuElement] = []
+        if PrivateMode.active {
+            if Vault.contains(pin) {
+                top.append(UIAction(title: "Remove from private", image: UIImage(systemName: "lock.slash"), attributes: .destructive) { [weak vc] _ in
+                    Vault.remove(pin); vc?.flash("Removed from private.")
+                })
+            } else {
+                top.append(UIAction(title: "Keep privately", image: UIImage(systemName: "lock.fill")) { [weak vc] _ in
+                    if let vc { keepPrivately(pin, from: vc) }
+                })
+            }
+        }
         if Account.isSignedIn {
             if let b = LastBoard.current {
                 top.append(UIAction(title: "Save to \(b.name)", image: UIImage(systemName: "pin.fill")) { [weak vc] _ in

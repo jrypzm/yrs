@@ -30,8 +30,9 @@ enum API {
     }
 
     /// Search: `scope` "pins" or "videos" (both return pins). `gated: false` gives full pin data signed out.
-    static func search(_ q: String, scope: String = "pins", _ bookmark: String?) async throws -> Page<Pin> {
-        try await pinterest.get(searchCall(q, scope, bookmark), parse: { Feed.pins($0) })
+    /// `guest`: asked signed out (the private section's searches stay out of your Pinterest history and home feed).
+    static func search(_ q: String, scope: String = "pins", guest: Bool = false, _ bookmark: String?) async throws -> Page<Pin> {
+        try await pinterest.get(searchCall(q, scope, bookmark, guest: guest), parse: { Feed.pins($0) })
     }
 
     static func searchBoards(_ q: String, _ bookmark: String?) async throws -> Page<Board> {
@@ -42,12 +43,12 @@ enum API {
         try await pinterest.get(searchCall(q, "users", bookmark), parse: { Feed.people($0) })
     }
 
-    private static func searchCall(_ q: String, _ scope: String, _ bookmark: String?) -> Call {
+    private static func searchCall(_ q: String, _ scope: String, _ bookmark: String?, guest: Bool = false) -> Call {
         let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
         return .make("BaseSearchResource", source: "/search/\(scope)/?q=\(enc)&rs=typed", handler: "search/[scope]",
                      options: options(["query": q, "scope": scope, "page_size": 25, "gated": false, "rs": "typed",
                                        "auto_correction_disabled": false, "redux_normalize_feed": true], bookmark),
-                     auth: signedIn, canGuest: true)
+                     auth: signedIn && !guest, canGuest: true)
     }
 
     /// Someone's pins.

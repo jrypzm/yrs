@@ -36,7 +36,8 @@ final class MainTabs: UITabBarController, UITabBarControllerDelegate {
             tab(SearchVC(), "Search", "magnifyingglass"),
             tab(BoardsVC(), "Boards", "square.grid.2x2.fill"),
             tab(ProfileVC(), "You", "person.crop.circle"),
-        ]
+        ] + (Prefs.privateSection ? [privateTab] : [])
+        NotificationCenter.default.addObserver(self, selector: #selector(prefsChanged), name: Prefs.changed, object: nil)
         let a = UITabBarAppearance()
         a.configureWithOpaqueBackground()
         a.backgroundColor = .black
@@ -79,8 +80,24 @@ final class MainTabs: UITabBarController, UITabBarControllerDelegate {
         return n
     }
 
+    private lazy var privateTab: UINavigationController = tab(PrivateVC(), "Private", "lock.fill")
+
+    /// The private tab comes and goes with its switch in Settings.
+    @objc private func prefsChanged() {
+        guard var vcs = viewControllers else { return }
+        let has = vcs.contains { $0 === privateTab }
+        if Prefs.privateSection, !has { vcs.append(privateTab); setViewControllers(vcs, animated: false) }
+        if !Prefs.privateSection, has {
+            PrivateGate.lock()
+            vcs.removeAll { $0 === privateTab }
+            setViewControllers(vcs, animated: false)
+        }
+    }
+
     /// Tapping the tab you're on: back to its first screen, then to the top, then refresh.
     func tabBarController(_ t: UITabBarController, shouldSelect vc: UIViewController) -> Bool {
+        // leaving the private tab locks it
+        if selectedViewController === privateTab, vc !== privateTab { PrivateGate.lock() }
         guard vc === selectedViewController, let nav = vc as? UINavigationController else { return true }
         if nav.viewControllers.count > 1 { return true }            // the system pops to the root
         if let g = nav.viewControllers.first as? GridVC { g.scrollToTopOrRefresh() }
@@ -223,6 +240,22 @@ final class WelcomeVC: UIViewController, UISearchBarDelegate {
             self?.present(UINavigationController(rootViewController: SettingsVC()), animated: true)
         }, for: .touchUpInside)
         view.addSubview(gear)
+        let priv = UIButton(type: .system)
+        priv.setImage(UIImage(systemName: "lock.fill"), for: .normal)
+        priv.tintColor = UIColor(white: 0.62, alpha: 1)
+        priv.accessibilityLabel = "Private"
+        priv.tag = 12
+        priv.isHidden = !Prefs.privateSection
+        priv.addAction(UIAction { [weak self] _ in
+            let nav = UINavigationController(rootViewController: PrivateVC())
+            nav.delegate = Hero.shared
+            nav.modalPresentationStyle = .fullScreen
+            self?.present(nav, animated: true)
+        }, for: .touchUpInside)
+        view.addSubview(priv)
+        NotificationCenter.default.addObserver(forName: Prefs.changed, object: nil, queue: .main) { [weak priv] _ in
+            Task { @MainActor in priv?.isHidden = !Prefs.privateSection }
+        }
         view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard)))
     }
 
@@ -240,6 +273,7 @@ final class WelcomeVC: UIViewController, UISearchBarDelegate {
         bar.frame = CGRect(x: 28, y: mid + 118, width: w - 56, height: 56)
         signIn.frame = CGRect(x: cx - 120, y: mid + 190, width: 240, height: 54)
         view.viewWithTag(11)?.frame = CGRect(x: w - 56, y: view.safeAreaInsets.top + 6, width: 44, height: 44)
+        view.viewWithTag(12)?.frame = CGRect(x: w - 104, y: view.safeAreaInsets.top + 6, width: 44, height: 44)
     }
 
     override func viewWillDisappear(_ animated: Bool) {

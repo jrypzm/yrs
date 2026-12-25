@@ -116,6 +116,8 @@ enum Prefs {
         set { set("columns", min(max(newValue, 2), 4)) }
     }
     /// The one-time "you can swipe this tile" nudge has been shown.
+    /// The private 18+ section is switched on (after confirming you're an adult).
+    static var privateSection: Bool { get { flag("privateSection") } set { set("privateSection", newValue) } }
     static var nudged: Bool { get { flag("nudged") } set { d.set(newValue, forKey: "pref.nudged") } }
 }
 
@@ -189,7 +191,7 @@ enum Hidden {
 enum Recents {
     private static let store = Kept("recents.json", RecentList())
     static var items: [String] { store.value.items }
-    static func add(_ q: String) { store.value.add(q) }
+    static func add(_ q: String) { guard !PrivateMode.active else { return }; store.value.add(q) }
     static func remove(_ q: String) { store.value.remove(q) }
     static func clear() { store.value.clear() }
     static func matching(_ t: String) -> [String] { store.value.matching(t) }
@@ -251,7 +253,8 @@ enum Saved {
 
     /// Notes pins that are on your boards (from your board feeds, your saves, or a save made here).
     static func record(_ pins: [Pin], board: String? = nil, boardID: String? = nil) {
-        guard !pins.isEmpty else { return }
+        // nothing seen in the private section is remembered here (or put in Spotlight)
+        guard !pins.isEmpty, !PrivateMode.active else { return }
         var s = store.value
         var fresh: [Pin] = []
         let now = Date()
@@ -402,4 +405,53 @@ final class Offline: @unchecked Sendable {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir.appendingPathComponent("img"), includingPropertiesForKeys: [.totalFileAllocatedSizeKey])) ?? []
         return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0) }
     }
+}
+
+// MARK: - the private section
+
+/// Whether the private section is unlocked right now. While it is, nothing is added to recent searches, your known
+/// saves or Spotlight, and pictures aren't written to the disk cache.
+@MainActor
+enum PrivateMode {
+    static var active = false { didSet { Pictures.shared.privateMode = active } }
+}
+
+/// Pins kept in the private section: only on this iPhone, newest first.
+@MainActor
+enum Vault {
+    static let changed = Notification.Name("yrs.vault.changed")
+    private static let store = Kept("private.json", [Pin]())
+    static let cap = 3000
+
+    static var pins: [Pin] { store.value }
+    static func contains(_ p: Pin) -> Bool { store.value.contains { $0.imageKey == p.imageKey } }
+
+    static func keep(_ p: Pin) {
+        var list = store.value.filter { $0.imageKey != p.imageKey }
+        list.insert(p, at: 0)
+        if list.count > cap { list.removeLast(list.count - cap) }
+        store.value = list
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+
+    static func remove(_ p: Pin) {
+        store.value.removeAll { $0.imageKey == p.imageKey }
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+
+    static func clear() {
+        store.value = []
+        PrivateRecents.clear()
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+}
+
+/// The private section's own recent searches, kept apart from the normal ones.
+@MainActor
+enum PrivateRecents {
+    private static let store = Kept("private-recents.json", RecentList())
+    static var items: [String] { store.value.items }
+    static func add(_ q: String) { store.value.add(q) }
+    static func remove(_ q: String) { store.value.remove(q) }
+    static func clear() { store.value.clear() }
 }

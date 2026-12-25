@@ -61,6 +61,12 @@ final class Pictures: @unchecked Sendable {
     private let writer = DispatchQueue(label: "yrs.pins.disk", qos: .utility)
     private let lock = NSLock()
     private var flights: [String: Flight] = [:]
+    private var _privateMode = false
+    /// On while the private section is open: pictures are still kept in memory, but never written to disk.
+    var privateMode: Bool {
+        get { locked { _privateMode } }
+        set { locked { _privateMode = newValue } }
+    }
 
     /// NSLock.withLock needs iOS 16; this is the same thing for iOS 15.
     private func locked<T>(_ body: () -> T) -> T {
@@ -119,7 +125,7 @@ final class Pictures: @unchecked Sendable {
         if let d = (try? Data(contentsOf: file, options: .mappedIfSafe)) ?? Offline.shared.data(url) { return d }
         guard let u = URL(string: url), let (d, resp) = try? await session.data(from: u),
               (resp as? HTTPURLResponse).map({ (200 ..< 300).contains($0.statusCode) }) ?? false, !d.isEmpty else { return nil }
-        writer.async { try? d.write(to: file, options: .atomic) }
+        if !privateMode { writer.async { try? d.write(to: file, options: .atomic) } }
         return d
     }
 
@@ -151,7 +157,7 @@ final class Pictures: @unchecked Sendable {
                   let (d, resp) = try? await session.data(from: u),
                   (resp as? HTTPURLResponse).map({ (200 ..< 300).contains($0.statusCode) }) ?? false, !d.isEmpty else { return nil }
             data = d
-            writer.async { try? d.write(to: file, options: .atomic) }
+            if !privateMode { writer.async { try? d.write(to: file, options: .atomic) } }
         }
         guard let bytes = data, !Task.isCancelled else { return nil }
         let image: Sent<UIImage?> = await withCheckedContinuation { cont in
