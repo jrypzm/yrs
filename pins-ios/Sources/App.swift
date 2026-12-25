@@ -156,7 +156,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 guard let page = try? await API.search(arg, nil) else { return }
                 var pick = page.items.first(where: \.isGallery)
                 if pick == nil, let p = page.items.first(where: \.needsSlides), let full = try? await API.pin(p.id) { pick = p.withSlides(of: full) }
-                if let p = pick ?? page.items.first { nav.pushViewController(PinPager([p], index: 0), animated: false) }
+                let galleries = page.items.filter(\.isGallery).count, partial = page.items.filter(\.needsSlides).count
+                if let p = pick ?? page.items.first {
+                    nav.pushViewController(PinPager([p], index: 0), animated: false)
+                    // for the screenshot: what the reply held, so a missing counter can be told apart from a bug
+                    Toast.show("demo: \(p.slides.count) photos · \(galleries) multi-photo pins, \(partial) partial, of \(page.items.count)")
+                }
             }
         case "settings": nav.pushViewController(SettingsVC(), animated: false)
         case "focus":
