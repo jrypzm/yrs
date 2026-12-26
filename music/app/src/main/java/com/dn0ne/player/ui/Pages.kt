@@ -1,6 +1,7 @@
 // Pearl: modified from Lotus by dn0ne (GPL-3.0). An album, a playlist, search, settings, folders.
 package com.dn0ne.player.ui
 
+import androidx.compose.ui.unit.min
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.draw.clipToBounds
@@ -380,25 +381,18 @@ fun AboutPage(ui: Ui, bottom: Dp) {
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
     Tucked({ list.scrolled() }, bar = { Bar("About", start = { BackTap(ui) }) }) { top ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val high = maxHeight - top
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top)) {
+            val high = maxHeight - top - bottom
+            // the flower fills the width, and gives way on a phone held sideways; the picture around it is wide and black
+            val flower = min(maxWidth - 24.dp, 400.dp)
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = bottom)) {
                 item {
-                    // at least a whole page, so the lily always grows out of the bottom edge
-                    Column(Modifier.fillMaxWidth().heightIn(min = high), verticalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.widthIn(max = 560.dp).padding(start = 24.dp, end = 24.dp, top = 14.dp)) {
-                            Txt("Pearl", Type.page)
-                            Txt(
-                                "A music player for the songs you already have on your phone. It works offline, has no ads, and takes its colour from the cover of whatever is playing.",
-                                Type.body.copy(fontSize = 17.sp, lineHeight = 26.sp), modifier = Modifier.padding(top = 10.dp, bottom = 22.dp),
-                            )
-                            Txt("Version $version, based on Lotus by dn0ne, GPL-3.0", Type.small.copy(fontSize = 12.sp))
-                        }
-                        // far larger than the room it gets: it runs off the sides and goes on behind the strip
-                        Box(Modifier.fillMaxWidth().padding(top = 20.dp).height(290.dp + bottom).clipToBounds(), Alignment.TopCenter) {
-                            Image(
-                                painterResource(R.drawable.lily), null,
-                                Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true).offset(y = (-136).dp).requiredSize(760.dp),
-                            )
+                    Column(Modifier.fillMaxWidth().heightIn(min = high), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
+                        Txt("A symbol of peace.", Type.artist.copy(color = Ink.White), modifier = Modifier.padding(top = 84.dp, bottom = 32.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(flower, flower * 1.065f).clipToBounds(), Alignment.Center) {
+                                Image(painterResource(R.drawable.lily), null, Modifier.wrapContentSize(unbounded = true).requiredSize(flower * 1.675f))
+                            }
+                            Txt("Version $version, based on Lotus by dn0ne, GPL-3.0", Type.small.copy(fontSize = 11.sp), modifier = Modifier.padding(top = 26.dp, bottom = 14.dp))
                         }
                     }
                 }
