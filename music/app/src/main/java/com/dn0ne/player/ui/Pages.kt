@@ -1,6 +1,9 @@
 // Pearl: modified from Lotus by dn0ne (GPL-3.0). An album, a playlist, search, settings, folders.
 package com.dn0ne.player.ui
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -370,13 +373,6 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
 
 // ---------- about ----------
 
-private val about = listOf(
-    "I wanted a music player that shows me the song and then stays out of the way. So I made one.",
-    "Pearl plays the music that's already on your phone. There are no ads and no account, and it can't go online.",
-    "The colour changes with whatever cover is playing. The lily is here because I think it's beautiful.",
-    "Hope you enjoy it.",
-)
-
 @Composable
 fun AboutPage(ui: Ui, bottom: Dp) {
     val list = rememberLazyListState()
@@ -384,21 +380,25 @@ fun AboutPage(ui: Ui, bottom: Dp) {
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
     Tucked({ list.scrolled() }, bar = { Bar("About", start = { BackTap(ui) }) }) { top ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val high = maxHeight - top - bottom
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = bottom)) {
+            val high = maxHeight - top
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top)) {
                 item {
-                    // at least a whole page, so the lily stands at the bottom of it
+                    // at least a whole page, so the lily always grows out of the bottom edge
                     Column(Modifier.fillMaxWidth().heightIn(min = high), verticalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.widthIn(max = 520.dp).padding(start = 24.dp, end = 24.dp, top = 20.dp)) {
-                            about.forEach { Txt(it, Type.setting.copy(lineHeight = 26.sp), modifier = Modifier.padding(bottom = 18.dp)) }
-                            Txt("Iqbal", Type.setting.copy(color = Ink.Mute))
+                        Column(Modifier.widthIn(max = 560.dp).padding(start = 24.dp, end = 24.dp, top = 14.dp)) {
+                            Txt("Pearl", Type.page)
+                            Txt(
+                                "A music player for the songs you already have on your phone. It works offline, has no ads, and takes its colour from the cover of whatever is playing.",
+                                Type.body.copy(fontSize = 17.sp, lineHeight = 26.sp), modifier = Modifier.padding(top = 10.dp, bottom = 22.dp),
+                            )
+                            Txt("Version $version, based on Lotus by dn0ne, GPL-3.0", Type.small.copy(fontSize = 12.sp))
                         }
-                        Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            // the picture has a wide black border; only the flower takes up room
-                            Box(Modifier.size(width = 230.dp, height = 220.dp), Alignment.Center) {
-                                Image(painterResource(R.drawable.lily), null, Modifier.requiredSize(340.dp))
-                            }
-                            Txt("Pearl $version\nBased on Lotus by dn0ne · GPL-3.0", Type.small.copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 20.dp))
+                        // far larger than the room it gets: it runs off the sides and goes on behind the strip
+                        Box(Modifier.fillMaxWidth().padding(top = 20.dp).height(290.dp + bottom).clipToBounds(), Alignment.TopCenter) {
+                            Image(
+                                painterResource(R.drawable.lily), null,
+                                Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true).offset(y = (-136).dp).requiredSize(760.dp),
+                            )
                         }
                     }
                 }
