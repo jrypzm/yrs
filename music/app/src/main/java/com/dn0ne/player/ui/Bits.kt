@@ -33,10 +33,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.jaudiotagger.audio.AudioFileIO
-import org.jaudiotagger.tag.FieldKey
-import org.jaudiotagger.tag.TagTextField
-import org.jaudiotagger.tag.flac.FlacTag
-import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
 import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
@@ -155,39 +151,6 @@ suspend fun quality(track: Track): String = qualityCache[track.data] ?: withCont
     }
     parts.joinToString(" · ")
 }.also { qualityCache[track.data] = it }
-
-// ---------- the tags inside the file ----------
-
-private val named = listOf(
-    FieldKey.TITLE to "Title", FieldKey.ARTIST to "Artist", FieldKey.ALBUM to "Album", FieldKey.ALBUM_ARTIST to "Album artist",
-    FieldKey.TRACK to "Track", FieldKey.DISC_NO to "Disc", FieldKey.YEAR to "Year", FieldKey.GENRE to "Genre", FieldKey.COMPOSER to "Composer",
-)
-// too long, not words, or codes for computers
-private val unsaid = listOf("COVER_ART", "LYRICS", "MUSICBRAINZ", "ACOUSTID", "MUSICIP", "AMAZON", "_SORT", "SORT_", "URL_")
-
-/** Everything written in the file about the song, exactly as written. Pictures, lyrics and database codes stay out. */
-suspend fun tags(track: Track): List<Pair<String, String>> = withContext(Dispatchers.IO) {
-    val tag = runCatching { AudioFileIO.read(File(track.data)).tag }.getOrNull()
-    fun said(key: FieldKey) = runCatching { tag?.getAll(key) }.getOrNull().orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
-    val found = if (tag == null) emptyList() else {
-        val first = named.map { (key, name) -> name to said(key) }
-        val rest = FieldKey.entries.filter { k -> named.none { it.first == k } && unsaid.none { it in k.name } }
-            .map { (if (it == FieldKey.BPM) "BPM" else it.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) to said(it) }
-        // FLAC and OGG allow any name at all: those are shown under the name they were given
-        val own = ((tag as? FlacTag)?.vorbisCommentTag ?: tag as? VorbisCommentTag)?.fields?.asSequence().orEmpty()
-            .filterIsInstance<TagTextField>().filter { f -> unsaid.none { it in f.id.uppercase() } && f.id != "METADATA_BLOCK_PICTURE" }
-            .map { it.id.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) to it.content.orEmpty().trim() }.toList()
-        // the same thing under two names is said once; "0" of something says nothing
-        val more = (rest + own).filter { r -> first.none { r.second in it.second.split(", ") || r.second == it.second } }.distinctBy { it.second }
-        // the name and the artist already stand at the top, unless the file spells them differently
-        (first.filter { it.second != track.name && it.second != track.who } + more).filter { it.second.isNotEmpty() && it.second != "0" }
-    }
-    // a file that can't be read still has what the phone knows
-    found.ifEmpty {
-        listOf("Title" to track.title, "Artist" to track.artist, "Album" to track.album, "Album artist" to track.albumArtist, "Track" to track.trackNumber, "Year" to track.year, "Genre" to track.genre)
-            .mapNotNull { (k, v) -> v?.takeIf { it.isNotBlank() && it != "0" && it != "<unknown>" }?.let { k to it } }
-    }
-}
 
 private fun khz(rate: Int): String {
     val k = rate / 1000.0

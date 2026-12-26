@@ -144,7 +144,6 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
                         Page.Search -> SearchPage(ui, bottom)
                         Page.Settings -> SettingsPage(ui, bottom)
                         Page.Folders -> FoldersPage(ui, bottom, findFolders)
-                        Page.About -> AboutPage(ui, bottom)
                     }
                 }
                 PlayerLayer(ui, position)

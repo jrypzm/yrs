@@ -254,9 +254,7 @@ private fun SheetBody(ui: Ui, p: Panel) {
         is Panel.Info -> {
             val t = p.track
             var quality by remember(t.data) { mutableStateOf("") }
-            var tags by remember(t.data) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
             LaunchedEffect(t.data) { quality = quality(t) }
-            LaunchedEffect(t.data) { tags = tags(t) }
             // here nothing is cut off: the name takes as many lines as it needs
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 18.dp)) {
                 Cover(t, 72.dp, 9.dp)
@@ -270,12 +268,7 @@ private fun SheetBody(ui: Ui, p: Panel) {
             Fact("File", t.file)
             Fact("Location", place(t.data.substringBeforeLast('/', "")))
             Fact("Quality", quality.replace(" BIT", " bit").replace(" KHZ", " kHz").replace(" KBPS", " kbps"))
-            Fact("Size", "%.1f MB".format(java.util.Locale.getDefault(), t.size / 1_000_000.0))
             Fact("Length", clock(t.duration.toLong()))
-            if (tags.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).height(1.dp).background(Ink.Hair))
-                tags.forEach { (name, value) -> Fact(name, value) }
-            }
             Spacer(Modifier.height(10.dp))
         }
 

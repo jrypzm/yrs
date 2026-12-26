@@ -1,29 +1,6 @@
 // Pearl: modified from Lotus by dn0ne (GPL-3.0). An album, a playlist, search, settings, folders.
 package com.dn0ne.player.ui
 
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.min
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
-import com.dn0ne.player.R
 import android.os.Environment
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -375,50 +352,10 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
                 }
                 SetRow("Colour from the cover", "One tone from the artwork", if (cover) "On" else "Off", cover) { s.updateUseAlbumArtColor(!cover) }
                 SetRow("Clean song names", "Only on screen. Files never change", if (clean) "On" else "Off", clean) { s.updateCleanNames(!clean) }
-                SetRow("About", null, "Read", false) { ui.go(Page.About) }
-            }
-        }
-    }
-}
-
-// ---------- about ----------
-
-private val Book = FontFamily(Font(R.font.garamond), Font(R.font.garamond_italic, style = FontStyle.Italic))
-private val book = TextStyle(fontFamily = Book, fontSize = 18.sp, lineHeight = 25.sp, letterSpacing = 0.05.em, color = Ink.White, textAlign = TextAlign.Center)
-
-/** Words between stars are set in italics, with swash capitals. */
-private fun set(text: String) = buildAnnotatedString {
-    text.split('*').forEachIndexed { i, part ->
-        if (i % 2 == 0) append(part) else withStyle(SpanStyle(fontStyle = FontStyle.Italic, fontFeatureSettings = "swsh", letterSpacing = 0.03.em)) { append(part) }
-    }
-}
-
-/** Set like a page in a book: lines that widen, a block, lines that narrow down to the flower. */
-@Composable
-fun AboutPage(ui: Ui, bottom: Dp) {
-    val list = rememberLazyListState()
-    val ctx = LocalContext.current
-    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
-    Tucked({ list.scrolled() }, bar = { Bar("", start = { BackTap(ui) }) }) { top ->
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            // the flower fills the width, and gives way on a phone held sideways; the picture around it is wide and black
-            val flower = min(maxWidth - 24.dp, 400.dp)
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = bottom)) {
-                item {
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Txt("ABOUT", TextStyle(fontFamily = FontFamily(Font(R.font.cinzel)), fontSize = 50.sp, letterSpacing = 0.01.em, color = Ink.White), modifier = Modifier.padding(top = 18.dp))
-                        BasicText(set("A\nmusic player\nfor the *Songs Already*\non your phone."), Modifier.padding(top = 30.dp), book)
-                        BasicText(
-                            set("I’ve listened to music OFFLINE for years and tried a lot of players. *Lotus* came closest to what I wanted, so I built PEARL from it and kept working on it until it felt *Perfect to Me*."),
-                            Modifier.padding(top = 30.dp).padding(horizontal = 40.dp).widthIn(max = 400.dp), book.copy(textAlign = TextAlign.Justify),
-                        )
-                        BasicText(set("Somewhere along the way the\n*Obsession* became *Art*, and the\nart became a place\nto listen to\n*Music*."), Modifier.padding(top = 30.dp), book)
-                        Box(Modifier.padding(top = 26.dp).size(flower, flower * 1.065f).clipToBounds(), Alignment.Center) {
-                            Image(painterResource(R.drawable.lily), null, Modifier.wrapContentSize(unbounded = true).requiredSize(flower * 1.675f))
-                        }
-                        Txt("Version $version, based on Lotus by dn0ne, GPL-3.0", book.copy(fontSize = 13.sp, color = Ink.Mute), modifier = Modifier.padding(top = 26.dp, bottom = 18.dp))
-                    }
-                }
+                Txt(
+                    "Pearl has no internet permission.\nBased on Lotus by dn0ne · GPL-3.0",
+                    Type.small, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp),
+                )
             }
         }
     }

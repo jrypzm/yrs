@@ -27,7 +27,6 @@ sealed interface Page {
     data object Search : Page
     data object Settings : Page
     data object Folders : Page
-    data object About : Page
 }
 
 sealed interface Panel {
