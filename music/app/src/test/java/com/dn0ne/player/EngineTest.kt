@@ -10,6 +10,7 @@ import com.dn0ne.player.app.presentation.PlayerScreenEvent
 import com.dn0ne.player.ui.MusicApp
 import com.dn0ne.player.ui.Names
 import com.dn0ne.player.ui.Pins
+import com.dn0ne.player.ui.SmoothClock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -53,6 +54,28 @@ class NamesTest {
         assertEquals("shuffle once", PlaybackMode.Off, PlaybackMode.saved(4))
         assertEquals(PlaybackMode.Repeat, PlaybackMode.saved(99))
         assertEquals(PlaybackMode.Off, PlaybackMode.Off.next.next.next)
+    }
+}
+
+/** The timeline: even steps on every frame, whatever the player's reports are like. */
+class SmoothClockTest {
+    @Test fun neverHesitates() {
+        val clock = SmoothClock(); val frame = 8_333_333L
+        clock.hold(0, 0)
+        val late = java.util.Random(7)
+        var before = 0L; var now = 0L
+        for (i in 1..1200) {
+            now += frame
+            // four reports a second, each up to 60 ms off
+            if (i % 30 == 0) clock.report(now / 1_000_000 + late.nextInt(121) - 60, now)
+            val shown = clock.frame(now)
+            assertTrue("frame $i moved ${shown - before} ms", shown - before in 5..12)
+            before = shown
+        }
+        assertEquals("still on time", now / 1e6, before.toDouble(), 80.0)
+        // a real seek lands at once, both ways
+        clock.report(90_000, now); assertEquals(90_000L, clock.frame(now))
+        clock.report(5_000, now); assertEquals(5_000L, clock.frame(now))
     }
 }
 

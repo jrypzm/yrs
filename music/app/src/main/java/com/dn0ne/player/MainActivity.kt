@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
         )
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
+        preferFastestRefresh()
+
         SingletonImageLoader.setSafe {
             ImageLoader.Builder(applicationContext)
                 .crossfade(220)
@@ -166,6 +168,22 @@ class MainActivity : ComponentActivity() {
     private fun hasMusicAccess(): Boolean = checkSelfPermission(
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     ) == PackageManager.PERMISSION_GRANTED
+
+    /** Ask for the screen's highest refresh rate at the current resolution, so motion is never stepped. */
+    @Suppress("DEPRECATION")
+    private fun preferFastestRefresh() {
+        runCatching {
+            // Android 15 may slow a window down to save power; not this one
+            if (Build.VERSION.SDK_INT >= 35) window.isFrameRatePowerSavingsBalanced = false
+            val display = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+            display ?: return
+            val now = display.mode
+            val best = display.supportedModes
+                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId; it.preferredRefreshRate = best.refreshRate }
+        }
+    }
 
     private fun pathOf(uri: Uri): String {
         val decoded = Uri.decode(uri.toString())

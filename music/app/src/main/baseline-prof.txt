@@ -1,0 +1,8 @@
+HSPLcom/dn0ne/player/ui/**->**(**)**
+HSPLcom/dn0ne/player/app/presentation/**->**(**)**
+HSPLcom/dn0ne/player/app/data/**->**(**)**
+HSPLcom/dn0ne/player/app/domain/**->**(**)**
+HSPLcom/dn0ne/player/MainActivity;->**(**)**
+HSPLcom/dn0ne/player/PlayerApp;->**(**)**
+Lcom/dn0ne/player/ui/**;
+Lcom/dn0ne/player/app/**;

@@ -13,8 +13,13 @@ object Names {
     private val dash = Regex("""\s+[-–—]\s+""")
     private val space = Regex("""\s{2,}""")
 
+    // a list asks for the same names again and again while it scrolls
+    private val titles = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun title(raw: String, artist: String?): String = titles.getOrPut("$raw\u0000$artist") { tidy(raw, artist) }
+
     /** Few rules, all careful: when one of them would leave nothing, the name stays as it was. */
-    fun title(raw: String, artist: String?): String {
+    private fun tidy(raw: String, artist: String?): String {
         var s = raw.replace(official, "").trim().ifEmpty { return raw }
         val who = artist?.let(::artist)
         // "Tame Impala - Elephant" by Tame Impala is just "Elephant"; "X - X - Song" says X once

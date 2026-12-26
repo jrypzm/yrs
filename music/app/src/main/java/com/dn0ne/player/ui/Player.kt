@@ -59,7 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -101,9 +101,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -112,31 +110,47 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 // ---------- time that moves only while someone is looking ----------
 
+/**
+ * The player reports the moment a few times a second, always a little early or late. Following those
+ * reports directly makes a line that hesitates. This runs its own clock, one step per frame, and leans
+ * toward the reports so gently that the line never stops, jumps or goes back; only a real seek moves it at once.
+ */
+class SmoothClock {
+    private var anchor = 0L
+    private var anchorAt = 0L
+    private var shown = 0.0
+    private var last = 0L
+
+    fun report(position: Long, now: Long) { anchor = position; anchorAt = now }
+
+    fun hold(position: Long, now: Long): Long { report(position, now); shown = position.toDouble(); last = now; return position }
+
+    fun frame(now: Long): Long {
+        val target = anchor + (now - anchorAt) / 1e6
+        val step = ((now - last) / 1e6).coerceAtLeast(0.0); last = now
+        val next = shown + step
+        val off = target - next
+        // at most a quarter faster or slower than real time while it catches up
+        shown = if (kotlin.math.abs(off) > 450 || step > 450) target else next + (off * 0.004 * step).coerceIn(-0.25 * step, 0.25 * step)
+        return shown.toLong()
+    }
+}
+
 @Composable
 fun rememberPosition(ui: Ui): State<Long> {
     val out = remember { mutableLongStateOf(0L) }
     LaunchedEffect(ui) {
-        var pos = 0L; var at = System.nanoTime()
+        val clock = SmoothClock()
         launch {
             ui.vm.playbackState.collect { s ->
-                pos = s.position; at = System.nanoTime()
-                if (!s.isPlaying || ui.expand.value <= 0f) out.longValue = s.position
+                val now = System.nanoTime()
+                if (s.isPlaying) clock.report(s.position, now) else out.longValue = clock.hold(s.position, now)
             }
         }
-        combine(
-            snapshotFlow { ui.expand.value > 0f },
-            ui.calm.map { it.isPlaying }.distinctUntilChanged(),
-        ) { open, playing -> open && playing }
-            .distinctUntilChanged()
-            .collectLatest { run ->
-                // the line moves about one pixel a tenth of a second: drawing it more often changes nothing
-                if (run) while (true) {
-                    val v = pos + (System.nanoTime() - at) / 1_000_000
-                    // never step backwards by a hair; only real seeks move time back
-                    if (v >= out.longValue || out.longValue - v > 450) out.longValue = v
-                    delay(100)
-                }
-            }
+        // the strip's line and the open player's line both move on every frame the screen can show
+        ui.calm.map { it.isPlaying }.distinctUntilChanged().collectLatest { playing ->
+            if (playing) while (true) withFrameNanos { now -> out.longValue = clock.frame(now) }
+        }
     }
     return out
 }
