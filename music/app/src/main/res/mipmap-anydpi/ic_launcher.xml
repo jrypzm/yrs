@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/cream"/>
+    <background android:drawable="@color/icon_night"/>
     <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-    <!-- no monochrome layer on purpose: the lily keeps its own colours when the phone tints icons -->
+    <!-- no monochrome layer on purpose: the shell keeps its own colours when the phone tints icons -->
 </adaptive-icon>
