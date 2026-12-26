@@ -1,0 +1,19 @@
+pkgname=pearl-player
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="The songs on this computer, played beautifully"
+arch=(x86_64)
+url="https://github.com/jrypzm/yrs"
+license=(GPL-3.0-or-later)
+options=(!debug)
+depends=(qt6-base qt6-declarative mpv taglib)
+makedepends=(cmake ninja)
+optdepends=("xdg-desktop-portal-kde: choose folders with KDE's own window")
+source=()
+build() {
+  cmake -S "$startdir" -B "$srcdir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}

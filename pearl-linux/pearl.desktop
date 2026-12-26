@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Pearl
+GenericName=Music Player
+Comment=The songs on this computer, played beautifully
+Exec=pearl %U
+Icon=app.yrs.pearl
+Terminal=false
+Categories=AudioVideo;Audio;Player;Qt;
+MimeType=audio/flac;audio/mpeg;audio/mp4;audio/x-m4a;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-wav;audio/wav;audio/aac;audio/x-aiff;
+StartupNotify=true
+StartupWMClass=app.yrs.pearl
