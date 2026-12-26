@@ -94,6 +94,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -163,7 +164,7 @@ fun rememberPosition(ui: Ui): State<Long> {
         // than an eye can follow; the hair-thin line on the strip needs fewer. Hidden or paused, nothing is drawn.
         combine(
             ui.calm.map { it.isPlaying }.distinctUntilChanged(),
-            snapshotFlow { if (ui.layer != Layer.None) Line.Hidden else if (ui.expand.value > 0f) Line.Open else Line.Strip },
+            snapshotFlow { if (ui.stand) Line.Open else if (ui.layer != Layer.None) Line.Hidden else if (ui.expand.value > 0f) Line.Open else Line.Strip },
         ) { playing, line -> if (playing) line else Line.Hidden }.distinctUntilChanged().collectLatest { line ->
             if (line != Line.Hidden) while (true) {
                 withFrameNanos { now -> out.longValue = clock.frame(now) }
@@ -234,14 +235,14 @@ private fun spots(w: Float, h: Float, top: Float, nav: Float, px: Float, font: F
 }
 
 /** Puts words by their baseline: [anchor] 0 hangs them from the left at [x], 1 from the right, 0.5 from the middle. */
-private fun Modifier.spot(x: Float, baseline: Float, anchor: Float = 0f, last: Boolean = false, room: Float = Float.MAX_VALUE) = layout { m, c ->
+internal fun Modifier.spot(x: Float, baseline: Float, anchor: Float = 0f, last: Boolean = false, room: Float = Float.MAX_VALUE) = layout { m, c ->
     val p = m.measure(Constraints(maxWidth = min(c.maxWidth.toFloat(), room).toInt().coerceAtLeast(0)))
     val b = p[if (last) LastBaseline else FirstBaseline].let { if (it == AlignmentLine.Unspecified) p.height else it }
     layout(c.maxWidth, c.maxHeight) { p.place((x - p.width * anchor).roundToInt(), (baseline - b).roundToInt()) }
 }
 
 /** Puts a thing with its middle at a point. */
-private fun Modifier.middle(x: Float, y: Float) = layout { m, c ->
+internal fun Modifier.middle(x: Float, y: Float) = layout { m, c ->
     val p = m.measure(Constraints())
     layout(c.maxWidth, c.maxHeight) { p.place((x - p.width / 2f).roundToInt(), (y - p.height / 2f).roundToInt()) }
 }
@@ -509,7 +510,7 @@ private fun Toggle(label: String, on: Boolean?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Heart(loved: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun Heart(loved: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val pop = remember { Animatable(1f) }
     var was by remember { mutableStateOf(loved) }
     LaunchedEffect(loved) {
@@ -528,7 +529,7 @@ private fun Heart(loved: Boolean, modifier: Modifier, onClick: () -> Unit) {
 
 /** A plain line. Touch it and it thickens; drag to choose a moment; let go to jump there. */
 @Composable
-private fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Float, right: Float, line: Float, times: Float, onSeek: (Long) -> Unit) {
+internal fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Float, right: Float, line: Float, times: Float, type: TextStyle = Type.time, onSeek: (Long) -> Unit) {
     val accent = LocalAccent.current
     val h = rememberHaptics()
     var held by remember { mutableStateOf<Float?>(null) }
@@ -571,8 +572,8 @@ private fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Float
     )
     val now = clock(sec * 1000)
     val rest = "−" + clock(max(0L, dur / 1000 - sec) * 1000)
-    Txt(now, Type.time.copy(color = Ink.White), Modifier.spot(left - bearing(now, Type.time, R.font.inter_medium).first, times))
-    Txt(rest, Type.time, Modifier.spot(right + bearing(rest, Type.time, R.font.inter_medium).second, times, 1f))
+    Txt(now, type.copy(color = Ink.White), Modifier.spot(left - bearing(now, type, R.font.inter_medium).first, times))
+    Txt(rest, type, Modifier.spot(right + bearing(rest, type, R.font.inter_medium).second, times, 1f))
 }
 
 // ---------- up next ----------

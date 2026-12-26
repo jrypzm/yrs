@@ -1,6 +1,16 @@
 // Pearl: modified from Lotus by dn0ne (GPL-3.0). An album, a playlist, search, settings, folders.
 package com.dn0ne.player.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import com.dn0ne.player.R
 import android.os.Environment
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -352,10 +362,46 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
                 }
                 SetRow("Colour from the cover", "One tone from the artwork", if (cover) "On" else "Off", cover) { s.updateUseAlbumArtColor(!cover) }
                 SetRow("Clean song names", "Only on screen. Files never change", if (clean) "On" else "Off", clean) { s.updateCleanNames(!clean) }
-                Txt(
-                    "Pearl has no internet permission.\nBased on Lotus by dn0ne · GPL-3.0",
-                    Type.small, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp),
-                )
+                SetRow("About", null, "Read", false) { ui.go(Page.About) }
+            }
+        }
+    }
+}
+
+// ---------- about ----------
+
+private val about = listOf(
+    "I wanted a music player that shows me the song and then stays out of the way. So I made one.",
+    "Pearl plays the music that's already on your phone. There are no ads and no account, and it can't go online.",
+    "The colour changes with whatever cover is playing. The lily is here because I think it's beautiful.",
+    "Hope you enjoy it.",
+)
+
+@Composable
+fun AboutPage(ui: Ui, bottom: Dp) {
+    val list = rememberLazyListState()
+    val ctx = LocalContext.current
+    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
+    Tucked({ list.scrolled() }, bar = { Bar("About", start = { BackTap(ui) }) }) { top ->
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val high = maxHeight - top - bottom
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = bottom)) {
+                item {
+                    // at least a whole page, so the lily stands at the bottom of it
+                    Column(Modifier.fillMaxWidth().heightIn(min = high), verticalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.widthIn(max = 520.dp).padding(start = 24.dp, end = 24.dp, top = 20.dp)) {
+                            about.forEach { Txt(it, Type.setting.copy(lineHeight = 26.sp), modifier = Modifier.padding(bottom = 18.dp)) }
+                            Txt("Iqbal", Type.setting.copy(color = Ink.Mute))
+                        }
+                        Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            // the picture has a wide black border; only the flower takes up room
+                            Box(Modifier.size(width = 230.dp, height = 220.dp), Alignment.Center) {
+                                Image(painterResource(R.drawable.lily), null, Modifier.requiredSize(340.dp))
+                            }
+                            Txt("Pearl $version\nBased on Lotus by dn0ne · GPL-3.0", Type.small.copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 20.dp))
+                        }
+                    }
+                }
             }
         }
     }

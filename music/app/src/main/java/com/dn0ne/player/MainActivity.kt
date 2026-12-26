@@ -4,23 +4,29 @@ package com.dn0ne.player
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
@@ -35,6 +41,8 @@ import com.dn0ne.player.core.data.MusicScanner
 import com.dn0ne.player.setup.data.SetupState
 import com.dn0ne.player.ui.FoldersList
 import com.dn0ne.player.ui.MusicApp
+import com.dn0ne.player.ui.Opener
+import com.dn0ne.player.ui.Opening
 import com.dn0ne.player.ui.Outside
 import com.dn0ne.player.ui.Pace
 import com.dn0ne.player.ui.Pins
@@ -50,10 +58,12 @@ class MainActivity : ComponentActivity() {
     private var controller: ListenableFuture<MediaController>? = null
     private var granted by mutableStateOf(false)
     private var ready by mutableStateOf(false)
+    private val opener = Opener()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (turning) turning = false else opener.started()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -109,6 +119,7 @@ class MainActivity : ComponentActivity() {
             override fun pickFolder() { runCatching { pickFolder.launch(null) } }
             override fun pickPlaylist() { runCatching { pickList.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl")) } }
             override fun pace(pace: Pace) = setPace(pace)
+            override fun stand(on: Boolean) = setStand(on)
             override fun askForMusic() { if (hasMusicAccess()) granted = true else ask.launch(musicPermission) }
         }
         val find: suspend () -> Map<String, Int> = { get<TrackRepository>().getFoldersWithAudio() }
@@ -116,21 +127,24 @@ class MainActivity : ComponentActivity() {
         if (ready && vm.settings.scanOnAppLaunch.value) lifecycleScope.launch { scanner.refreshMedia(showMessages = false) }
 
         setContent {
-            if (ready) {
-                MusicApp(vm, pins, outside, find)
-            } else {
-                val welcome = remember(granted) {
-                    WelcomeUi(granted, ask = { outside.askForMusic() }, pick = { outside.pickFolder() }) {
-                        val ui = remember { com.dn0ne.player.ui.Ui(vm, pins, outside, androidx.compose.foundation.pager.PagerState { 3 }, androidx.compose.foundation.lazy.LazyListState(), androidx.compose.foundation.lazy.grid.LazyGridState(), androidx.compose.foundation.lazy.LazyListState(), lifecycleScope) }
-                        FoldersList(ui, find)
+            Box {
+                if (ready) {
+                    MusicApp(vm, pins, outside, find)
+                } else {
+                    val welcome = remember(granted) {
+                        WelcomeUi(granted, ask = { outside.askForMusic() }, pick = { outside.pickFolder() }) {
+                            val ui = remember { com.dn0ne.player.ui.Ui(vm, pins, outside, androidx.compose.foundation.pager.PagerState { 3 }, androidx.compose.foundation.lazy.LazyListState(), androidx.compose.foundation.lazy.grid.LazyGridState(), androidx.compose.foundation.lazy.LazyListState(), lifecycleScope) }
+                            FoldersList(ui, find)
+                        }
+                    }
+                    Welcome(welcome) {
+                        setup.isComplete = true
+                        ready = true
+                        vm.rereadLibrary()
+                        lifecycleScope.launch { scanner.refreshMedia(showMessages = false); vm.rereadLibrary() }
                     }
                 }
-                Welcome(welcome) {
-                    setup.isComplete = true
-                    ready = true
-                    vm.rereadLibrary()
-                    lifecycleScope.launch { scanner.refreshMedia(showMessages = false); vm.rereadLibrary() }
-                }
+                Opening(opener)
             }
         }
         handle(intent)
@@ -138,13 +152,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        opener.shown()
         if (!granted && hasMusicAccess()) { granted = true; getViewModel<PlayerViewModel>().rereadLibrary() }
         getViewModel<PlayerViewModel>().setVisible(true)
     }
 
+    override fun onResume() {
+        super.onResume()
+        opener.returned()
+    }
+
     override fun onStop() {
+        turning = isChangingConfigurations
+        opener.hidden(turning, screenOn = getSystemService(PowerManager::class.java).isInteractive)
         getViewModel<PlayerViewModel>().setVisible(false)
         super.onStop()
+    }
+
+    /** Everything this screen opens itself comes through here: the folder picker, the phone's settings. */
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        opener.sentAway()
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
     }
 
     override fun onDestroy() {
@@ -169,6 +199,25 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     ) == PackageManager.PERMISSION_GRANTED
 
+    private var standing = false
+
+    private fun setStand(on: Boolean) {
+        standing = on
+        requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        bars()
+    }
+
+    private fun bars() = WindowCompat.getInsetsController(window, window.decorView).run {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (standing) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android may bring its bars back while another window was in front
+        if (hasFocus && standing) bars()
+    }
+
     /** Pass the wanted speed on to the screen. At rest there is no wish, and a still picture lets it idle. */
     @Suppress("DEPRECATION")
     private fun setPace(pace: Pace) {
@@ -192,5 +241,10 @@ class MainActivity : ComponentActivity() {
         val volume = decoded.substringAfter("tree/").substringBefore(':').takeIf { it != "primary" } ?: "emulated/0"
         val path = decoded.substringAfterLast(':')
         return "/storage/$volume/$path".trimEnd('/')
+    }
+
+    private companion object {
+        /** The phone was turned, so the next start is not an opening. */
+        var turning = false
     }
 }

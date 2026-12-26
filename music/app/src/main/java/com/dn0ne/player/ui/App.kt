@@ -1,8 +1,10 @@
 // Pearl: modified from Lotus by dn0ne (GPL-3.0). The whole app in one place.
 package com.dn0ne.player.ui
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,10 +16,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -44,6 +51,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -77,6 +85,9 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     }
     LaunchedEffect(Unit) { snapshotFlow { ui.expand.value }.drop(1).collect { pacer.fast() } }
 
+    // the phone is asked only when the mode changes, never at the start
+    LaunchedEffect(Unit) { snapshotFlow { ui.stand }.drop(1).collect { outside.stand(it) } }
+
     LaunchedEffect(Unit) { SnackbarController.events.collect { ui.say(context.getString(it.message)) } }
     LaunchedEffect(ui.closePlayer) {
         if (ui.closePlayer) { ui.closePlayer = false; ui.expand.animateTo(0f, spring(0.9f, 360f)) }
@@ -97,57 +108,69 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     val bottom: Dp = if (state.currentTrack != null) 72.dp + nav + 8.dp else nav + 16.dp
 
     CompositionLocalProvider(LocalAccent provides accent) {
-        Box(
-            Modifier.fillMaxSize().background(Ink.Black).nestedScroll(scrolling).pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Initial)
-                        // up to speed when the finger lands, so the first moment of a scroll is already smooth
-                        val calm = ui.panel != null || (ui.expand.value == 0f && (ui.page == Page.Settings || ui.page == Page.Folders))
-                        if (calm) pacer.steady() else pacer.fast()
+        Box(Modifier.fillMaxSize().background(Ink.Black)) {
+            Box(
+                Modifier.fillMaxSize().asideOfCamera().nestedScroll(scrolling).pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                            // up to speed when the finger lands, so the first moment of a scroll is already smooth
+                            val calm = ui.panel != null || (ui.expand.value == 0f && (ui.page == Page.Settings || ui.page == Page.Folders))
+                            if (calm) pacer.steady() else pacer.fast()
+                        }
                     }
                 }
-            }
-        ) {
-            AnimatedContent(
-                ui.page,
-                Modifier.graphicsLayer {
-                    // the library steps back a little as the player rises over it
-                    val k = ui.expand.value
-                    alpha = 1f - 0.55f * k
-                    val sc = 1f - 0.03f * k
-                    scaleX = sc; scaleY = sc
-                },
-                transitionSpec = {
-                    val dir = if (ui.forward) 1 else -1
-                    (slideInHorizontally(spring(0.92f, 420f)) { dir * it / 5 } + fadeIn(tween(220, 40))) togetherWith
-                        (slideOutHorizontally(spring(0.92f, 420f)) { -dir * it / 8 } + fadeOut(tween(140)))
-                },
-                label = "page",
-            ) { page ->
-                when (page) {
-                    Page.Home -> Home(ui, bottom)
-                    is Page.Album -> AlbumPage(ui, page.name, bottom)
-                    is Page.List -> ListPage(ui, page.name, bottom)
-                    Page.Search -> SearchPage(ui, bottom)
-                    Page.Settings -> SettingsPage(ui, bottom)
-                    Page.Folders -> FoldersPage(ui, bottom, findFolders)
+            ) {
+                AnimatedContent(
+                    ui.page,
+                    Modifier.graphicsLayer {
+                        // the library steps back a little as the player rises over it
+                        val k = ui.expand.value
+                        alpha = 1f - 0.55f * k
+                        val sc = 1f - 0.03f * k
+                        scaleX = sc; scaleY = sc
+                    },
+                    transitionSpec = {
+                        val dir = if (ui.forward) 1 else -1
+                        (slideInHorizontally(spring(0.92f, 420f)) { dir * it / 5 } + fadeIn(tween(220, 40))) togetherWith
+                            (slideOutHorizontally(spring(0.92f, 420f)) { -dir * it / 8 } + fadeOut(tween(140)))
+                    },
+                    label = "page",
+                ) { page ->
+                    when (page) {
+                        Page.Home -> Home(ui, bottom)
+                        is Page.Album -> AlbumPage(ui, page.name, bottom)
+                        is Page.List -> ListPage(ui, page.name, bottom)
+                        Page.Search -> SearchPage(ui, bottom)
+                        Page.Settings -> SettingsPage(ui, bottom)
+                        Page.Folders -> FoldersPage(ui, bottom, findFolders)
+                        Page.About -> AboutPage(ui, bottom)
+                    }
                 }
+                PlayerLayer(ui, position)
+                val up by remember { derivedStateOf { ui.expand.value > 0.5f } }
+                if (!ui.stand) Toast(ui, if (up) nav + (if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 6.dp else 120.dp) else bottom)
+                Panels(ui)
             }
-            PlayerLayer(ui, position)
-            val up by remember { derivedStateOf { ui.expand.value > 0.5f } }
-            Toast(ui, if (up) nav + 120.dp else bottom)
-            Panels(ui)
+            AnimatedVisibility(ui.stand, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) { Stand(ui, position) }
         }
     }
 }
+
+/**
+ * On its side, the phone's camera sits in the left or right edge: everything keeps clear of it, and of the buttons
+ * some phones have there. Upright both edges are free, so nothing changes.
+ */
+@Composable
+private fun Modifier.asideOfCamera() =
+    windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal))
 
 /** First open: say what this is, ask for the music, then where it lives. */
 @Composable
 fun Welcome(ui: WelcomeUi, onDone: () -> Unit) {
     var step by rememberSaveable { mutableIntStateOf(if (ui.granted) 1 else 0) }
     LaunchedEffect(ui.granted) { if (ui.granted && step == 0) step = 1 }
-    Box(Modifier.fillMaxSize().background(Ink.Black)) {
+    Box(Modifier.fillMaxSize().background(Ink.Black).asideOfCamera()) {
         AnimatedContent(step, transitionSpec = {
             (slideInHorizontally(spring(0.92f, 380f)) { it / 5 } + fadeIn(tween(240, 60))) togetherWith
                 (slideOutHorizontally(spring(0.92f, 380f)) { -it / 8 } + fadeOut(tween(140)))

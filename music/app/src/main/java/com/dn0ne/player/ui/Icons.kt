@@ -72,11 +72,11 @@ private val glide = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
 /**
  * Two bars, as far apart as they are wide, that lean together into a triangle.
- * The right edge of both shapes sits [inset] from the right edge of the box.
+ * The right edge of both shapes sits [inset] from the right edge of the box; [fromLeft], the same on the left.
  */
 @Composable
 fun PlayPause(
-    playing: Boolean, box: Dp, inset: Dp, modifier: Modifier = Modifier, scale: Float = 1f,
+    playing: Boolean, box: Dp, inset: Dp, modifier: Modifier = Modifier, scale: Float = 1f, fromLeft: Boolean = false,
     onNext: (() -> Unit)? = null, onPrevious: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val h = rememberHaptics()
@@ -102,7 +102,7 @@ fun PlayPause(
             fun shape(vararg c: Float) {
                 path.rewind()
                 for (i in 0 until 4) {
-                    val x = right - lerp(c[i * 4], c[i * 4 + 2], t) * u
+                    val x = if (fromLeft) inset.toPx() + lerp(60f - c[i * 4], w - c[i * 4 + 2], t) * u else right - lerp(c[i * 4], c[i * 4 + 2], t) * u
                     val y = cy + lerp(c[i * 4 + 1], c[i * 4 + 3], t) * u
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }

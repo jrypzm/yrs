@@ -27,6 +27,7 @@ sealed interface Page {
     data object Search : Page
     data object Settings : Page
     data object Folders : Page
+    data object About : Page
 }
 
 sealed interface Panel {
@@ -49,6 +50,8 @@ interface Outside {
     fun pickPlaylist()
     fun askForMusic()
     fun pace(pace: Pace) {}
+    /** Landscape mode: on its side whatever the phone's own setting, with nothing else on the screen. */
+    fun stand(on: Boolean) {}
 }
 
 class Ui(
@@ -75,6 +78,8 @@ class Ui(
     /** Set when something asks the player to step aside (e.g. Go to album). */
     var closePlayer by mutableStateOf(false)
     val expand = Animatable(0f)
+    /** Landscape mode is on. */
+    var stand by mutableStateOf(false)
 
     val page: Page get() = stack.last()
 

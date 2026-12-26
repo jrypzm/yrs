@@ -118,6 +118,10 @@ private fun Menu(ui: Ui) {
     ) {
         MenuRow("Loved") { ui.go(Page.List(LOVED)) }
         MenuRow("Sort by", sortName(sort)) { ui.panel = Panel.Sort }
+        MenuRow("Landscape mode") {
+            ui.panel = null
+            if (ui.calm.value.currentTrack == null) ui.say("Play a song first") else { ui.stand = true; ui.say("Swipe down to leave") }
+        }
         MenuRow("Settings") { ui.go(Page.Settings) }
     }
 }

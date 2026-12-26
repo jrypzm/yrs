@@ -222,6 +222,8 @@ class ScreensTest : Screens() {
 
         rule.onNodeWithContentDescription("More").performClick(); settle(600)
         rule.onNodeWithText("Settings").performClick(); settle(1200); shot("13-settings")
+        rule.onNodeWithText("About").performClick(); settle(1200); shot("13b-about")
+        rule.onNodeWithContentDescription("Back").performClick(); settle(900)
         rule.onNodeWithText("Folders").performClick(); settle(1500); shot("14-folders")
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
