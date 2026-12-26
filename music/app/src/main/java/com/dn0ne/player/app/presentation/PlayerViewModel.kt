@@ -14,11 +14,14 @@ import androidx.media3.common.Player
 import com.dn0ne.player.EqualizerController
 import com.dn0ne.player.R
 import com.dn0ne.player.app.data.SavedPlayerState
+import com.dn0ne.player.app.data.SavedQueue
 import com.dn0ne.player.app.data.remote.metadata.MetadataProvider
 import com.dn0ne.player.app.data.repository.PlaylistRepository
 import com.dn0ne.player.app.data.repository.TrackRepository
 import com.dn0ne.player.app.domain.metadata.Metadata
+import com.dn0ne.player.app.domain.playback.Entry
 import com.dn0ne.player.app.domain.playback.PlaybackMode
+import com.dn0ne.player.app.domain.playback.Queue
 import com.dn0ne.player.app.domain.result.DataError
 import com.dn0ne.player.app.domain.result.Result
 import com.dn0ne.player.app.domain.sort.sortedBy
@@ -279,16 +282,7 @@ class PlayerViewModel(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            val at = player?.currentMediaItemIndex ?: -1
-            _playbackState.update { state ->
-                val list = state.playlist?.trackList.orEmpty()
-                val track = mediaItem?.let { item ->
-                    list.getOrNull(at)?.takeIf { it.mediaItem.mediaId == item.mediaId }
-                        ?: list.fastFirstOrNull { it.mediaItem.mediaId == item.mediaId }
-                }
-                state.copy(currentTrack = track, position = player?.currentPosition ?: 0L)
-            }
-            startPositionUpdate()
+            if (!changing) follow()
         }
 
         // the service steps over the file; this only says why the song changed
@@ -297,38 +291,166 @@ class PlayerViewModel(
         }
     }
 
+    /** True while this class itself rearranges the player, so half-finished steps are not mistaken for news. */
+    private var changing = false
+
+    /** Read off the player which song it is on, and in a round send the finished ones to the bottom. */
+    private fun follow() {
+        val player = player ?: return
+        val now = player.currentMediaItem
+        val index = player.currentMediaItemIndex
+        val before = _playbackState.value.queue
+        val queue = when {
+            now == null || player.mediaItemCount == 0 -> Queue()
+            before.items.getOrNull(index)?.track?.mediaItem?.mediaId == now.mediaId -> before.reached(index)
+            else -> before.reached(before.items.indexOfFirst { it.track.mediaItem.mediaId == now.mediaId })
+        }
+        if (queue.loops && index > 0) quietly { player.moveMediaItems(0, index, player.mediaItemCount - index) }
+        if (!queue.loops && queue.items.size < before.items.size && now != null) arrange(queue)
+        _playbackState.update { it.copy(queue = queue, currentTrack = queue.current, position = player.currentPosition) }
+        if (queue != before) saveQueue()
+        startPositionUpdate()
+    }
+
+    private inline fun quietly(steps: () -> Unit) {
+        changing = true
+        try { steps() } finally { changing = false }
+    }
+
+    /** Bring the player to [queue] with the fewest steps, without a gap in the song that is playing. */
+    private fun arrange(queue: Queue) {
+        val player = player ?: return
+        val want = queue.items.map { it.track.mediaItem }
+        quietly {
+            val at = player.currentMediaItemIndex
+            val same = player.mediaItemCount > 0 && player.currentMediaItem?.mediaId == want.getOrNull(queue.at)?.mediaId
+            if (!same) {
+                player.setMediaItems(want, queue.at.coerceAtLeast(0), 0L)
+            } else {
+                val have = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+                val ids = want.map { it.mediaId }
+                patch(player, have.subList(at + 1, have.size), ids.subList(queue.at + 1, ids.size), want.subList(queue.at + 1, want.size), at + 1)
+                patch(player, have.subList(0, at), ids.subList(0, queue.at), want.subList(0, queue.at), 0)
+            }
+        }
+        _playbackState.update { it.copy(queue = queue, currentTrack = queue.current) }
+        saveQueue()
+    }
+
+    /** Swap only the stretch that differs, on one side of the playing song. */
+    private fun patch(player: Player, have: List<String>, ids: List<String>, items: List<MediaItem>, start: Int) {
+        var head = 0
+        while (head < have.size && head < ids.size && have[head] == ids[head]) head++
+        var tail = 0
+        while (tail < have.size - head && tail < ids.size - head && have[have.size - 1 - tail] == ids[ids.size - 1 - tail]) tail++
+        if (head < have.size - tail) player.removeMediaItems(start + head, start + have.size - tail)
+        if (head < ids.size - tail) player.addMediaItems(start + head, items.subList(head, ids.size - tail))
+    }
+
+    // ---------- up next ----------
+
+    fun pick(track: Track, next: Boolean = false) {
+        val queue = _playbackState.value.queue
+        // nothing is playing yet: the first song picked is the one that starts
+        if (queue.at < 0) onEvent(OnTrackClick(track, Playlist(null, listOf(track)))) else arrange(queue.add(track, next))
+    }
+
+    fun pickAll(tracks: List<Track>) {
+        val queue = _playbackState.value.queue
+        if (tracks.isEmpty()) return
+        if (queue.at < 0) playAll(Playlist(null, tracks)) else arrange(tracks.fold(queue) { q, t -> q.add(t) })
+    }
+
+    fun unpick(track: Track) {
+        val queue = _playbackState.value.queue
+        queue.upcoming.firstOrNull { queue.items[it].track.uri == track.uri }?.let { arrange(queue.remove(it)) }
+    }
+
+    fun movePick(from: Int, to: Int) = arrange(_playbackState.value.queue.move(from, to))
+
+    /** Tapped in Up next: it plays now, and the others stay in line. */
+    fun playPick(track: Track) {
+        val player = player ?: return
+        val queue = _playbackState.value.queue
+        val from = queue.upcoming.firstOrNull { queue.items[it].track.uri == track.uri } ?: return
+        if (queue.loops) player.seekTo(from, 0L)
+        else {
+            arrange(queue.move(from, queue.at + 1))
+            player.seekTo(queue.at + 1, 0L)
+        }
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+    }
+
+    fun clearUpNext() {
+        if (_playbackState.value.queue.loops) loopUpNext(false)
+        arrange(_playbackState.value.queue.clear())
+    }
+
+    /** The playing song and Up next, round and round, until switched off, cleared, or Repeat one. */
+    fun loopUpNext(on: Boolean) {
+        val queue = _playbackState.value.queue
+        if (on == queue.loops) return
+        if (on) {
+            // the round replaces Repeat one, also for afterwards
+            if (savedPlayerState.playbackMode == PlaybackMode.RepeatOne) savedPlayerState.playbackMode = PlaybackMode.Repeat
+            arrange(queue.loop())
+            setPlayerPlaybackMode(PlaybackMode.Repeat)
+        } else {
+            arrange(queue.unloop())
+            setPlayerPlaybackMode(savedPlayerState.playbackMode)
+        }
+        _playbackState.update { it.copy(playbackMode = if (on) PlaybackMode.Repeat else savedPlayerState.playbackMode) }
+    }
+
     /** Pick up where the last visit ended: the same queue, the same song, the same moment. */
     private suspend fun wakeUp(player: Player) {
         val saved = withContext(Dispatchers.IO) { savedPlayerState.read() }
         val library = _trackList.first { it.isNotEmpty() }
         // a song was chosen while the library was still being read
-        if (_playbackState.value.playlist != null) return
-        val byId = HashMap<String, Track>(library.size * 2)
-        library.fastForEach { byId[it.mediaItem.mediaId] = it }
+        if (_playbackState.value.queue.at >= 0) return
+        val byUri = HashMap<String, Track>(library.size * 2)
+        library.fastForEach { byUri[it.uri.toString()] = it }
 
         if (player.mediaItemCount == 0) {
-            val byUri = library.associateBy { it.uri.toString() }
-            val list = saved?.uris.orEmpty().mapNotNull { byUri[it] }
-            if (saved == null || list.isEmpty()) return
-            val found = list.indexOfFirst { it.uri.toString() == saved.current }
-            val index = found.coerceAtLeast(0)
-            val position = if (found >= 0) saved.position.coerceIn(0L, list[index].duration.toLong()) else 0L
-            _playbackState.update { it.copy(playlist = Playlist(saved.name, list), currentTrack = list[index], position = position) }
-            player.setMediaItems(list.fastMap { it.mediaItem }, index, position)
+            val queue = saved?.let { rebuild(it, byUri) } ?: return
+            val song = queue.current ?: return
+            val position = if (song.uri.toString() == saved.current) saved.position.coerceIn(0L, song.duration.toLong()) else 0L
+            _playbackState.update { it.copy(queue = queue, currentTrack = song, position = position) }
+            quietly { player.setMediaItems(queue.items.map { it.track.mediaItem }, queue.at, position) }
         } else {
-            // the music kept going without the screen: follow the player, not the note
-            for (i in player.mediaItemCount - 1 downTo 0) {
-                if (player.getMediaItemAt(i).mediaId !in byId) player.removeMediaItem(i)
-            }
-            val list = (0 until player.mediaItemCount).mapNotNull { byId[player.getMediaItemAt(it).mediaId] }
-            _playbackState.update {
-                it.copy(
-                    playlist = Playlist(saved?.name, list), currentTrack = list.getOrNull(player.currentMediaItemIndex),
-                    isPlaying = player.isPlaying, position = player.currentPosition,
-                )
-            }
-            startPositionUpdate()
+            // the music kept going without the screen: follow the player, and use the note only for what was picked
+            val uris = saved?.uris.orEmpty()
+            val picked = saved?.picked.orEmpty()
+            val exact = uris == List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId } && uris.all { it in byUri }
+            val flags = uris.filterIndexed { i, _ -> i in picked }.toHashSet()
+            val byId = library.associateBy { it.mediaItem.mediaId }
+            quietly { for (i in player.mediaItemCount - 1 downTo 0) if (player.getMediaItemAt(i).mediaId !in byId) player.removeMediaItem(i) }
+            val items = List(player.mediaItemCount) { i -> byId.getValue(player.getMediaItemAt(i).mediaId).let { Entry(it, if (exact) i in picked else it.uri.toString() in flags) } }
+            val rest = saved?.rest?.mapNotNull { byUri[it] }?.let { Queue.Rest(it, saved.anchor.coerceIn(-1, it.lastIndex)) }
+            _playbackState.update { it.copy(queue = Queue(items, player.currentMediaItemIndex, rest), isPlaying = player.isPlaying) }
+            follow()
         }
+        if (_playbackState.value.queue.loops) {
+            setPlayerPlaybackMode(PlaybackMode.Repeat)
+            _playbackState.update { it.copy(playbackMode = PlaybackMode.Repeat) }
+        }
+    }
+
+    /** Songs that are gone from the phone drop out; everything else keeps its place. */
+    private fun rebuild(saved: SavedQueue, library: Map<String, Track>): Queue? {
+        val at = saved.at.takeIf { saved.uris.getOrNull(it) == saved.current } ?: saved.uris.indexOf(saved.current).coerceAtLeast(0)
+        var place = 0
+        val items = saved.uris.mapIndexedNotNull { i, uri ->
+            library[uri]?.let { Entry(it, i in saved.picked) }.also { if (it != null && i < at) place++ }
+        }
+        if (items.isEmpty()) return null
+        val rest = saved.rest?.let { all ->
+            val tracks = all.mapNotNull { library[it] }
+            Queue.Rest(tracks, all.take(saved.anchor + 1).count { it in library } - 1)
+        }
+        val queue = Queue(items, place.coerceAtMost(items.lastIndex), rest)
+        return if (rest != null) queue.reached(queue.at) else queue
     }
 
     private var saveJob: Job? = null
@@ -338,8 +460,8 @@ class PlayerViewModel(
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
             delay(500)
-            val list = _playbackState.value.playlist
-            withContext(Dispatchers.IO) { savedPlayerState.saveQueue(list) }
+            val queue = _playbackState.value.queue
+            withContext(Dispatchers.IO) { savedPlayerState.saveQueue(queue) }
         }
     }
 
@@ -367,16 +489,21 @@ class PlayerViewModel(
                 player?.let { player ->
                     val index = event.playlist.trackList.indexOfFirst { it.uri == event.track.uri }
                     if (index < 0) return
-                    val same = _playbackState.value.playlist == event.playlist && player.mediaItemCount == event.playlist.trackList.size
-                    _playbackState.update {
-                        it.copy(playlist = event.playlist, currentTrack = event.playlist.trackList[index], position = 0)
+                    val queue = _playbackState.value.queue.start(event.playlist.trackList, index)
+                    _playbackState.update { it.copy(position = 0) }
+                    // already there: only step to it, so a long list starts without a hitch
+                    val old = _playbackState.value.queue
+                    if (!queue.loops && player.mediaItemCount == old.items.size && old.items == queue.items) {
+                        _playbackState.update { it.copy(queue = queue, currentTrack = queue.current) }
+                        player.seekTo(queue.at, 0L)
+                    } else {
+                        quietly { player.setMediaItems(queue.items.map { it.track.mediaItem }, queue.at, 0L) }
+                        _playbackState.update { it.copy(queue = queue, currentTrack = queue.current) }
                     }
-                    if (same) player.seekTo(index, 0L)
-                    else player.setMediaItems(event.playlist.trackList.fastMap { track -> track.mediaItem }, index, 0L)
                     player.prepare()
                     player.play()
                     savedPlayerState.saveMoment(event.track.uri.toString(), 0L)
-                    if (!same) saveQueue()
+                    saveQueue()
                 }
             }
 
@@ -445,154 +572,6 @@ class PlayerViewModel(
             }
 
             OnPlaybackModeClick -> setPlaybackMode(_playbackState.value.playbackMode.next)
-
-            is OnPlayerExpandedChange -> {
-                _playbackState.update {
-                    it.copy(
-                        isPlayerExpanded = event.isExpanded
-                    )
-                }
-            }
-
-            is OnRemoveFromQueueClick -> {
-                player?.let { player ->
-                    if (event.index == player.currentMediaItemIndex) {
-                        onEvent(OnSeekToNextClick)
-                    }
-
-                    player.removeMediaItem(event.index)
-
-                    _playbackState.update {
-                        it.copy(
-                            playlist = it.playlist?.copy(
-                                trackList = it.playlist.trackList.toMutableList().apply {
-                                    removeAt(event.index)
-                                }
-                            )
-                        )
-                    }
-
-                    if (_playbackState.value.playlist?.trackList?.isEmpty() == true) {
-                        _playbackState.update {
-                            it.copy(
-                                isPlayerExpanded = false
-                            )
-                        }
-                    }
-
-                    saveQueue()
-                }
-            }
-
-            is OnReorderingQueue -> {
-                player?.let { player ->
-                    player.moveMediaItem(event.from, event.to)
-
-                    _playbackState.update {
-                        it.copy(
-                            playlist = it.playlist?.copy(
-                                trackList = it.playlist.trackList.toMutableList().apply {
-                                    add(event.to, removeAt(event.from))
-                                }
-                            )
-                        )
-                    }
-
-                    saveQueue()
-                }
-            }
-
-            is OnPlayNextClick -> {
-                if (_playbackState.value.currentTrack?.uri == event.track.uri) return
-
-                _playbackState.value.playlist?.let { playlist ->
-                    val trackIndex = playlist.trackList.indexOfFirst { it.uri == event.track.uri }
-                    val currentTrackIndex = player?.currentMediaItemIndex ?: 0
-
-                    if (trackIndex >= 0) {
-                        // yrs. music: land right after the playing song, from either side.
-                        val target = if (trackIndex > currentTrackIndex) currentTrackIndex + 1 else currentTrackIndex
-                        if (target != trackIndex) {
-                            onEvent(
-                                OnReorderingQueue(
-                                    trackIndex,
-                                    target.coerceIn(0, playlist.trackList.lastIndex)
-                                )
-                            )
-                        }
-                        return
-                    } else {
-                        player?.let { player ->
-                            player.addMediaItem(
-                                player.currentMediaItemIndex + 1,
-                                event.track.mediaItem
-                            )
-
-                            _playbackState.update {
-                                it.copy(
-                                    playlist = playlist.copy(
-                                        trackList = playlist.trackList.toMutableList().apply {
-                                            add(currentTrackIndex + 1, event.track)
-                                        }
-                                    )
-                                )
-                            }
-                        }
-
-                    }
-                } ?: run {
-                    onEvent(
-                        OnTrackClick(
-                            track = event.track,
-                            playlist = Playlist(
-                                name = null,
-                                trackList = listOf(event.track)
-                            )
-                        )
-                    )
-                }
-
-                saveQueue()
-            }
-
-            is OnAddToQueueClick -> {
-                event.tracks.fastForEach { track ->
-                    if (_playbackState.value.currentTrack?.uri != track.uri) {
-                        _playbackState.value.playlist?.let { playlist ->
-                            val trackIndex = playlist.trackList.indexOfFirst { it.uri == track.uri }
-
-                            if (trackIndex < 0) {
-                                player?.let { player ->
-                                    player.addMediaItem(track.mediaItem)
-
-                                    _playbackState.update {
-                                        it.copy(
-                                            playlist = playlist.copy(
-                                                trackList = playlist.trackList.toMutableList()
-                                                    .apply {
-                                                        add(track)
-                                                    }
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        } ?: run {
-                            onEvent(
-                                OnTrackClick(
-                                    track = track,
-                                    playlist = Playlist(
-                                        name = null,
-                                        trackList = listOf(track)
-                                    )
-                                )
-                            )
-                        }
-                    }
-                }
-
-                saveQueue()
-            }
 
             is OnViewTrackInfoClick -> {
                 _trackInfoSheetState.update {
@@ -1102,21 +1081,11 @@ class PlayerViewModel(
     }
 
     fun setPlaybackMode(mode: PlaybackMode) {
+        savedPlayerState.playbackMode = mode
+        // any other choice ends the round
+        if (_playbackState.value.queue.loops && mode != PlaybackMode.Repeat) loopUpNext(false)
         setPlayerPlaybackMode(mode)
         _playbackState.update { it.copy(playbackMode = mode) }
-        savedPlayerState.playbackMode = mode
-    }
-
-    fun clearUpNext() {
-        val player = player ?: return
-        val index = player.currentMediaItemIndex
-        if (index < 0) return
-        val count = player.mediaItemCount
-        if (index + 1 < count) player.removeMediaItems(index + 1, count)
-        _playbackState.update {
-            it.copy(playlist = it.playlist?.copy(trackList = it.playlist.trackList.take(index + 1)))
-        }
-        saveQueue()
     }
 
     fun refreshLibrary() {

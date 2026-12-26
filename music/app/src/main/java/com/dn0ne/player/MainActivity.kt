@@ -36,6 +36,7 @@ import com.dn0ne.player.setup.data.SetupState
 import com.dn0ne.player.ui.FoldersList
 import com.dn0ne.player.ui.MusicApp
 import com.dn0ne.player.ui.Outside
+import com.dn0ne.player.ui.Pace
 import com.dn0ne.player.ui.Pins
 import com.dn0ne.player.ui.Welcome
 import com.dn0ne.player.ui.WelcomeUi
@@ -58,8 +59,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-
-        preferFastestRefresh()
 
         SingletonImageLoader.setSafe {
             ImageLoader.Builder(applicationContext)
@@ -109,6 +108,7 @@ class MainActivity : ComponentActivity() {
         val outside = object : Outside {
             override fun pickFolder() { runCatching { pickFolder.launch(null) } }
             override fun pickPlaylist() { runCatching { pickList.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl")) } }
+            override fun pace(pace: Pace) = setPace(pace)
             override fun askForMusic() { if (hasMusicAccess()) granted = true else ask.launch(musicPermission) }
         }
         val find: suspend () -> Set<String> = { get<TrackRepository>().getFoldersWithAudio() }
@@ -169,19 +169,21 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     ) == PackageManager.PERMISSION_GRANTED
 
-    /** Ask for the screen's highest refresh rate at the current resolution, so motion is never stepped. */
+    /** Pass the wanted speed on to the screen. At rest there is no wish, and a still picture lets it idle. */
     @Suppress("DEPRECATION")
-    private fun preferFastestRefresh() {
+    private fun setPace(pace: Pace) {
         runCatching {
-            // Android 15 may slow a window down to save power; not this one
-            if (Build.VERSION.SDK_INT >= 35) window.isFrameRatePowerSavingsBalanced = false
             val display = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
             display ?: return
             val now = display.mode
-            val best = display.supportedModes
-                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
-                .maxByOrNull { it.refreshRate } ?: return
-            window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId; it.preferredRefreshRate = best.refreshRate }
+            val modes = display.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            val mode = when (pace) {
+                Pace.Rest -> null
+                Pace.Steady -> modes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
+                Pace.Fast -> modes.maxByOrNull { it.refreshRate }
+            }
+            if (Build.VERSION.SDK_INT >= 35) window.isFrameRatePowerSavingsBalanced = pace != Pace.Fast
+            window.attributes = window.attributes.also { it.preferredDisplayModeId = mode?.modeId ?: 0; it.preferredRefreshRate = mode?.refreshRate ?: 0f }
         }
     }
 

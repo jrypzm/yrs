@@ -2,6 +2,8 @@
 package com.dn0ne.player.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -31,12 +34,21 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -45,6 +57,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dn0ne.player.R
@@ -52,7 +65,9 @@ import com.dn0ne.player.app.domain.track.Playlist
 import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.app.presentation.PlayerScreenEvent
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // ---------- shared rows and words ----------
 
@@ -82,6 +97,48 @@ fun Bar(title: String, start: @Composable () -> Unit = {}, end: @Composable () -
         Box(Modifier.align(Alignment.CenterEnd)) { end() }
     }
 }
+
+/**
+ * A page whose header leaves with the list and comes back as soon as you scroll up.
+ * It moves with the finger, and never stops halfway. [scrolled] is how far the list is from its top, in pixels.
+ */
+@Composable
+fun Tucked(scrolled: () -> Int, bar: @Composable () -> Unit, content: @Composable (top: Dp) -> Unit) {
+    val high = with(LocalDensity.current) { 60.6.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    val shift = remember { Animatable(0f) }
+    val far by rememberUpdatedState(scrolled)
+    val watch = remember(high) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y != 0f) {
+                    val to = (shift.value + consumed.y).coerceIn(-high, 0f)
+                    if (to != shift.value) scope.launch(start = CoroutineStart.UNDISPATCHED) { shift.snapTo(to) }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (shift.value != 0f && shift.value != -high) {
+                    val hide = shift.value < -high / 2f && far() > high
+                    scope.launch { shift.animateTo(if (hide) -high else 0f, spring(1f, 700f)) }
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+    // back at the top for any reason, such as a new order or a shorter list
+    LaunchedEffect(Unit) { snapshotFlow { far() == 0 }.collect { if (it && shift.value != 0f) shift.animateTo(0f, spring(1f, 700f)) } }
+    Box(Modifier.fillMaxSize().nestedScroll(watch)) {
+        content(barHeight())
+        Box(Modifier.graphicsLayer { translationY = shift.value }) { bar() }
+        // the clock and battery keep their black ground
+        Box(Modifier.fillMaxWidth().background(Ink.Black).statusBarsPadding())
+    }
+}
+
+/** Far enough down counts as far: only the first row's worth has to be exact. */
+fun LazyListState.scrolled(): Int = if (firstVisibleItemIndex > 0) Int.MAX_VALUE else firstVisibleItemScrollOffset
 
 @Composable
 fun barHeight(): Dp = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() } + 60.6.dp
@@ -189,7 +246,7 @@ fun Home(ui: Ui, bottom: Dp) {
     val state by ui.calm.collectAsState()
     if (tracks.isEmpty()) { EmptyLibrary(ui); return }
     val everything = remember(tracks) { Playlist(name = null, trackList = tracks) }
-    Column(Modifier.fillMaxSize()) {
+    Tucked({ ui.songs.scrolled() }, bar = {
         Box {
             Bar("", end = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,7 +259,8 @@ fun Home(ui: Ui, bottom: Dp) {
             val air = with(LocalDensity.current) { bearing(count, Type.meta, R.font.inter_semibold).first.toDp() }
             Meta(count, Modifier.align(Alignment.BottomStart).padding(start = 24.dp - air).height(60.6.dp).wrapContentHeight())
         }
-        LazyColumn(state = ui.songs, contentPadding = PaddingValues(top = 3.dp, bottom = bottom), modifier = Modifier.fillMaxSize()) {
+    }) { top ->
+        LazyColumn(state = ui.songs, contentPadding = PaddingValues(top = top + 3.dp, bottom = bottom), modifier = Modifier.fillMaxSize().testTag("songs")) {
             items(tracks, key = { it.uri.toString() }, contentType = { "song" }) { t ->
                 SongRow(
                     t, playing = state.currentTrack?.uri == t.uri,

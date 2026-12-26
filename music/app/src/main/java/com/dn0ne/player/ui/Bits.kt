@@ -2,10 +2,6 @@
 package com.dn0ne.player.ui
 
 import android.content.Context
-import android.graphics.Bitmap
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,20 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -35,14 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import coil3.imageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.dn0ne.player.app.domain.track.Playlist
 import com.dn0ne.player.app.domain.track.Track
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +33,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.TagTextField
+import org.jaudiotagger.tag.flac.FlacTag
+import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
 import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
@@ -98,11 +85,11 @@ val Track.lossless: Boolean get() = data.substringAfterLast('.').lowercase() in 
 
 @Composable
 fun Cover(track: Track?, size: Dp, radius: Dp, modifier: Modifier = Modifier, letterOf: String? = null) {
-    CoverBox(track?.coverArtUri, letterOf ?: track?.record, radius, modifier.size(size))
+    CoverBox(track?.art, letterOf ?: track?.record, radius, modifier.size(size))
 }
 
 @Composable
-fun CoverBox(model: Any?, letterOf: String?, radius: Dp, modifier: Modifier) {
+fun CoverBox(model: SongArt?, letterOf: String?, radius: Dp, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(radius)).background(Ink.Tile), contentAlignment = Alignment.Center) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val px = with(LocalDensity.current) { maxWidth.toPx() }
@@ -116,7 +103,7 @@ fun CoverBox(model: Any?, letterOf: String?, radius: Dp, modifier: Modifier) {
             if (model != null) {
                 val ctx = LocalContext.current
                 val request = remember(model, px) {
-                    ImageRequest.Builder(ctx).data(model).size(px.toInt().coerceAtLeast(1)).build()
+                    artRequest(ctx, model, px.toInt()).build()
                 }
                 AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
@@ -140,51 +127,6 @@ fun Mosaic(playlist: Playlist, size: Dp, radius: Dp, modifier: Modifier = Modifi
     }
 }
 
-
-// ---------- one colour from the cover ----------
-
-private val accentCache = HashMap<String, Color>()
-
-@Composable
-fun rememberAccent(track: Track?, enabled: Boolean): State<Color> {
-    val ctx = LocalContext.current
-    var target by remember { mutableStateOf(Ink.Accent) }
-    LaunchedEffect(track?.coverArtUri, enabled) {
-        val uri = track?.coverArtUri
-        target = if (!enabled || uri == null) Ink.Accent else accentCache[uri.toString()] ?: withContext(Dispatchers.IO) {
-            try {
-                val result = ctx.imageLoader.execute(
-                    ImageRequest.Builder(ctx).data(uri).size(48).allowHardware(false).build()
-                )
-                (result as? SuccessResult)?.image?.toBitmap()?.let { pick(it) } ?: Ink.Accent
-            } catch (_: Exception) {
-                Ink.Accent
-            }
-        }.also { accentCache[uri.toString()] = it }
-    }
-    return animateColorAsState(target, tween(700), label = "accent")
-}
-
-/** Weigh every pixel by how alive it is, take the strongest hue, then make it sit well on black. */
-fun pick(bitmap: Bitmap): Color {
-    val w = bitmap.width; val h = bitmap.height
-    val px = IntArray(w * h); bitmap.getPixels(px, 0, w, 0, 0, w, h)
-    val bins = DoubleArray(24); val sums = Array(24) { DoubleArray(3) }
-    val hsv = FloatArray(3)
-    for (c in px) {
-        android.graphics.Color.colorToHSV(c, hsv)
-        if (hsv[1] < 0.18f || hsv[2] < 0.22f) continue
-        val b = ((hsv[0] / 15f).toInt()).coerceIn(0, 23)
-        val wgt = (hsv[1] * hsv[2]).toDouble()
-        bins[b] += wgt; sums[b][0] += hsv[0] * wgt; sums[b][1] += hsv[1] * wgt; sums[b][2] += hsv[2] * wgt
-    }
-    val best = bins.indices.maxByOrNull { bins[it] } ?: return Ink.Accent
-    if (bins[best] < px.size * 0.012) return Ink.Accent
-    val hue = (sums[best][0] / bins[best]).toFloat()
-    val sat = (sums[best][1] / bins[best]).toFloat().coerceIn(0.32f, 0.62f)
-    val value = 0.95f
-    return Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
-}
 
 // ---------- what the file is: format, depth, rate, bitrate ----------
 
@@ -213,6 +155,39 @@ suspend fun quality(track: Track): String = qualityCache[track.data] ?: withCont
     }
     parts.joinToString(" · ")
 }.also { qualityCache[track.data] = it }
+
+// ---------- the tags inside the file ----------
+
+private val named = listOf(
+    FieldKey.TITLE to "Title", FieldKey.ARTIST to "Artist", FieldKey.ALBUM to "Album", FieldKey.ALBUM_ARTIST to "Album artist",
+    FieldKey.TRACK to "Track", FieldKey.DISC_NO to "Disc", FieldKey.YEAR to "Year", FieldKey.GENRE to "Genre", FieldKey.COMPOSER to "Composer",
+)
+// too long, not words, or codes for computers
+private val unsaid = listOf("COVER_ART", "LYRICS", "MUSICBRAINZ", "ACOUSTID", "MUSICIP", "AMAZON", "_SORT", "SORT_", "URL_")
+
+/** Everything written in the file about the song, exactly as written. Pictures, lyrics and database codes stay out. */
+suspend fun tags(track: Track): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+    val tag = runCatching { AudioFileIO.read(File(track.data)).tag }.getOrNull()
+    fun said(key: FieldKey) = runCatching { tag?.getAll(key) }.getOrNull().orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
+    val found = if (tag == null) emptyList() else {
+        val first = named.map { (key, name) -> name to said(key) }
+        val rest = FieldKey.entries.filter { k -> named.none { it.first == k } && unsaid.none { it in k.name } }
+            .map { (if (it == FieldKey.BPM) "BPM" else it.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) to said(it) }
+        // FLAC and OGG allow any name at all: those are shown under the name they were given
+        val own = ((tag as? FlacTag)?.vorbisCommentTag ?: tag as? VorbisCommentTag)?.fields?.asSequence().orEmpty()
+            .filterIsInstance<TagTextField>().filter { f -> unsaid.none { it in f.id.uppercase() } && f.id != "METADATA_BLOCK_PICTURE" }
+            .map { it.id.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) to it.content.orEmpty().trim() }.toList()
+        // the same thing under two names is said once; "0" of something says nothing
+        val more = (rest + own).filter { r -> first.none { r.second in it.second.split(", ") || r.second == it.second } }.distinctBy { it.second }
+        // the name and the artist already stand at the top, unless the file spells them differently
+        (first.filter { it.second != track.name && it.second != track.who } + more).filter { it.second.isNotEmpty() && it.second != "0" }
+    }
+    // a file that can't be read still has what the phone knows
+    found.ifEmpty {
+        listOf("Title" to track.title, "Artist" to track.artist, "Album" to track.album, "Album artist" to track.albumArtist, "Track" to track.trackNumber, "Year" to track.year, "Genre" to track.genre)
+            .mapNotNull { (k, v) -> v?.takeIf { it.isNotBlank() && it != "0" && it != "<unknown>" }?.let { k to it } }
+    }
+}
 
 private fun khz(rate: Int): String {
     val k = rate / 1000.0

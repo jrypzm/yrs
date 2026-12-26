@@ -35,6 +35,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -60,6 +68,15 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     LaunchedEffect(clean) { Names.clean = clean }
     val position = rememberPosition(ui)
 
+    // the screen's speed follows what is happening: any list that scrolls, and the player on its way up or down
+    val pacer = remember { Pacer(scope) { outside.pace(it) } }
+    val scrolling = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset { pacer.fast(); return Offset.Zero }
+        }
+    }
+    LaunchedEffect(Unit) { snapshotFlow { ui.expand.value }.drop(1).collect { pacer.fast() } }
+
     LaunchedEffect(Unit) { SnackbarController.events.collect { ui.say(context.getString(it.message)) } }
     LaunchedEffect(ui.closePlayer) {
         if (ui.closePlayer) { ui.closePlayer = false; ui.expand.animateTo(0f, spring(0.9f, 360f)) }
@@ -68,7 +85,7 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     // back: a sheet, then the queue, then the player, then the page, then Songs
     BackHandler(ui.panel != null) { ui.panel = null }
     BackHandler(ui.panel == null && ui.expand.targetValue > 0f) {
-        if (ui.layer != Layer.None) ui.layer = Layer.None
+        if (ui.layer != Layer.None) ui.layer = if (ui.layer == Layer.Add) Layer.UpNext else Layer.None
         else scope.launch { ui.expand.animateTo(0f, spring(0.9f, 360f)) }
     }
     BackHandler(ui.panel == null && ui.expand.targetValue == 0f && (ui.stack.size > 1 || ui.pager.currentPage != 0)) {
@@ -80,7 +97,18 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     val bottom: Dp = if (state.currentTrack != null) 72.dp + nav + 8.dp else nav + 16.dp
 
     CompositionLocalProvider(LocalAccent provides accent) {
-        Box(Modifier.fillMaxSize().background(Ink.Black)) {
+        Box(
+            Modifier.fillMaxSize().background(Ink.Black).nestedScroll(scrolling).pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        // up to speed when the finger lands, so the first moment of a scroll is already smooth
+                        val calm = ui.panel != null || (ui.expand.value == 0f && (ui.page == Page.Settings || ui.page == Page.Folders))
+                        if (calm) pacer.steady() else pacer.fast()
+                    }
+                }
+            }
+        ) {
             AnimatedContent(
                 ui.page,
                 Modifier.graphicsLayer {

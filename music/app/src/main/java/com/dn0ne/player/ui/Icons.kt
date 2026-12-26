@@ -58,6 +58,8 @@ object Glyph {
     val Heart = icon("heart", MARK, 16.3f, strokes = listOf(HEART))
     val HeartFull = icon("heartFull", MARK, 16.3f, fills = listOf(HEART), strokes = listOf(HEART))
     val Grip = icon("grip", 12.6f, 6f, strokes = listOf("M0 0.7H12.6M0 5.3H12.6"), width = 1.4f)
+    val Plus = icon("plus", 14f, 14f, strokes = listOf("M7 0V14M0 7H14"), width = 1.8f)
+    val Check = icon("check", 15f, 11.4f, strokes = listOf("M0.65 5.3 5.4 10.05 14.35 0.65"), width = 1.8f)
     val Close = icon("close", 11f, 11f, strokes = listOf("M0.6 0.6 10.4 10.4M10.4 0.6 0.6 10.4"), width = 1.6f)
 }
 

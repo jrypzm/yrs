@@ -11,7 +11,6 @@ import com.dn0ne.player.app.domain.track.Track
 sealed interface PlayerScreenEvent {
     data class OnTrackClick(val track: Track, val playlist: Playlist): PlayerScreenEvent
 
-    data class OnPlayerExpandedChange(val isExpanded: Boolean): PlayerScreenEvent
 
     data object OnPlayClick: PlayerScreenEvent
     data object OnPauseClick: PlayerScreenEvent
@@ -22,8 +21,6 @@ sealed interface PlayerScreenEvent {
 
     data object OnPlaybackModeClick: PlayerScreenEvent
 
-    data class OnPlayNextClick(val track: Track): PlayerScreenEvent
-    data class OnAddToQueueClick(val tracks: List<Track>): PlayerScreenEvent
     data class OnViewTrackInfoClick(val track: Track): PlayerScreenEvent
     data class OnGoToAlbumClick(val track: Track): PlayerScreenEvent
     data class OnGoToArtistClick(val track: Track): PlayerScreenEvent
@@ -58,6 +55,4 @@ sealed interface PlayerScreenEvent {
     data object OnCloseSettingsClick: PlayerScreenEvent
     data object OnScanFoldersClick: PlayerScreenEvent
 
-    data class OnRemoveFromQueueClick(val index: Int): PlayerScreenEvent
-    data class OnReorderingQueue(val from: Int, val to: Int): PlayerScreenEvent
 }

@@ -206,16 +206,13 @@ private fun SongHead(t: Track) {
     }
 }
 
-/** One fact about a song: what it is, then what it says. */
+/** One fact about a song: what it is, then all that it says, on as many lines as that takes. */
 @Composable
 private fun Fact(name: String, value: String) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics(mergeDescendants = true) {}.padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Txt(name, Type.setting.copy(color = Ink.Mute))
-        Spacer(Modifier.width(24.dp))
-        Txt(value, Type.setting.copy(fontSize = 15.sp, textAlign = TextAlign.End), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 24.dp, vertical = 8.dp)) {
+        Txt(name, Type.setting.copy(fontSize = 15.sp, lineHeight = 21.sp, color = Ink.Mute), modifier = Modifier.width(104.dp))
+        Spacer(Modifier.width(12.dp))
+        Txt(value, Type.setting.copy(fontSize = 15.sp, lineHeight = 21.sp), modifier = Modifier.weight(1f))
     }
 }
 
@@ -238,8 +235,8 @@ private fun SheetBody(ui: Ui, p: Panel) {
             val t = p.track
             val loved = lists.firstOrNull { it.name == LOVED }?.trackList?.any { it.uri == t.uri } == true
             SongHead(t)
-            SheetRow("Play next") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnPlayNextClick(t)); ui.say("Plays next") }
-            SheetRow("Add to queue") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnAddToQueueClick(listOf(t))); ui.say("Added to the queue") }
+            SheetRow("Play next") { close(ui); ui.vm.pick(t, next = true); ui.say("Plays next") }
+            SheetRow("Add to Up next") { close(ui); ui.vm.pick(t); ui.say("Added to Up next") }
             SheetRow(if (loved) "Remove from Loved" else "Love") { close(ui); ui.vm.toggleLoved(t, lists) }
             val from = p.from?.name?.let { n -> lists.firstOrNull { it.name == n } }
             if (from != null && from.name != LOVED) {
@@ -253,13 +250,29 @@ private fun SheetBody(ui: Ui, p: Panel) {
         is Panel.Info -> {
             val t = p.track
             var quality by remember(t.data) { mutableStateOf("") }
+            var tags by remember(t.data) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
             LaunchedEffect(t.data) { quality = quality(t) }
-            SongHead(t)
-            Fact("Album", t.record)
-            Fact("Length", clock(t.duration.toLong()))
-            Fact("Quality", quality.replace(" BIT", " bit").replace(" KHZ", " kHz").replace(" KBPS", " kbps"))
+            LaunchedEffect(t.data) { tags = tags(t) }
+            // here nothing is cut off: the name takes as many lines as it needs
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 18.dp)) {
+                Cover(t, 72.dp, 9.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Txt(t.name, Type.big.copy(fontSize = 21.sp, lineHeight = 26.sp))
+                    Spacer(Modifier.height(4.dp))
+                    Txt(t.who, Type.sub)
+                }
+            }
             Fact("File", t.file)
-            Fact("Folder", place(t.data.substringBeforeLast('/', "")))
+            Fact("Location", place(t.data.substringBeforeLast('/', "")))
+            Fact("Quality", quality.replace(" BIT", " bit").replace(" KHZ", " kHz").replace(" KBPS", " kbps"))
+            Fact("Size", "%.1f MB".format(java.util.Locale.getDefault(), t.size / 1_000_000.0))
+            Fact("Length", clock(t.duration.toLong()))
+            if (tags.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).height(1.dp).background(Ink.Hair))
+                tags.forEach { (name, value) -> Fact(name, value) }
+            }
+            Spacer(Modifier.height(10.dp))
         }
 
         is Panel.AddTo -> {
@@ -312,7 +325,7 @@ private fun SheetBody(ui: Ui, p: Panel) {
             val pins by ui.pins.items.collectAsState()
             Head(albumTitle(p.name), a?.let { albumArtist(it) })
             SheetRow("Play") { close(ui); ui.vm.playAll(com.dn0ne.player.app.domain.track.Playlist(albumTitle(p.name), tracks)) }
-            SheetRow("Add to queue") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnAddToQueueClick(tracks)); ui.say("Added to the queue") }
+            SheetRow("Add to Up next") { close(ui); ui.vm.pickAll(tracks); ui.say("Added to Up next") }
             SheetRow("Add to playlist") { ui.panel = Panel.AddTo(tracks) }
             SheetRow(if (key in pins) "Unpin" else "Pin to Songs") { close(ui); val was = key in pins; ui.pins.toggle(key); ui.say(if (was) "Unpinned" else "Pinned") }
         }
@@ -324,7 +337,7 @@ private fun SheetBody(ui: Ui, p: Panel) {
             Head(pl.name.orEmpty(), summary(pl))
             if (pl.trackList.isNotEmpty()) {
                 SheetRow("Play") { close(ui); ui.vm.playAll(pl) }
-                SheetRow("Add to queue") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnAddToQueueClick(pl.trackList)); ui.say("Added to the queue") }
+                SheetRow("Add to Up next") { close(ui); ui.vm.pickAll(pl.trackList); ui.say("Added to Up next") }
             }
             if (pl.name != LOVED) {
                 SheetRow(if (key in pins) "Unpin" else "Pin to Songs") { close(ui); val was = key in pins; ui.pins.toggle(key); ui.say(if (was) "Unpinned" else "Pinned") }

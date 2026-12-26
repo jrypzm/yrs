@@ -17,6 +17,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxDefaults
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -39,13 +44,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -59,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +95,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import com.dn0ne.player.R
 import com.dn0ne.player.app.domain.playback.PlaybackMode
 import com.dn0ne.player.app.domain.track.Track
@@ -101,7 +104,9 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -130,11 +135,13 @@ class SmoothClock {
         val step = ((now - last) / 1e6).coerceAtLeast(0.0); last = now
         val next = shown + step
         val off = target - next
-        // at most a quarter faster or slower than real time while it catches up
-        shown = if (kotlin.math.abs(off) > 450 || step > 450) target else next + (off * 0.004 * step).coerceIn(-0.25 * step, 0.25 * step)
+        // while it catches up, never more than a twelfth faster or slower than the song
+        shown = if (kotlin.math.abs(off) > 450 || step > 450) target else next + (off * 0.0015 * step).coerceIn(-0.08 * step, 0.08 * step)
         return shown.toLong()
     }
 }
+
+private enum class Line { Hidden, Strip, Open }
 
 @Composable
 fun rememberPosition(ui: Ui): State<Long> {
@@ -147,9 +154,16 @@ fun rememberPosition(ui: Ui): State<Long> {
                 if (s.isPlaying) clock.report(s.position, now) else out.longValue = clock.hold(s.position, now)
             }
         }
-        // the strip's line and the open player's line both move on every frame the screen can show
-        ui.calm.map { it.isPlaying }.distinctUntilChanged().collectLatest { playing ->
-            if (playing) while (true) withFrameNanos { now -> out.longValue = clock.frame(now) }
+        // The line creeps: a few pixels a second. Sixty even steps are each a small fraction of a pixel, far finer
+        // than an eye can follow; the hair-thin line on the strip needs fewer. Hidden or paused, nothing is drawn.
+        combine(
+            ui.calm.map { it.isPlaying }.distinctUntilChanged(),
+            snapshotFlow { if (ui.layer != Layer.None) Line.Hidden else if (ui.expand.value > 0f) Line.Open else Line.Strip },
+        ) { playing, line -> if (playing) line else Line.Hidden }.distinctUntilChanged().collectLatest { line ->
+            if (line != Line.Hidden) while (true) {
+                withFrameNanos { now -> out.longValue = clock.frame(now) }
+                delay(if (line == Line.Open) 11L else 60L)
+            }
         }
     }
     return out
@@ -167,8 +181,8 @@ fun Art(track: Track, px: Int, modifier: Modifier = Modifier) {
                 Type.word.copy(fontSize = size, color = Color(0xFF3A3A3C)), maxLines = 1,
             )
         }
-        val request = remember(track.coverArtUri, px) {
-            ImageRequest.Builder(ctx).data(track.coverArtUri).size(px.coerceAtLeast(1)).build()
+        val request = remember(track.art, px) {
+            artRequest(ctx, track.art, px).build()
         }
         AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
@@ -437,6 +451,11 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
             enter = fadeIn(tween(200)) + slideInVertically(spring(0.9f, 380f)) { it / 10 },
             exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 12 },
         ) { UpNextLayer(ui) }
+        AnimatedVisibility(
+            open && ui.layer == Layer.Add,
+            enter = fadeIn(tween(200)) + slideInVertically(spring(0.9f, 380f)) { it / 10 },
+            exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 12 },
+        ) { AddLayer(ui) }
     }
 }
 
@@ -524,71 +543,100 @@ private fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Float
 
 // ---------- up next ----------
 
+/** The song that plays and the ones picked to follow it. Repeat sends each finished song to the bottom, round and round. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UpNextLayer(ui: Ui) {
     val state by ui.calm.collectAsState()
     val h = rememberHaptics()
-    val all = state.playlist?.trackList.orEmpty()
-    val here = ui.vm.player?.currentMediaItemIndex?.takeIf { it in all.indices }
-        ?: all.indexOfFirst { it.uri == state.currentTrack?.uri }.coerceAtLeast(0)
+    val accent = LocalAccent.current
+    val d = LocalDensity.current
+    val queue = state.queue
+    val current = state.currentTrack
     // local copy so a drag feels instant; the player catches up on each step
-    val rows = remember(all, here) {
-        mutableStateListOf<Pair<String, Int>>().apply {
-            val seen = HashMap<String, Int>()
-            ((here + 1) until all.size).forEach { i -> val k = all[i].uri.toString(); val n = (seen[k] ?: 0) + 1; seen[k] = n; add("$k#$n" to i) }
-        }
-    }
+    val rows = remember(queue) { mutableStateListOf<Track>().apply { addAll(queue.picks) } }
     val list = rememberLazyListState()
     val reorder = rememberReorderableLazyListState(list) { from, to ->
-        val a = rows.indexOfFirst { it.first == from.key }; val b = rows.indexOfFirst { it.first == to.key }
-        if (a < 0 || b < 0) return@rememberReorderableLazyListState
-        val fromAbs = rows[a].second; val toAbs = rows[b].second
+        val a = rows.indexOfFirst { it.uri.toString() == from.key }; val b = rows.indexOfFirst { it.uri.toString() == to.key }
+        val places = ui.vm.playbackState.value.queue.upcoming
+        if (a !in places.indices || b !in places.indices) return@rememberReorderableLazyListState
         rows.add(b, rows.removeAt(a))
         h.tick()
-        ui.vm.onEvent(PlayerScreenEvent.OnReorderingQueue(fromAbs, toAbs))
+        ui.vm.movePick(places[a], places[b])
     }
+    val controls = queue.loops || rows.isNotEmpty()
     // with Repeat one nothing below is about to play, so say so
-    val current = state.currentTrack
     val title = if (state.playbackMode == PlaybackMode.RepeatOne && current != null) "Repeating ${current.name}" else "Up next"
-    Box(Modifier.fillMaxSize().background(Ink.Black)) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(top = barHeight()), contentPadding = PaddingValues(top = 3.dp, bottom = 40.dp) + navPad()) {
-            if (rows.isEmpty()) item { Txt("Nothing after this song.", Type.body, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp)) }
-            itemsIndexed(rows, key = { _, r -> r.first }) { _, r ->
-                val t = all.getOrNull(r.second) ?: return@itemsIndexed
-                ReorderableItem(reorder, key = r.first) { dragging ->
-                    val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-                        if (v != SwipeToDismissBoxValue.Settled) {
-                            h.confirm(); ui.vm.onEvent(PlayerScreenEvent.OnRemoveFromQueueClick(r.second)); true
-                        } else false
-                    })
-                    SwipeToDismissBox(
-                        swipe,
-                        backgroundContent = {
-                            Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) Alignment.CenterEnd else Alignment.CenterStart) {
-                                Txt("Remove", Type.act.copy(color = Ink.Dim))
+    Column(Modifier.fillMaxSize().background(Ink.Black)) {
+        Box(Modifier.weight(1f)) {
+            Tucked({ list.scrolled() }, bar = {
+                Bar(
+                    title,
+                    start = { IconTap(Glyph.Down, "Close up next") { ui.layer = Layer.None } },
+                    end = { BarWord("Add", Ink.White) { ui.layer = Layer.Add } },
+                )
+            }) { top ->
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 3.dp, bottom = 24.dp)) {
+                    if (current != null) item(key = "now") {
+                        SongRow(current, playing = true, onClick = { ui.layer = Layer.None }, onLong = { ui.panel = Panel.Song(current) }) {
+                            Spacer(Modifier.width(16.dp))
+                            Txt("Playing", Type.sub.copy(fontSize = 13.sp, color = accent))
+                        }
+                    }
+                    if (rows.isEmpty()) item(key = "empty") {
+                        Column(Modifier.padding(horizontal = 24.dp, vertical = 14.dp)) {
+                            Txt(if (queue.loops) "Only this song goes round." else "Pick the songs that play after this one.", Type.body)
+                            Act("Add songs", color = accent) { ui.layer = Layer.Add }
+                        }
+                    }
+                    items(rows, key = { it.uri.toString() }) { t ->
+                        ReorderableItem(reorder, key = t.uri.toString()) { dragging ->
+                            // not saved: a song that was swiped away and added again starts fresh
+                            val far = SwipeToDismissBoxDefaults.positionalThreshold
+                            val swipe = remember {
+                                SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, d, { v ->
+                                    if (v != SwipeToDismissBoxValue.Settled) { h.confirm(); ui.vm.unpick(t) }
+                                    true
+                                }, far)
                             }
-                        },
-                    ) { MovingRow(t, dragging, Modifier.draggableHandle(onDragStarted = { h.hold() }, onDragStopped = { h.tick() })) }
+                            SwipeToDismissBox(
+                                swipe,
+                                backgroundContent = {
+                                    Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) Alignment.CenterEnd else Alignment.CenterStart) {
+                                        Txt("Remove", Type.act.copy(color = Ink.Dim))
+                                    }
+                                },
+                            ) {
+                                MovingRow(
+                                    t, dragging, Modifier.draggableHandle(onDragStarted = { h.hold() }, onDragStopped = { h.tick() }),
+                                    modifier = Modifier.press { h.click(); ui.vm.playPick(t) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-        Bar(
-            title,
-            start = { IconTap(Glyph.Down, "Close up next") { ui.layer = Layer.None } },
-            end = { if (rows.isNotEmpty()) BarWord("Clear", Ink.Mute) { h.confirm(); ui.vm.clearUpNext() } },
-        )
+        // the same place and the same words as in the player
+        if (controls) Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Toggle("Repeat", queue.loops) { ui.vm.loopUpNext(!queue.loops) }
+            Toggle("Clear", null) { ui.vm.clearUpNext() }
+        }
     }
 }
 
 /** A song you can carry: the row everyone knows, with a handle where the length was. */
 @Composable
-fun MovingRow(track: Track, dragging: Boolean, handle: Modifier, extra: (@Composable () -> Unit)? = null) {
+fun MovingRow(track: Track, dragging: Boolean, handle: Modifier, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
     val lift by animateFloatAsState(if (dragging) 1f else 0f, spring(0.8f, 600f), label = "lift")
     Row(
         Modifier.fillMaxWidth().height(72.dp)
             .graphicsLayer { scaleX = 1f + 0.02f * lift; scaleY = 1f + 0.02f * lift }
             .background(if (dragging) Color(0xFF0E0E10) else Ink.Black)
+            .then(modifier)
             .padding(start = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

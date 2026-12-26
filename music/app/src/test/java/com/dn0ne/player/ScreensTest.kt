@@ -8,8 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -172,16 +177,29 @@ class ScreensTest : Screens() {
         // what was taken out stays out
         listOf("Lyrics", "Shuffle").forEach { rule.onAllNodesWithText(it).assertCountEquals(0) }
 
-        rule.onNodeWithText("Up next").performClick(); settle(1200); shot("06-up-next")
+        rule.onNodeWithText("Up next").performClick(); settle(1200); shot("06-up-next-empty")
+        rule.onNodeWithText("Add songs").performClick(); settle(1200)
+        listOf("Bloom", "Caravan").forEach { rule.onAllNodesWithText(it).onLast().performClick(); settle(300) }
+        shot("06b-add")
+        rule.onNodeWithContentDescription("Search").performTextInput("mara"); settle(900)
+        rule.onAllNodesWithText("Moonrise").onLast().performClick(); settle(300); shot("06c-add-search")
+        rule.onNodeWithText("Done").performClick(); settle(1200)
+        rule.onAllNodesWithContentDescription("Repeat, off").onLast().performClick(); settle(600); shot("06d-up-next")
+        rule.runOnUiThread { vm.player!!.seekToNextMediaItem() }; settle(1200); shot("06e-went-round")
+        rule.onNodeWithText("Clear").performClick(); settle(900)
         rule.onNodeWithContentDescription("Close up next").performClick(); settle(900)
         rule.onNodeWithContentDescription("Repeat, on").performClick(); settle(600)
         rule.onNodeWithText("Repeat one").assertExists()
-        rule.onNodeWithText("Up next").performClick(); settle(1200); shot("07-repeating")
-        rule.onNodeWithContentDescription("Close up next").performClick(); settle(900)
         rule.onNodeWithContentDescription("Song details").performClick(); settle(1200); shot("08-details")
         rule.onNodeWithText("Quality").assertExists()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(900)
         rule.onNodeWithContentDescription("Close player").performClick(); settle(1500)
+
+        // the header leaves on the way down and is back on the way up
+        rule.onNodeWithTag("songs").performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, -60f)) }; up() }; settle(1200); shot("08b-scrolled-down")
+        rule.onNodeWithText("Search").assertIsNotDisplayed()
+        rule.onNodeWithTag("songs").performTouchInput { down(center); repeat(6) { moveBy(androidx.compose.ui.geometry.Offset(0f, 60f)) }; up() }; settle(1200); shot("08c-scrolled-up")
+        rule.onNodeWithText("Search").assertIsDisplayed()
 
         rule.onNodeWithContentDescription("More").performClick(); settle(900); shot("09-menu")
         rule.onNodeWithText("Sort by").performClick(); settle(1200); shot("10-sort")

@@ -41,13 +41,14 @@ sealed interface Panel {
     data class Confirm(val title: String, val action: String, val done: () -> Unit) : Panel
 }
 
-enum class Layer { None, UpNext }
+enum class Layer { None, UpNext, Add }
 
 /** Things only the activity can do: system pickers and permission prompts. */
 interface Outside {
     fun pickFolder()
     fun pickPlaylist()
     fun askForMusic()
+    fun pace(pace: Pace) {}
 }
 
 class Ui(

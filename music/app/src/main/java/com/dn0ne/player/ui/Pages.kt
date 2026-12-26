@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -146,7 +147,7 @@ fun ListPage(ui: Ui, name: String, bottom: Dp) {
     // leaving mid-edit keeps the new order
     val keep by androidx.compose.runtime.rememberUpdatedState({ if (editing) finish() })
     androidx.compose.runtime.DisposableEffect(name) { onDispose { keep() } }
-    Column(Modifier.fillMaxSize()) {
+    Tucked({ listState.scrolled() }, bar = {
         Bar(
             name, start = { BackTap(ui) },
             end = {
@@ -155,7 +156,8 @@ fun ListPage(ui: Ui, name: String, bottom: Dp) {
                 }
             },
         )
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 3.dp, bottom = bottom)) {
+    }) { top ->
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = top + 3.dp, bottom = bottom)) {
             if (p.trackList.isEmpty()) {
                 item(key = "empty") {
                     Txt(
@@ -191,6 +193,39 @@ fun ListPage(ui: Ui, name: String, bottom: Dp) {
 
 // ---------- search ----------
 
+/** A header you type in: a symbol, the words, and one word at the end. */
+@Composable
+private fun SearchBar(q: String, onChange: (String) -> Unit, focus: FocusRequester, start: @Composable () -> Unit, end: @Composable () -> Unit) {
+    val keys = LocalSoftwareKeyboardController.current
+    Box {
+        Bar("", start = start, end = end)
+        Box(Modifier.align(Alignment.BottomStart).height(60.6.dp).padding(start = 64.5.dp, end = 86.dp), contentAlignment = Alignment.CenterStart) {
+            BasicTextField(
+                q, onChange,
+                textStyle = Type.big,
+                cursorBrush = SolidColor(LocalAccent.current),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keys?.hide() }),
+                decorationBox = { inner -> Box { if (q.isEmpty()) Txt("Search", Type.big.copy(color = Ink.Off)); inner() } },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search" },
+            )
+        }
+    }
+}
+
+/** What [q] finds, and the words that answer belongs to, so "Nothing found" never flashes while still looking. */
+@Composable
+private fun rememberFound(q: String, tracks: List<Track>, empty: List<Track>): Pair<String, List<Track>> {
+    var found by remember { mutableStateOf("" to empty) }
+    LaunchedEffect(q, tracks) {
+        val t = q.trim()
+        if (t.isNotEmpty()) delay(90)
+        found = t to if (t.isEmpty()) empty else withContext(Dispatchers.Default) { tracks.filterTracks(t) }
+    }
+    return found
+}
+
 @Composable
 fun SearchPage(ui: Ui, bottom: Dp) {
     val tracks by ui.vm.trackList.collectAsState()
@@ -198,46 +233,70 @@ fun SearchPage(ui: Ui, bottom: Dp) {
     var q by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val keys = LocalSoftwareKeyboardController.current
-    val accent = LocalAccent.current
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
-    var found by remember { mutableStateOf<List<Track>>(emptyList()) }
-    // what the list on screen answers, so "Nothing found" never flashes while still looking
-    var searched by remember { mutableStateOf("") }
-    LaunchedEffect(q, tracks) {
-        delay(90)
-        val t = q.trim()
-        found = if (t.isEmpty()) emptyList() else withContext(Dispatchers.Default) { tracks.filterTracks(t) }
-        searched = t
-    }
-    Column(Modifier.fillMaxSize()) {
-        Box {
-            Bar("", start = { BackTap(ui) }, end = { if (q.isNotEmpty()) BarWord("Clear", Ink.Mute) { q = "" } })
-            Box(Modifier.align(Alignment.BottomStart).height(60.6.dp).padding(start = 64.5.dp, end = 86.dp), contentAlignment = Alignment.CenterStart) {
-                BasicTextField(
-                    q, { q = it },
-                    textStyle = Type.big,
-                    cursorBrush = SolidColor(accent),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keys?.hide() }),
-                    decorationBox = { inner -> Box { if (q.isEmpty()) Txt("Search", Type.big.copy(color = Ink.Off)); inner() } },
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search" },
-                )
-            }
-        }
-        val songsFound = found
-        LazyColumn(Modifier.weight(1f).imePadding(), contentPadding = PaddingValues(top = 3.dp, bottom = bottom)) {
-            if (q.isNotBlank() && searched == q.trim() && songsFound.isEmpty()) {
+    val (searched, found) = rememberFound(q, tracks, emptyList())
+    val list = rememberLazyListState()
+    LaunchedEffect(searched) { list.scrollToItem(0) }
+    Tucked({ list.scrolled() }, bar = {
+        SearchBar(q, { q = it }, focus, start = { BackTap(ui) }, end = { if (q.isNotEmpty()) BarWord("Clear", Ink.Mute) { q = "" } })
+    }) { top ->
+        LazyColumn(Modifier.fillMaxSize().imePadding(), state = list, contentPadding = PaddingValues(top = top + 3.dp, bottom = bottom)) {
+            if (q.isNotBlank() && searched == q.trim() && found.isEmpty()) {
                 item { Quiet("Nothing found", "No song or artist matches “${q.trim()}”.") }
             }
-            if (songsFound.isNotEmpty()) {
-                val list = Playlist(null, songsFound)
-                items(songsFound.take(300), key = { "s:" + it.uri }) { t ->
+            if (found.isNotEmpty()) {
+                val all = Playlist(null, found)
+                items(found, key = { "s:" + it.uri }, contentType = { "song" }) { t ->
                     SongRow(
                         t, playing = state.currentTrack?.uri == t.uri,
-                        onClick = { keys?.hide(); ui.vm.onEvent(PlayerScreenEvent.OnTrackClick(t, list)) },
+                        onClick = { keys?.hide(); ui.vm.onEvent(PlayerScreenEvent.OnTrackClick(t, all)) },
                         onLong = { ui.panel = Panel.Song(t) },
                     )
+                }
+            }
+        }
+    }
+}
+
+// ---------- add songs to Up next ----------
+
+/** Every song, with a plus. Type to narrow it down; tap to add, tap again to take it out. */
+@Composable
+fun AddLayer(ui: Ui) {
+    val tracks by ui.vm.trackList.collectAsState()
+    val state by ui.calm.collectAsState()
+    var q by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val accent = LocalAccent.current
+    val h = rememberHaptics()
+    val (searched, found) = rememberFound(q, tracks, tracks)
+    val list = rememberLazyListState()
+    LaunchedEffect(searched) { list.scrollToItem(0) }
+    val inLine = remember(state.queue) { state.queue.picks.mapTo(HashSet()) { it.uri } }
+    Box(Modifier.fillMaxSize().background(Ink.Black)) {
+        Tucked({ list.scrolled() }, bar = {
+            SearchBar(q, { q = it }, focus, start = { IconTap(Glyph.Back, "Back to up next") { ui.layer = Layer.UpNext } }, end = { BarWord("Done", accent) { ui.layer = Layer.UpNext } })
+        }) { top ->
+            LazyColumn(Modifier.fillMaxSize().imePadding(), state = list, contentPadding = PaddingValues(top = top + 3.dp, bottom = 40.dp) + navPad()) {
+                if (searched.isNotEmpty() && searched == q.trim() && found.isEmpty()) {
+                    item { Quiet("Nothing found", "No song or artist matches “$searched”.") }
+                }
+                items(found, key = { it.uri.toString() }, contentType = { "song" }) { t ->
+                    val now = state.currentTrack?.uri == t.uri
+                    val added = t.uri in inLine
+                    SongRow(
+                        t, playing = now,
+                        onClick = { if (!now) { h.click(); if (added) ui.vm.unpick(t) else ui.vm.pick(t) } },
+                        onLong = { ui.panel = Panel.Song(t) },
+                        modifier = Modifier.semantics { stateDescription = if (now) "Playing now" else if (added) "In Up next" else "Not in Up next" },
+                    ) {
+                        Spacer(Modifier.width(16.dp))
+                        when {
+                            now -> Txt("Playing", Type.sub.copy(fontSize = 13.sp, color = accent))
+                            added -> Glyph(Glyph.Check, accent)
+                            else -> Glyph(Glyph.Plus, Ink.Mute)
+                        }
+                    }
                 }
             }
         }
@@ -281,9 +340,9 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
         names.size > 3 -> "${names[0]}, ${names[1]} and ${names.size - 2} more"
         else -> names.joinToString(", ")
     }
-    Column(Modifier.fillMaxSize()) {
-        Bar("Settings", start = { BackTap(ui) })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 3.dp, bottom = bottom + 24.dp)) {
+    val list = rememberLazyListState()
+    Tucked({ list.scrolled() }, bar = { Bar("Settings", start = { BackTap(ui) }) }) { top ->
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 3.dp, bottom = bottom + 24.dp)) {
             item {
                 SetRow("Folders", folders, "Edit", false) { ui.go(Page.Folders) }
                 SetRow("Skip short files", "Under 30 seconds", if (short) "On" else "Off", short) { short = !short; s.ignoreShortTracks = short; ui.vm.rereadLibrary() }
@@ -339,9 +398,9 @@ fun place(folder: String): String {
 
 @Composable
 fun FoldersPage(ui: Ui, bottom: Dp, find: suspend () -> Set<String>) {
-    Column(Modifier.fillMaxSize()) {
-        Bar("Folders", start = { BackTap(ui) }, end = { BarWord("Add", Ink.Mute) { ui.outside.pickFolder() } })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 3.dp, bottom = bottom + 24.dp)) {
+    val list = rememberLazyListState()
+    Tucked({ list.scrolled() }, bar = { Bar("Folders", start = { BackTap(ui) }, end = { BarWord("Add", Ink.Mute) { ui.outside.pickFolder() } }) }) { top ->
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 3.dp, bottom = bottom + 24.dp)) {
             item { FoldersList(ui, find) }
         }
     }

@@ -6,7 +6,7 @@ It plays the songs saved on your phone. It has no internet permission and keeps 
 
 - **Songs.** One list, one header. Search is a word at the top; hold a song for more.
 - **The player.** A cover that grows out of the playing strip on a spring, a thin line for time, one sharp button. Swipe the cover to skip, pull it down to close. The file's format and quality sit at the bottom.
-- **Up next.** Drag to reorder, swipe to remove, Clear to empty.
+- **Up next.** Your own list: Add with search, drag to reorder, swipe to remove. Repeat sends each finished song to the bottom, round and round.
 - **Loved.** Tap the heart; the song lands in Loved.
 - **Settings.** Only a few, all real: folders, short files, colour from the cover, clean song names (on screen only, files never change).
 - **Remembers.** Close it mid-song and it opens at the same moment. A file that can't be played is skipped, not a dead stop.
