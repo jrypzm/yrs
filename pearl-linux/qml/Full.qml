@@ -4,7 +4,6 @@ import Pearl
 // The whole screen: the cover and the song, nothing else.
 Item {
     id: root
-    signal close()
     readonly property real unit: Math.min(width / 1600, height / 1000)
     Rectangle { anchors.fill: parent; color: "black" }
     Cover { id: cover; radius: 14 * root.unit; width: 660 * root.unit; height: width; x: (root.width - 1340 * root.unit) / 2; anchors.verticalCenter: parent.verticalCenter }
@@ -21,9 +20,6 @@ Item {
         Timeline { id: line; width: parent.width; line: 3; font: Qt.font({ family: "Inter", weight: Font.Medium, pixelSize: Math.round(Math.max(13, 17 * root.unit)) }); anchors.bottom: parent.bottom }
     }
     Text { anchors { bottom: parent.bottom; bottomMargin: 50 * root.unit; horizontalCenter: parent.horizontalCenter } text: app.quality; font: Ink.caps; color: Ink.mute }
-    // the way out shows itself when the mouse moves
-    MouseArea { anchors.fill: parent; z: -1; hoverEnabled: true; onPositionChanged: rest.restart(); cursorShape: rest.running ? Qt.ArrowCursor : Qt.BlankCursor }
-    Timer { id: rest; interval: 2200 }
-    HoverHandler { onPointChanged: rest.restart() }
-    Word { glyph: "close"; glyphWidth: 14; glyphHeight: 14; color: Ink.mute; tip: "Leave full screen"; anchors { top: parent.top; right: parent.right; margins: 36 } opacity: rest.running ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 200 } } onPressed: root.close() }
+    // no mouse here: no pointer, nothing to click. Space, the arrows and L do it all, and Esc leaves
+    MouseArea { anchors.fill: parent; z: 100; hoverEnabled: true; acceptedButtons: Qt.AllButtons; preventStealing: true; cursorShape: Qt.BlankCursor; onWheel: {} }
 }

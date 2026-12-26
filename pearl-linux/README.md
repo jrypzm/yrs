@@ -24,8 +24,8 @@ The songs on this computer, played beautifully. The same Pearl as on the phone, 
 | ↑ ↓ | Volume |
 | Just type, / or Ctrl F | Search |
 | Ctrl U | Up next |
-| Ctrl L | Love |
-| Ctrl M, F11 | Mini player, full screen |
+| Ctrl L, or just L in full screen | Love |
+| Ctrl M, F11 | Mini player, full screen (no mouse there; Esc leaves) |
 | Right click | Song details |
 | F5 | Look for new music |
 

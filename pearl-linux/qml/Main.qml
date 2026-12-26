@@ -76,7 +76,7 @@ Window {
             else if (ctrl && e.key === Qt.Key_F) win.search("")
             else if (ctrl && e.key === Qt.Key_M) win.mini()
             else if (ctrl && e.key === Qt.Key_U) win.pane = win.pane === "songs" ? "next" : "songs"
-            else if (ctrl && e.key === Qt.Key_L) app.love(app.path)
+            else if ((ctrl || win.full) && e.key === Qt.Key_L) app.love(app.path)
             else if (ctrl && (e.key === Qt.Key_Q || e.key === Qt.Key_W)) win.close()
             else if (!ctrl && !(e.modifiers & (Qt.AltModifier | Qt.MetaModifier)) && e.text.length === 1 && e.text > " " && !win.full && !win.tiny) win.search(e.text === "/" ? "" : e.text)
             else e.accepted = false
@@ -111,7 +111,7 @@ Window {
             height: win.tiny ? parent.height - 2 : 86
             onOpen: win.playerOpen = true
         }
-        Loader { anchors.fill: parent; active: win.full; z: 8; sourceComponent: Full { onClose: win.full = false } }
+        Loader { anchors.fill: parent; active: win.full; z: 8; sourceComponent: Full {} }
         Sheet { id: sheet; anchors.fill: parent; z: 9 }
 
         Rectangle {
