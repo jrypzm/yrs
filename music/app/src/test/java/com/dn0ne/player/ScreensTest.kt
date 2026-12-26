@@ -223,6 +223,8 @@ class ScreensTest : Screens() {
         rule.onNodeWithContentDescription("More").performClick(); settle(600)
         rule.onNodeWithText("Settings").performClick(); settle(1200); shot("13-settings")
         rule.onNodeWithText("About").performClick(); settle(1200); shot("13b-about")
+        rule.onRoot().performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, -100f)) }; up() }; settle(1500); shot("13c-about-end")
+        rule.onRoot().performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, 100f)) }; up() }; settle(1500)
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
         rule.onNodeWithText("Folders").performClick(); settle(1500); shot("14-folders")
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
