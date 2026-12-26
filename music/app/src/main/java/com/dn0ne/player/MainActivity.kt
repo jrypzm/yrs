@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
             uri ?: return@registerForActivityResult
             val path = pathOf(uri)
             vm.onFolderPicked(path)
-            lifecycleScope.launch { scanner.scanFolder(path); kotlinx.coroutines.delay(1500); vm.rereadLibrary() }
+            lifecycleScope.launch { scanner.scanFolder(path); vm.rereadLibrary() }
         }
         val pickList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri ?: return@registerForActivityResult
@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
             override fun pace(pace: Pace) = setPace(pace)
             override fun askForMusic() { if (hasMusicAccess()) granted = true else ask.launch(musicPermission) }
         }
-        val find: suspend () -> Set<String> = { get<TrackRepository>().getFoldersWithAudio() }
+        val find: suspend () -> Map<String, Int> = { get<TrackRepository>().getFoldersWithAudio() }
 
         if (ready && vm.settings.scanOnAppLaunch.value) lifecycleScope.launch { scanner.refreshMedia(showMessages = false) }
 
@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
                     setup.isComplete = true
                     ready = true
                     vm.rereadLibrary()
-                    lifecycleScope.launch { scanner.refreshMedia(showMessages = false); kotlinx.coroutines.delay(1500); vm.rereadLibrary() }
+                    lifecycleScope.launch { scanner.refreshMedia(showMessages = false); vm.rereadLibrary() }
                 }
             }
         }

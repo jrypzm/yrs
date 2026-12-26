@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.emptyFlow
 
 interface TrackRepository {
     fun getTracks(): List<Track>
-    fun getFoldersWithAudio(): Set<String>
+    /** Every folder that holds sound files, and how many. */
+    fun getFoldersWithAudio(): Map<String, Int>
     /** Emits whenever the phone's music may have changed. */
     fun changes(): Flow<Unit> = emptyFlow()
 }

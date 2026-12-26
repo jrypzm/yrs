@@ -53,7 +53,7 @@ import com.dn0ne.player.app.presentation.components.snackbar.SnackbarController
 import kotlinx.coroutines.launch
 
 @Composable
-fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: suspend () -> Set<String>) {
+fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: suspend () -> Map<String, Int>) {
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState { 3 }
     val songs = rememberLazyListState()

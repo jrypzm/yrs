@@ -17,6 +17,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.items
@@ -418,6 +423,18 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
 
         // 3. the cover, the one thing that travels
         val coverPx = at.cover.roundToInt()
+        val big by remember { derivedStateOf { ui.expand.value > 0.5f } }
+        val hint = remember { Animatable(0f) }
+        var side by remember { mutableIntStateOf(1) }
+        fun jump(way: Int) {
+            val player = ui.vm.player ?: return
+            val end = (ui.vm.playbackState.value.currentTrack?.duration ?: return).toLong()
+            h.click()
+            // never past the end: that would skip to the next song
+            ui.vm.onEvent(PlayerScreenEvent.OnSeekTo((player.currentPosition + way * 2_000L).coerceIn(0L, (end - 500L).coerceAtLeast(0L))))
+            side = way
+            scope.launch { hint.snapTo(1f); hint.animateTo(0f, tween(420, 260)) }
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -437,12 +454,29 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                 }
                 .then(skip)
                 .draggable(drag, Orientation.Vertical, onDragStopped = { settle(it) })
-                .pointerInput(Unit) { detectTapGestures { if (ui.expand.value < 0.5f) go(1f) } }
+                .pointerInput(big) {
+                    // small, it opens at once; only the big cover waits to see if a second tap comes
+                    if (!big) detectTapGestures { go(1f) }
+                    else detectTapGestures(onDoubleTap = { o -> jump(if (o.x < size.width / 2f) -1 else 1) })
+                }
+                .semantics {
+                    if (big) customActions = listOf(
+                        CustomAccessibilityAction("Forward 2 seconds") { jump(1); true },
+                        CustomAccessibilityAction("Back 2 seconds") { jump(-1); true },
+                    )
+                }
         ) {
             AnimatedContent(
                 track, contentKey = { it.uri }, label = "cover",
                 transitionSpec = { fadeIn(tween(280)) togetherWith fadeOut(tween(280, 120)) },
             ) { t -> Art(t, coverPx, Modifier.fillMaxSize()) }
+            // which way it went, for a moment, on the side that was tapped
+            if (hint.value > 0f) Box(
+                Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.5f)
+                    .graphicsLayer { alpha = hint.value }
+                    .background(Brush.horizontalGradient(if (side < 0) listOf(Color(0x99000000), Color.Transparent) else listOf(Color.Transparent, Color(0x99000000)))),
+                contentAlignment = Alignment.Center,
+            ) { Txt(if (side < 0) "−2 s" else "+2 s", Type.big) }
         }
 
         // 4. the queue opens over the player

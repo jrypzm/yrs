@@ -17,7 +17,7 @@ val setupModule = module {
             setupState = get(),
             settings = get(),
             musicScanner = get(),
-            getFoldersWithAudio = get<TrackRepository>()::getFoldersWithAudio
+            getFoldersWithAudio = { get<TrackRepository>().getFoldersWithAudio().keys }
         )
     }
 }

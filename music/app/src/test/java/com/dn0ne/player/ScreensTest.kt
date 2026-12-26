@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -102,7 +104,7 @@ abstract class Screens {
             )
         )
         override fun getTracks() = all
-        override fun getFoldersWithAudio() = setOf("/storage/emulated/0/Music", "/storage/emulated/0/Download", "/storage/emulated/0/Recordings")
+        override fun getFoldersWithAudio() = mapOf("/storage/emulated/0/Music/Sade" to 1204, "/storage/emulated/0/Download" to 58, "/storage/emulated/0/Download/Albums/Bloom" to 12, "/storage/emulated/0/Recordings" to 4)
         override fun getPlaylists() = lists
         override suspend fun insertPlaylist(playlist: Playlist) = lists.update { it + playlist }
         override suspend fun updatePlaylistTrackList(playlist: Playlist, trackList: List<Track>) = lists.update { l -> l.map { if (it.name == playlist.name) it.copy(trackList = trackList) else it } }
@@ -158,9 +160,9 @@ class ScreensTest : Screens() {
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val all = tracks()
-        val (vm, _) = model(all)
+        val (vm, f) = model(all)
         val pins = Pins(rule.activity.applicationContext)
-        rule.setContent { MusicApp(vm, pins, outside) { setOf("/storage/emulated/0/Music", "/storage/emulated/0/Download") } }
+        rule.setContent { MusicApp(vm, pins, outside) { f.getFoldersWithAudio() } }
         settle(2500)
         shot("01-songs")
 
@@ -173,6 +175,14 @@ class ScreensTest : Screens() {
         rule.onNodeWithContentDescription("Now playing", substring = true).performClick()
         settle(100); shot("05a-opening", 0)
         settle(1500); shot("05-player")
+
+        // two taps on a side of the cover: two seconds that way
+        rule.runOnUiThread { vm.player!!.pause(); vm.onEvent(PlayerScreenEvent.OnSeekTo(30_000L)) }; settle(600)
+        fun twice(x: Float) { rule.onRoot().performTouchInput { doubleClick(androidx.compose.ui.geometry.Offset(width * x, height * 0.3f)) }; settle(150) }
+        twice(0.8f); shot("05b-forward", 0); settle(900)
+        rule.runOnUiThread { org.junit.Assert.assertEquals(32_000L, vm.player!!.currentPosition) }
+        twice(0.2f); settle(900); twice(0.2f); settle(900)
+        rule.runOnUiThread { org.junit.Assert.assertEquals(28_000L, vm.player!!.currentPosition) }
 
         // what was taken out stays out
         listOf("Lyrics", "Shuffle").forEach { rule.onAllNodesWithText(it).assertCountEquals(0) }
@@ -235,7 +245,7 @@ class EmptyTest : Screens() {
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val (vm, _) = model(emptyList())
         val pins = Pins(rule.activity.applicationContext)
-        rule.setContent { MusicApp(vm, pins, outside) { emptySet() } }
+        rule.setContent { MusicApp(vm, pins, outside) { emptyMap() } }
         settle(2600); shot("20-empty")
         assertTrue(File("build/screens/20-empty.png").exists())
     }

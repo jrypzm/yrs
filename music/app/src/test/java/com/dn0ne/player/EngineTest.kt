@@ -146,7 +146,7 @@ class ResumeTest : Screens() {
         saved.saveMoment(all[5].uri.toString(), 61_000L)
 
         val (vm, _) = model(all)
-        rule.setContent { MusicApp(vm, Pins(ctx), outside) { emptySet() } }
+        rule.setContent { MusicApp(vm, Pins(ctx), outside) { emptyMap() } }
         settle(1500)
         rule.runOnUiThread { vm.player = ExoPlayer.Builder(rule.activity).setUsePlatformDiagnostics(false).build() }
         settle(2500)
@@ -204,7 +204,7 @@ class UpNextTest : Screens() {
         val ctx = rule.activity.applicationContext
         val all = tracks()
         val (vm, _) = model(all)
-        rule.setContent { MusicApp(vm, Pins(ctx), outside) { emptySet() } }
+        rule.setContent { MusicApp(vm, Pins(ctx), outside) { emptyMap() } }
         settle(1500)
         val player = ExoPlayer.Builder(rule.activity).setUsePlatformDiagnostics(false).build()
         rule.runOnUiThread { vm.player = player }
@@ -270,5 +270,25 @@ class UpNextTest : Screens() {
         repeat(3) { act { player.seekToNextMediaItem() } }
         assertEquals(listOf(0, 1, 2), line()); assertEquals(0, now()); check()
         rule.runOnUiThread { player.release() }
+    }
+}
+
+/** Where a search goes, and which folders are shown for it. */
+class FolderTest {
+    @Test fun looksEverywhere() {
+        val root = java.nio.file.Files.createTempDirectory("phone").toFile()
+        listOf("DCIM/Camera", "Zed", "Music/Sade", "Android/data/x", "Android/media/com.whatsapp", ".hidden", "Download").forEach { java.io.File(root, it).mkdirs() }
+        java.io.File(root, "loose.mp3").createNewFile()
+        assertEquals(listOf("Music", "Download", "com.whatsapp", "Zed", "DCIM"), com.dn0ne.player.core.data.MusicScanner.foldersOf(root).map { it.name })
+        assertEquals(emptyList<java.io.File>(), com.dn0ne.player.core.data.MusicScanner.foldersOf(java.io.File(root, "none")))
+        val a = listOf("/p/Music", "/p/Music/Sade", "/p/Musical", "/p/Music").map { java.io.File(it) }
+        assertEquals(listOf("/p/Music", "/p/Musical"), com.dn0ne.player.core.data.MusicScanner.outermost(a).map { it.path })
+    }
+
+    @Test fun showsEachSongOnce() {
+        val found = mapOf("/p/Music/Sade" to 9, "/p/Download" to 3, "/p/Download/New" to 5, "/p/Zed" to 4)
+        fun show(vararg on: String) = com.dn0ne.player.ui.foldersToShow(found, on.toSet(), "/p/Music")
+        assertEquals(listOf("/p/Download/New" to 5, "/p/Zed" to 4, "/p/Download" to 3), show())
+        assertEquals(listOf("/p/Download" to 8, "/p/Zed" to 4), show("/p/Download"))
     }
 }

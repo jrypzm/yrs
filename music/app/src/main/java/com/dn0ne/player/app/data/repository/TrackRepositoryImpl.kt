@@ -176,7 +176,7 @@ class TrackRepositoryImpl(
         return tracks
     }
 
-    override fun getFoldersWithAudio(): Set<String> {
+    override fun getFoldersWithAudio(): Map<String, Int> {
         val collection =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Audio.Media.getContentUri(
@@ -204,14 +204,14 @@ class TrackRepositoryImpl(
             null
         )
 
-        val paths = mutableSetOf<String>()
+        val paths = HashMap<String, Int>()
         query?.use { cursor ->
             val dataColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
-            if (dataColumn < 0) return emptySet()
+            if (dataColumn < 0) return emptyMap()
 
             while (cursor.moveToNext()) {
                 val data = cursor.getStringOrNull(dataColumn) ?: continue
-                paths += data.substringBeforeLast('/')
+                paths.merge(data.substringBeforeLast('/'), 1, Int::plus)
             }
         }
 

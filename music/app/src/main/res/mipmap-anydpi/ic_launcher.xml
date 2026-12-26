@@ -2,5 +2,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/cream"/>
     <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-    <monochrome android:drawable="@mipmap/ic_launcher_mono"/>
+    <!-- no monochrome layer on purpose: the lily keeps its own colours when the phone tints icons -->
 </adaptive-icon>

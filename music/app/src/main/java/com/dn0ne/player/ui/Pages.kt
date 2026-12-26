@@ -364,25 +364,47 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
 // ---------- folders ----------
 
 @Composable
-fun FoldersList(ui: Ui, find: suspend () -> Set<String>) {
+fun FoldersList(ui: Ui, find: suspend () -> Map<String, Int>) {
     val s = ui.vm.settings
     val music by s.scanMusicFolder.collectAsState()
     val extra by s.extraScanFolders.collectAsState()
-    var seen by remember { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(Unit) { seen = withContext(Dispatchers.IO) { runCatching { find() }.getOrDefault(emptySet()) } }
+    val search by ui.vm.search.collectAsState()
+    var seen by remember { mutableStateOf<Map<String, Int>?>(null) }
+    // looked up again after every folder searched, so new ones appear while the search goes on
+    LaunchedEffect(search) { seen = withContext(Dispatchers.IO) { runCatching { find() }.getOrDefault(emptyMap()) } }
     val musicPath = remember { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)?.path.orEmpty() }
-    val all = remember(seen, extra) {
-        (seen.orEmpty() + extra).filter { it.isNotBlank() && it != musicPath && !it.startsWith("$musicPath/") }.sortedBy { it.lowercase() }
-    }
-    SetRow("Music", "Phone", if (music) "On" else "Off", music) { s.updateScanMusicFolder(!music); ui.vm.rereadLibrary() }
-    all.forEach { path ->
+    val shown = remember(seen, extra) { foldersToShow(seen.orEmpty(), extra, musicPath) }
+    fun inside(path: String) = seen.orEmpty().entries.sumOf { (p, n) -> if (p == path || p.startsWith("$path/")) n else 0 }
+
+    val now = search
+    SetRow(
+        "Search the whole phone",
+        when {
+            now == null -> "Goes through every folder to find music"
+            now.running -> if (now.of == 0) "Starting…" else "${now.folder}, ${now.number} of ${now.of}"
+            now.found > 0 -> "Found ${songs(now.found).replace(" ", " new ")}"
+            else -> "Nothing new. " + songs(seen.orEmpty().values.sum()) + " on this phone"
+        },
+        if (now?.running == true) "Stop" else "Search",
+    ) { if (now?.running == true) ui.vm.stopSearch() else ui.vm.searchPhone() }
+    SetRow("Music", if (seen == null) "Phone" else songs(inside(musicPath)) + " · Phone", if (music) "On" else "Off", music) { s.updateScanMusicFolder(!music); ui.vm.rereadLibrary() }
+    shown.forEach { (path, count) ->
         val on = path in extra
-        SetRow(path.substringAfterLast('/'), place(path.substringBeforeLast('/', "")), if (on) "On" else "Off", on) {
+        val fresh = now?.fresh?.any { it == path || it.startsWith("$path/") } == true
+        SetRow(path.substringAfterLast('/'), (if (fresh) "New · " else "") + songs(count) + " · " + place(path.substringBeforeLast('/', "")), if (on) "On" else "Off", on) {
             s.updateExtraScanFolders(if (on) extra - path else extra + path)
             ui.vm.rereadLibrary()
         }
     }
     if (seen == null) Txt("Looking for folders with music…", Type.small, modifier = Modifier.padding(24.dp))
+}
+
+/** Folders with the most songs first. What lies inside Music or a folder that is on is counted there, not listed again. */
+fun foldersToShow(found: Map<String, Int>, on: Set<String>, music: String): List<Pair<String, Int>> {
+    fun covered(p: String) = p == music || p.startsWith("$music/") || on.any { p.startsWith("$it/") }
+    return (found.keys + on).filter { it.isNotBlank() && !covered(it) }
+        .map { p -> p to found.entries.sumOf { (f, n) -> if (f == p || (p in on && f.startsWith("$p/"))) n else 0 } }
+        .sortedWith(compareBy({ -it.second }, { it.first.lowercase() }))
 }
 
 /** "/storage/emulated/0/Music/Sade" is "Phone / Music / Sade" to a person. */
@@ -397,7 +419,7 @@ fun place(folder: String): String {
 }
 
 @Composable
-fun FoldersPage(ui: Ui, bottom: Dp, find: suspend () -> Set<String>) {
+fun FoldersPage(ui: Ui, bottom: Dp, find: suspend () -> Map<String, Int>) {
     val list = rememberLazyListState()
     Tucked({ list.scrolled() }, bar = { Bar("Folders", start = { BackTap(ui) }, end = { BarWord("Add", Ink.Mute) { ui.outside.pickFolder() } }) }) { top ->
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 3.dp, bottom = bottom + 24.dp)) {

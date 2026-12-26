@@ -41,8 +41,10 @@ import com.dn0ne.player.core.data.MusicScanner
 import com.dn0ne.player.core.data.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
@@ -1008,7 +1010,7 @@ class PlayerViewModel(
             OnScanFoldersClick -> {
                 _settingsSheetState.update {
                     it.copy(
-                        foldersWithAudio = trackRepository.getFoldersWithAudio()
+                        foldersWithAudio = trackRepository.getFoldersWithAudio().keys
                     )
                 }
             }
@@ -1088,10 +1090,37 @@ class PlayerViewModel(
         _playbackState.update { it.copy(playbackMode = mode) }
     }
 
+    /** Looking through the whole phone: where it is, or what came of it. */
+    data class Search(val running: Boolean, val folder: String = "", val number: Int = 0, val of: Int = 0, val found: Int = 0, val fresh: Set<String> = emptySet())
+
+    private val _search = MutableStateFlow<Search?>(null)
+    val search = _search.asStateFlow()
+    private var searchJob: Job? = null
+
+    fun searchPhone() {
+        if (searchJob?.isActive == true) return
+        _search.value = Search(true)
+        searchJob = viewModelScope.launch {
+            suspend fun folders() = withContext(Dispatchers.IO) { runCatching { trackRepository.getFoldersWithAudio() }.getOrDefault(emptyMap()) }
+            val before = folders()
+            try {
+                musicScanner.searchEverywhere { folder, number, of -> _search.update { it?.copy(folder = folder, number = number, of = of) } }
+            } finally {
+                withContext(NonCancellable) {
+                    val after = folders()
+                    _search.value = Search(false, found = (after.values.sum() - before.values.sum()).coerceAtLeast(0), fresh = after.keys - before.keys)
+                    rereadLibrary()
+                }
+            }
+        }
+    }
+
+    fun stopSearch() { searchJob?.cancel() }
+
     fun refreshLibrary() {
         viewModelScope.launch {
             musicScanner.refreshMedia()
-            delay(1500); rereadLibrary()
+            rereadLibrary()
         }
     }
 
