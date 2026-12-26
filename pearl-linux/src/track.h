@@ -9,6 +9,8 @@ struct Track {
     QString codec;
     // as shown, filled in after reading
     QString name, who;
+    // what a search looks in: plain letters only
+    QString findName, find;
 };
 
 inline QDataStream &operator<<(QDataStream &s, const Track &t) {

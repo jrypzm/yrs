@@ -37,9 +37,9 @@ Item {
         Text { anchors.centerIn: parent; text: root.name.charAt(0).toUpperCase(); font: Ink.act; color: Ink.faint } }
     Image {
         id: art
-        x: 28; width: 46; height: 46
-        anchors.verticalCenter: parent.verticalCenter
-        readonly property int px: Math.round(46 * Screen.devicePixelRatio)
+        readonly property real dpr: Screen.devicePixelRatio
+        x: Ink.snap(28, dpr); y: Ink.snap(9, dpr); width: Ink.snap(46, dpr); height: width
+        readonly property int px: Math.round(46 * dpr)
         sourceSize: Qt.size(px, px)
         source: Ink.cover(root.path, 7, Screen.devicePixelRatio)
         asynchronous: true

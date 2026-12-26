@@ -70,6 +70,34 @@ private slots:
         QCOMPARE(songs(once), QStringList({"0", "1", "2"}));
         QCOMPARE(songs(q.keep([](const QString &s) { return s != "2"; })), QStringList({"0", "1", "0", "4", "3", "4"}));
     }
+    void searching() {
+        Library lib;
+        const QList<QStringList> all{{"Halo", "Beyoncé", "Sasha"}, {"Pearls", "Sade", "Love Deluxe"}, {"Black Pearls", "Coltrane", ""}, {"Love", "Someone", "Pearls of the sea"}, {"Don’t Stop", "Björk", ""}, {"“for so long…”", "codyous", ""}, {"編集", "AFORK", ""}};
+        QList<int> order;
+        for (const auto &a : all) { Track t; t.name = a[0]; t.who = a[1]; t.path = "/m/" + a[0]; t.findName = Names::plain(a[0]); t.find = Names::plain(a.join(' ')); order << lib.all.size(); lib.at.insert(t.path, lib.all.size()); lib.all << t; }
+        SongModel m(&lib);
+        QAbstractItemModelTester check(&m, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        m.setOrder(order);
+        auto found = [&](const QString &f) { m.setFilter(f); QStringList o; for (int i = 0; i < m.rowCount(); ++i) o << m.data(m.index(i), SongModel::Name).toString(); return o; };
+        QCOMPARE(found("beyonce"), QStringList({"Halo"}));
+        QCOMPARE(found("BJORK dont"), QStringList({QString::fromUtf8("Don’t Stop")}));
+        QCOMPARE(found("don't"), QStringList({QString::fromUtf8("Don’t Stop")}));
+        QCOMPARE(found("pearl"), QStringList({"Pearls", "Black Pearls", "Love"}));
+        QCOMPARE(found("sade pearls"), QStringList({"Pearls"}));
+        QCOMPARE(found("  love "), QStringList({"Love", "Pearls"}));
+        QCOMPARE(found("so long"), QStringList({QString::fromUtf8("“for so long…”")}));
+        QCOMPARE(found(QString::fromUtf8("編")), QStringList({QString::fromUtf8("編集")}));
+        QCOMPARE(found("zzz").size(), 0);
+        QCOMPARE(found("!?").size(), 7);
+        QCOMPARE(found("").size(), 7);
+        found("halo");
+        QCOMPARE(m.around().size(), 7); // what plays on is the whole list, not the one result
+        lib.loved.insert("/m/Halo");
+        m.setLovedOnly(true);
+        QCOMPARE(found("pearls").size(), 3);
+        QCOMPARE(found("").size(), 1);
+        QCOMPARE(m.around().size(), 1);
+    }
     void rows() {
         Library lib;
         for (const char *n : {"a", "b", "c", "d", "e"}) { Track t; t.path = t.name = n; lib.at.insert(n, lib.all.size()); lib.all << t; }
@@ -88,6 +116,7 @@ private slots:
         QString a, d;
         {
             App app(home);
+            QCOMPARE(app.upNext()->rowCount(), 0);
             app.addPath(music);
             QTRY_COMPARE(app.total(), 5);
             auto *s = app.songs();
@@ -112,6 +141,14 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(said.size() > 0, 5000);
             QTRY_VERIFY_WITH_TIMEOUT(app.path() != music + "/e.mp3", 5000);
             QVERIFY(app.playing());
+
+            // a song found by searching, and then the list goes on
+            s->setFilter("gamma");
+            QCOMPARE(s->rowCount(), 1);
+            app.play(0);
+            QCOMPARE(app.name(), QString("Gamma"));
+            QTRY_VERIFY_WITH_TIMEOUT(app.name() != "Gamma", 5000);
+            s->setFilter("");
 
             // up next, round and round, for real
             app.clearUpNext();
@@ -156,6 +193,12 @@ private slots:
         again.toggle();
         QTest::qWait(700);
         QVERIFY2(again.position() > 14500 && again.position() < 17000, qPrintable(QString::number(again.position())));
+        // a drive that is pulled out and put back
+        QVERIFY(QDir().rename(music, music + "-away"));
+        again.rescan();
+        QTRY_VERIFY(!again.scanning());
+        QCOMPARE(again.total(), 5);
+        QVERIFY(QDir().rename(music + "-away", music));
         again.removeFolder(music);
         QTRY_COMPARE(again.total(), 0);
     }

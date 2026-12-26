@@ -12,8 +12,9 @@ Item {
     Rectangle { visible: art.status !== Image.Ready; anchors.fill: art; radius: 8; color: "#111113" }
     Image {
         id: art
-        x: root.alone ? 20 : 14; width: 56; height: 56; anchors.verticalCenter: parent.verticalCenter
-        readonly property int px: Math.round(56 * Screen.devicePixelRatio)
+        readonly property real dpr: Screen.devicePixelRatio
+        x: Ink.snap(root.alone ? 20 : 14, dpr); y: Ink.snap((parent.height - 56) / 2, dpr); width: Ink.snap(56, dpr); height: width
+        readonly property int px: Math.round(56 * dpr)
         sourceSize: Qt.size(px, px); source: Ink.cover(app.path, 8, Screen.devicePixelRatio); asynchronous: true
     }
     Column {

@@ -9,8 +9,9 @@ Item {
     signal next()
     signal close()
     readonly property real side: page ? 24 : 48
-    readonly property real art: Math.max(120, Math.min(width - side * 2, height - 84 - 336))
-    readonly property real gap: Math.max(20, Math.min(40, (height - 84 - art - 290) * 0.6))
+    readonly property real dpr: Screen.devicePixelRatio
+    readonly property real art: Ink.snap(Math.max(120, Math.min(width - side * 2, height - 84 - 336)), dpr)
+    readonly property real gap: Math.round(Math.max(20, Math.min(40, (height - 84 - art - 290) * 0.6)))
 
     Head {
         width: parent.width; title: app.album; buttons: root.page; inset: body.x
@@ -18,8 +19,8 @@ Item {
     }
     Item {
         id: body
-        x: root.page ? (parent.width - root.art) / 2 : root.side
-        y: root.page ? 84 + Math.max(0, (root.height - 84 - root.art - 336) * 0.4) : 84
+        x: Ink.snap(root.page ? (parent.width - root.art) / 2 : root.side, root.dpr)
+        y: Ink.snap(root.page ? 84 + Math.max(0, (root.height - 84 - root.art - 336) * 0.4) : 84, root.dpr)
         width: root.art
         height: parent.height - y
 
@@ -34,7 +35,7 @@ Item {
         Timeline { id: line; anchors.top: words.bottom; anchors.topMargin: root.gap - 8; width: parent.width }
         Item {
             id: row
-            anchors.top: line.bottom; anchors.topMargin: root.gap * 0.8; width: parent.width; height: 20
+            anchors.top: line.bottom; anchors.topMargin: Math.round(root.gap * 0.8); width: parent.width; height: 20
             Word { id: nextWord; text: "Up next"; color: root.pane !== "songs" ? Ink.white : Ink.mute; onPressed: root.next() }
             Word { anchors.left: nextWord.right; anchors.leftMargin: 30; text: app.mode === 2 ? "Repeat one" : "Repeat"; color: app.mode === 0 ? Ink.mute : app.accent; tip: text + (app.mode ? ", on" : ", off"); onPressed: app.nextMode() }
             Word { anchors.right: parent.right; glyph: "heart"; glyphHeight: 16.3; filled: app.loved; tip: app.loved ? "Remove from Loved" : "Love"; onPressed: app.love(app.path) }

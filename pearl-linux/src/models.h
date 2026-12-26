@@ -37,6 +37,8 @@ public:
     /** The heart or the plus of some songs changed. */
     void marks(int role);
     QStringList paths() const;
+    /** The list a song from here belongs to: a search only finds it, what plays after it is the whole list. */
+    QStringList around() const;
 signals:
     void changed();
 private:

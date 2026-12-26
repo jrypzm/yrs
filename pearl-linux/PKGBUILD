@@ -1,5 +1,5 @@
 pkgname=pearl-player
-pkgver=1.0.1
+pkgver=1.0.2
 pkgrel=1
 pkgdesc="The songs on this computer, played beautifully"
 arch=(x86_64)

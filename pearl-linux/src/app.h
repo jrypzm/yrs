@@ -107,11 +107,19 @@ public:
     Q_INVOKABLE QString whoOf(const QString &path) const { const Track *t = lib.find(path); return t ? t->who : QString(); }
     Q_INVOKABLE int rowOf(const QString &path) const;
     Q_INVOKABLE void showFile(const QString &path) const;
+    /** Says where the pointer is, over whatever part of the window. */
+    Q_INVOKABLE void watch(QWindow *w) { w->installEventFilter(this); }
+    /** Both at once is possible: a maximised window that also covers the taskbar, and is still maximised without that. */
+    Q_INVOKABLE void shapeWindow(QWindow *w, bool screen, bool maximised) const {
+        w->setWindowStates((screen ? Qt::WindowFullScreen : Qt::WindowNoState) | (maximised ? Qt::WindowMaximized : Qt::WindowNoState));
+        w->setVisible(true); // not show(): that would also undo the size
+    }
     Q_INVOKABLE void moveWindow(QWindow *w) const { if (w) w->startSystemMove(); }
     Q_INVOKABLE void resizeWindow(QWindow *w, int edges) const { if (w) w->startSystemResize(Qt::Edges(edges)); }
     Q_INVOKABLE QVariant recall(const QString &key, const QVariant &otherwise) const { return settings.value(key, otherwise); }
     Q_INVOKABLE void remember(const QString &key, const QVariant &value) { settings.setValue(key, value); }
     void save();
+    bool eventFilter(QObject *o, QEvent *e) override;
 signals:
     void songChanged();
     void positionChanged();
@@ -130,6 +138,7 @@ signals:
     void visibleChanged();
     void say(const QString &text);
     void raise();
+    void pointer(qreal y);
     void quit();
 private:
     void adopt(QList<Track> tracks);
@@ -138,7 +147,9 @@ private:
     void begin(const QString &path, qint64 ms, bool play);
     int following() const;
     void line_up();
-    void moved();
+    bool playFile(const QString &path);
+    QStringList line_shown() const { return path().isEmpty() ? QStringList() : QStringList{path()} + queue.picks(); }
+    void moved(const QString &song);
     void tint();
     void restore();
     void tick();

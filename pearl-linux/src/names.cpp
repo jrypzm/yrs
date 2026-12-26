@@ -40,6 +40,18 @@ QString Names::title(const QString &raw, const QString &by) {
     return quotes(s.replace(dash, QStringLiteral(" – ")).replace(space, " "));
 }
 
+QString Names::plain(const QString &s) {
+    QString out;
+    const QString d = s.normalized(QString::NormalizationForm_KD).toLower();
+    out.reserve(d.size());
+    for (const QChar c : d) {
+        if (c.isMark() || c == '\'' || c == QChar(0x2019) || c == QChar(0x2018) || c == '`') continue;
+        if (c.isLetterOrNumber() || c.isSurrogate()) out += c;
+        else if (!out.isEmpty() && !out.endsWith(' ')) out += ' ';
+    }
+    return out.trimmed();
+}
+
 QString Names::clock(qint64 ms) {
     const qint64 s = ms / 1000, h = s / 3600;
     return h ? QStringLiteral("%1:%2:%3").arg(h).arg(s / 60 % 60, 2, 10, QChar('0')).arg(s % 60, 2, 10, QChar('0'))

@@ -12,9 +12,18 @@ ListView {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     reuseItems: true
+    currentIndex: -1
+    keyNavigationEnabled: false
     cacheBuffer: 400
     maximumFlickVelocity: 6000
     onHeadChanged: if (head) head.parent = holder
+    /** Scrolls just enough to see a row whole, below the header. */
+    function reveal(row) {
+        const y = originY + row * 64
+        if (y < contentY + 64) contentY = y - 64
+        else if (y + 64 > contentY + height) contentY = y + 64 - height
+        shift = 0
+    }
     function toTop() { cancelFlick(); contentY = originY - 64; shift = 0 }
     onContentYChanged: {
         const by = contentY - last
@@ -22,13 +31,14 @@ ListView {
         if (contentY <= originY - 64 + 1) shift = 0
         else if (Math.abs(by) < 2000) shift = Math.max(-64, Math.min(0, shift - by))
     }
-    onMovementEnded: if (shift !== 0 && shift !== -64) settle.start()
+    onMovementEnded: { contentY = Ink.snap(contentY, Screen.devicePixelRatio); if (shift !== 0 && shift !== -64) settle.start() }
     NumberAnimation { id: settle; target: list; property: "shift"; to: list.shift < -32 && list.contentY > 0 ? -64 : 0; duration: 160; easing.type: Easing.OutCubic }
     Item {
         id: holder
-        parent: list
+        // beside the list, not in it: a list hands the keyboard to its rows whenever they change
+        parent: list.parent
         z: 5
-        y: list.shift
+        x: list.x; y: list.y + list.shift
         width: list.width; height: 64
         Rectangle { anchors.fill: parent; color: "black"; radius: win.round }
     }

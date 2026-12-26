@@ -23,25 +23,44 @@ QVariant SongModel::data(const QModelIndex &i, int role) const {
     if (!i.isValid() || i.row() >= rows.size()) return {};
     return of(lib, lib->all[rows[i.row()]], role);
 }
-void SongModel::setFilter(const QString &f) { if (f == m_filter) return; m_filter = f; refresh(); }
+void SongModel::setFilter(const QString &f) {
+    if (f == m_filter) return;
+    const bool same = Names::plain(f) == Names::plain(m_filter);
+    m_filter = f;
+    if (!same) refresh();
+}
 void SongModel::setLovedOnly(bool on) { if (on == m_loved) return; m_loved = on; refresh(); }
 void SongModel::setOrder(const QList<int> &o) { beginResetModel(); order = o; rebuild(); endResetModel(); emit changed(); }
 void SongModel::refresh() { beginResetModel(); rebuild(); endResetModel(); emit changed(); }
 void SongModel::rebuild() {
     rows.clear();
-    const auto words = m_filter.split(' ', Qt::SkipEmptyParts);
+    const QString text = Names::plain(m_filter);
+    if (text.isEmpty()) {
+        for (int i : order) if (!m_loved || lib->loved.contains(lib->all[i].path)) rows << i;
+        return;
+    }
+    // every word has to be somewhere, in any order; the closer the match, the higher it stands
+    const auto words = text.split(' ');
+    QList<int> tier[5];
     for (int i : order) {
         const Track &t = lib->all[i];
-        if (m_loved && !lib->loved.contains(t.path)) continue;
-        // every word has to be somewhere, in any order
-        const bool fits = std::all_of(words.begin(), words.end(), [&](const QString &w) {
-            return t.name.contains(w, Qt::CaseInsensitive) || t.who.contains(w, Qt::CaseInsensitive) || t.album.contains(w, Qt::CaseInsensitive) || t.title.contains(w, Qt::CaseInsensitive);
-        });
-        if (fits) rows << i;
+        if (!std::all_of(words.begin(), words.end(), [&](const QString &w) { return t.find.contains(w); })) continue;
+        const QString name = ' ' + t.findName;
+        const int at = t.findName.startsWith(text) ? 0
+            : name.contains(' ' + text) ? 1
+            : std::all_of(words.begin(), words.end(), [&](const QString &w) { return (' ' + t.find).contains(' ' + w); }) ? (name.contains(' ' + words.first()) ? 2 : 3)
+            : 4;
+        tier[at] << i;
     }
+    for (const auto &t : tier) rows << t;
+}
+QStringList SongModel::around() const {
+    QStringList out;
+    for (int i : order) if (!m_loved || !Names::plain(m_filter).isEmpty() || lib->loved.contains(lib->all[i].path)) out << lib->all[i].path;
+    return out;
 }
 void SongModel::marks(int role) {
-    if (role == Loved && m_loved) { refresh(); return; }
+    if (role == Loved && m_loved && Names::plain(m_filter).isEmpty()) { refresh(); return; }
     if (!rows.isEmpty()) emit dataChanged(index(0), index(rows.size() - 1), {role});
 }
 QStringList SongModel::paths() const {

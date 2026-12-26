@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
+#include <QMouseEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -74,6 +75,8 @@ void App::label(Track &t) const {
     const QString raw = t.title.isEmpty() ? Names::file(t.path).section('.', 0, -2) : t.title;
     t.name = m_clean ? Names::title(raw, t.artist) : raw;
     t.who = t.artist.isEmpty() ? QStringLiteral("Unknown artist") : m_clean ? Names::artist(t.artist) : t.artist;
+    t.findName = Names::plain(t.name);
+    t.find = Names::plain(t.name + ' ' + t.title + ' ' + t.artist + ' ' + t.album + ' ' + t.albumArtist + ' ' + Names::file(t.path));
 }
 
 void App::adopt(QList<Track> tracks) {
@@ -89,7 +92,7 @@ void App::adopt(QList<Track> tracks) {
         if (q != queue) { queue = q; line_up(); emit queueChanged(); }
     }
     m_next.set({});
-    m_next.set(QStringList{path()} + queue.picks());
+    m_next.set(line_shown());
     emit libraryChanged();
     emit songChanged();
 }
@@ -122,9 +125,14 @@ void App::rescan() {
             });
         }
         emit scanningChanged();
-        if (!m_wish.isEmpty()) if (const QString p = std::exchange(m_wish, {}); lib.at.contains(p)) { const auto list = m_songs.paths(); if (const int i = list.indexOf(p); i >= 0) { setQueue(queue.start(list, i)); begin(p, 0, true); } }
+        if (!m_wish.isEmpty()) playFile(std::exchange(m_wish, {}));
     });
-    w->setFuture(QtConcurrent::run([folders = m_folders, known, this] { return Files::scan(folders, known, m_stop); }));
+    w->setFuture(QtConcurrent::run([folders = m_folders, known, this] {
+        auto found = Files::scan(folders, known, m_stop);
+        // a drive that is not plugged in has not lost its songs
+        for (const auto &f : folders) if (!QDir(f).exists()) for (const auto &t : known) if (t.path.startsWith(f + '/')) found << t;
+        return found;
+    }));
 }
 
 void App::order() {
@@ -178,16 +186,25 @@ void App::removeFolder(const QString &path) {
     emit foldersChanged();
     rescan();
 }
+bool App::playFile(const QString &p) {
+    if (!lib.at.contains(p)) return false;
+    QStringList list;
+    for (const auto &t : lib.all) list << t.path;
+    if (const auto shown = m_songs.around(); shown.contains(p)) list = shown;
+    setQueue(queue.start(list, list.indexOf(p)));
+    begin(p, 0, true);
+    return true;
+}
 void App::open(const QList<QUrl> &urls) {
+    bool started = false;
     for (const auto &u : urls) {
         const QFileInfo f(u.toLocalFile());
         if (f.isDir()) addPath(f.absoluteFilePath());
         else if (f.exists() && Files::isSound(f.fileName())) {
             const QString p = f.absoluteFilePath();
-            const auto list = m_songs.paths();
-            if (const int i = list.indexOf(p); i >= 0) { setQueue(queue.start(list, i)); begin(p, 0, true); }
-            else { m_songs.setFilter({}); m_wish = p; addPath(f.absolutePath()); }
-            return;
+            if (started) { pick(p); continue; } // the others follow it
+            started = true;
+            if (!playFile(p)) { m_wish = p; addPath(f.absolutePath()); }
         }
     }
 }
@@ -210,8 +227,15 @@ int App::following() const {
     return loops() || m_mode == All ? 0 : -1;
 }
 void App::line_up() { const int n = following(); player->setNext(n < 0 ? QString() : queue.items[n].song); }
-void App::moved() {
-    setQueue(queue.reached(following()));
+void App::moved(const QString &song) {
+    int n = following();
+    if (n < 0 || queue.items[n].song != song) {
+        // the line was changed in the very moment one song ran into the next: go by what is heard
+        n = -1;
+        for (int i = 0; i < queue.items.size() && n < 0; ++i) if (i != queue.at && queue.items[i].song == song) n = i;
+        if (n < 0) { next(); return; }
+    }
+    setQueue(queue.reached(n));
     line_up();
     emit songChanged();
     emit lovedChanged();
@@ -223,7 +247,7 @@ void App::setQueue(const Queue &q) {
     const bool looped = loops();
     queue = q;
     const auto picks = queue.picks();
-    m_next.set(QStringList{path()} + picks);
+    m_next.set(line_shown());
     lib.picked = QSet<QString>(picks.begin(), picks.end());
     m_adds.marks(SongModel::Picked);
     m_songs.marks(SongModel::Picked);
@@ -233,11 +257,13 @@ void App::setQueue(const Queue &q) {
 }
 
 void App::play(int row) {
-    const auto list = m_songs.paths();
-    if (row < 0 || row >= list.size()) return;
+    const auto shown = m_songs.paths();
+    if (row < 0 || row >= shown.size()) return;
+    const QString song = shown[row];
+    const auto list = m_songs.around();
     m_errors = 0;
-    setQueue(queue.start(list, row));
-    begin(list[row], 0, true);
+    setQueue(queue.start(list, list.indexOf(song)));
+    begin(song, 0, true);
 }
 void App::toggle() {
     if (path().isEmpty()) { play(0); return; }
@@ -340,7 +366,7 @@ void App::setCleanNames(bool on) {
     settings.setValue("cleanNames", on);
     for (auto &t : lib.all) label(t);
     order();
-    const auto rows = QStringList{path()} + queue.picks();
+    const auto rows = line_shown();
     m_next.set({});
     m_next.set(rows);
     emit settingsChanged();
@@ -376,6 +402,12 @@ void App::showFile(const QString &p) const {
     auto m = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1", "ShowItems");
     m << QStringList{QUrl::fromLocalFile(p).toString(QUrl::FullyEncoded)} << QString();
     if (!QDBusConnection::sessionBus().send(m)) QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(p).path()));
+}
+
+bool App::eventFilter(QObject *o, QEvent *e) {
+    if (e->type() == QEvent::MouseMove) emit pointer(static_cast<QMouseEvent *>(e)->position().y());
+    else if (e->type() == QEvent::Enter) emit pointer(static_cast<QEnterEvent *>(e)->position().y()); // back from the taskbar
+    return QObject::eventFilter(o, e);
 }
 
 // ---------- where it was ----------

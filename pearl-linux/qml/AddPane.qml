@@ -6,6 +6,9 @@ Item {
     id: root
     property bool buttons: true
     signal close()
+    property int mark: 0
+    function turn(path, on) { on ? app.unpick(path) : app.pick(path) }
+    function step(by) { root.mark = Math.max(0, Math.min(list.count - 1, root.mark + by)); list.reveal(root.mark) }
     onVisibleChanged: if (visible) { field.text = ""; field.forceActiveFocus(); list.toTop() }
 
     Tucked {
@@ -13,11 +16,13 @@ Item {
         anchors.fill: parent
         model: app.adds
         delegate: SongRow {
+            required property int index
             required property var model
             readonly property bool now: app.path === model.path
             width: ListView.view.width
             path: model.path; name: model.name; who: model.who; album: model.album
-            onClicked: if (!now) model.picked ? app.unpick(model.path) : app.pick(model.path)
+            lit: field.text !== "" && root.mark === index
+            onClicked: { if (!now) root.turn(model.path, model.picked); field.forceActiveFocus() }
             Text { visible: now; text: "Playing"; font: Ink.time; color: app.accent; renderType: Text.NativeRendering }
             Glyph { visible: !now; shape: model.picked ? "check" : "plus"; width: 14; height: 14; color: model.picked ? app.accent : Ink.mute; anchors.verticalCenter: parent.verticalCenter }
         }
@@ -37,7 +42,10 @@ Item {
         font.family: "Inter Display"; font.weight: Font.Bold; font.pixelSize: 24; font.letterSpacing: -0.6
         color: Ink.white; selectionColor: Ink.faint; clip: true
         cursorDelegate: Rectangle { width: 2; color: app.accent; visible: field.activeFocus }
-        onTextChanged: { app.adds.filter = text; list.toTop() }
+        onTextChanged: { app.adds.filter = text; root.mark = 0; list.toTop() }
+        onAccepted: { const row = list.itemAtIndex(root.mark); if (text && row && !row.now) { root.turn(row.path, row.model.picked); selectAll() } }
+        Keys.onDownPressed: root.step(1)
+        Keys.onUpPressed: root.step(-1)
         Keys.onEscapePressed: text ? text = "" : root.close()
         Text { visible: !field.text; text: "Search and add"; font: field.font; color: Ink.faint }
     }

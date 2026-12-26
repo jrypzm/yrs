@@ -19,7 +19,7 @@ int main(int argc, char **argv) {
     std::setlocale(LC_NUMERIC, "C"); // mpv insists
     QGuiApplication::setApplicationName("pearl");
     QGuiApplication::setApplicationDisplayName("Pearl");
-    QGuiApplication::setApplicationVersion("1.0.1");
+    QGuiApplication::setApplicationVersion("1.0.2");
     QGuiApplication::setDesktopFileName("app.yrs.pearl");
     QGuiApplication::setWindowIcon(QIcon::fromTheme("app.yrs.pearl", QIcon(":/icons/pearl-128.png")));
 
