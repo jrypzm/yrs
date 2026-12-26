@@ -38,8 +38,9 @@ Window {
         before = tiny ? app.recall("before", before) : Qt.size(width, height)
         visible = true
         if (app.recall("maximised", false)) showMaximized()
-        Qt.callLater(songs.showPlaying)
     }
+    // once the desktop has given the window its real size
+    Timer { interval: 160; running: true; onTriggered: songs.showPlaying() }
     onClosing: {
         app.remember("maximised", visibility === Window.Maximized)
         if (visibility === Window.Windowed) app.remember("window", Qt.size(width, height))

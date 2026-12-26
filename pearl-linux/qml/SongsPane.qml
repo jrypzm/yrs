@@ -14,7 +14,7 @@ Item {
         if (first) field.text = first
     }
     function endSearch() { field.text = ""; head.typing = false; showPlaying(); root.forceActiveFocus() }
-    function showPlaying() { const r = app.rowOf(app.path); if (r * 64 + 128 < list.height) list.toTop(); else list.positionViewAtIndex(r, ListView.Center) }
+    function showPlaying() { const r = app.rowOf(app.path); if (r * 64 + 128 < list.height) list.toTop(); else { list.positionViewAtIndex(r, ListView.Center); list.shift = 0 } }
 
     Tucked {
         id: list

@@ -6,15 +6,16 @@
 #include <QFileInfo>
 #include <QPainter>
 #include <QPainterPath>
+#include <QSaveFile>
 #include <QUrl>
 
 class CoverJob : public QQuickImageResponse, public QRunnable {
 public:
     CoverJob(QString path, double radius, int size, QString cache) : path(std::move(path)), radius(radius), size(size), cache(std::move(cache)) { setAutoDelete(false); }
     QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(image); }
-    void cancel() override { gone = true; }
+    // never given up halfway: a row that comes back would be left without its cover
     void run() override {
-        if (!gone) make();
+        make();
         emit finished();
     }
 private:
@@ -29,7 +30,7 @@ private:
             if (from.isNull()) return;
             const int s = qMin(from.width(), from.height());
             from = from.copy((from.width() - s) / 2, (from.height() - s) / 2, s, s);
-            if (small) { from = from.scaled(200, 200, Qt::KeepAspectRatio, Qt::SmoothTransformation); from.save(kept, "JPG", 90); }
+            if (small) { from = from.scaled(200, 200, Qt::KeepAspectRatio, Qt::SmoothTransformation); QSaveFile f(kept); if (f.open(QIODevice::WriteOnly) && from.save(&f, "JPG", 90)) f.commit(); }
         }
         from = from.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         image = QImage(size, size, QImage::Format_ARGB32_Premultiplied);
@@ -45,7 +46,6 @@ private:
     int size;
     QString cache;
     QImage image;
-    std::atomic_bool gone = false;
 };
 
 CoverProvider::CoverProvider(const QString &dir) : cache(dir) {
