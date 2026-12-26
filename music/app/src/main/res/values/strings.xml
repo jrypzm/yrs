@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="albums">Albums</string>
-    <string name="app_name" translatable="false">yrs. music</string>
+    <string name="app_name" translatable="false">Pearl</string>
     <string name="artists">Artists</string>
-    <string name="cant_look_for_lyrics_title_or_artist_is_missing">Can\'t look for lyrics. Title or artist is not specified for this track.</string>
     <string name="copy_error">Copy error</string>
     <string name="cover_art_archive_is_unavailable">Failed to load cover art. Cover Art Archive is unavailable. Please try again later.</string>
     <string name="cover_art_not_found">Unfortunately, cover art for this recording was not found.</string>
@@ -18,7 +17,6 @@
     <string name="genres">Genres</string>
     <string name="grant_permission_in_settings">Please, grant permission in Settings</string>
     <string name="imported_successfully">Imported successfully.</string>
-    <string name="lyrics_not_found">Unfortunately, lyrics for this track can\'t be found on LRCLIB.</string>
     <string name="metadata_change_succeed">Track info was changed successfully. Changes will take effect in a couple seconds.</string>
     <string name="musicbrainz_is_unavailable">MusicBrainz is unavailable. Please try again later.</string>
     <string name="musicbrainz_server_error">MusicBrainz error occurred. Please try again.</string>
@@ -37,4 +35,5 @@
     <string name="unable_to_publish">Unable to publish: title, artist or album not specified.</string>
     <string name="unknown_error_occurred">Unknown error occurred. Please try again.</string>
     <string name="write_permission_denied">Failed to overwrite metadata. Permission denied. Please try again.</string>
+    <string name="song_cannot_be_played">That song can\'t be played</string>
 </resources>

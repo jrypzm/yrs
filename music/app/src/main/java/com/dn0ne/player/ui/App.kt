@@ -1,4 +1,4 @@
-// yrs. music: modified from Lotus by dn0ne (GPL-3.0). The whole app in one place.
+// Pearl: modified from Lotus by dn0ne (GPL-3.0). The whole app in one place.
 package com.dn0ne.player.ui
 
 import androidx.activity.compose.BackHandler
@@ -13,23 +13,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,7 +40,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dn0ne.player.app.presentation.PlayerViewModel
 import com.dn0ne.player.app.presentation.components.snackbar.SnackbarController
 import kotlinx.coroutines.launch
@@ -65,19 +56,20 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     val state by ui.calm.collectAsState()
     val useCover by vm.settings.useAlbumArtColor.collectAsState()
     val accent by rememberAccent(state.currentTrack, useCover)
+    val clean by vm.settings.cleanNames.collectAsState()
+    LaunchedEffect(clean) { Names.clean = clean }
     val position = rememberPosition(ui)
-    val h = rememberHaptics()
 
     LaunchedEffect(Unit) { SnackbarController.events.collect { ui.say(context.getString(it.message)) } }
     LaunchedEffect(ui.closePlayer) {
         if (ui.closePlayer) { ui.closePlayer = false; ui.expand.animateTo(0f, spring(0.9f, 360f)) }
     }
 
-    // back: a sheet, then lyrics or the queue, then the player, then the page, then Songs
+    // back: a sheet, then the queue, then the player, then the page, then Songs
     BackHandler(ui.panel != null) { ui.panel = null }
     BackHandler(ui.panel == null && ui.expand.targetValue > 0f) {
         if (ui.layer != Layer.None) ui.layer = Layer.None
-        else scope.launch { ui.expand.animateTo(0f, spring(0.9f, 360f)); h.edge() }
+        else scope.launch { ui.expand.animateTo(0f, spring(0.9f, 360f)) }
     }
     BackHandler(ui.panel == null && ui.expand.targetValue == 0f && (ui.stack.size > 1 || ui.pager.currentPage != 0)) {
         if (!ui.back()) scope.launch { ui.pager.animateScrollToPage(0, animationSpec = spring(0.9f, 380f)) }
@@ -132,35 +124,16 @@ fun Welcome(ui: WelcomeUi, onDone: () -> Unit) {
             (slideInHorizontally(spring(0.92f, 380f)) { it / 5 } + fadeIn(tween(240, 60))) togetherWith
                 (slideOutHorizontally(spring(0.92f, 380f)) { -it / 8 } + fadeOut(tween(140)))
         }, label = "welcome") { s ->
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                if (s == 0) {
-                    Column(Modifier.weight(1f).padding(horizontal = 28.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-                        Logo(64.dp)
-                        Spacer(Modifier.height(36.dp))
-                        Txt("yrs. music", Type.page.copy(fontSize = 36.sp, lineHeight = 40.sp))
-                        Spacer(Modifier.height(12.dp))
-                        Txt("The songs on this phone, played beautifully.\nNothing leaves the phone. There is no internet in here.", Type.body.copy(fontSize = 16.sp, lineHeight = 24.sp), modifier = Modifier.widthIn(max = 360.dp))
-                    }
-                    Column(Modifier.padding(horizontal = 28.dp, vertical = 24.dp)) {
-                        Txt("yrs. music needs to see your music files to play them.", Type.small)
-                        Spacer(Modifier.height(6.dp))
-                        Act("Allow access to music", color = Ink.Accent, style = Type.act.copy(fontSize = 17.sp)) { ui.ask() }
-                    }
-                } else {
+            if (s == 0) {
+                Words("Pearl", "The songs on this phone, played beautifully. Nothing leaves the phone.") {
+                    Act("Allow access to music", color = Ink.Accent) { ui.ask() }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                    Bar("Where is your music?", end = { BarWord("Done", Ink.Accent, onDone) })
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        Spacer(Modifier.height(40.dp))
-                        Txt("Where is your music?", Type.page, modifier = Modifier.padding(horizontal = 24.dp))
-                        Spacer(Modifier.height(10.dp))
-                        Txt("Turn on the folders that hold songs. You can change this later in Settings.", Type.body, modifier = Modifier.padding(horizontal = 24.dp))
-                        Spacer(Modifier.height(16.dp))
                         ui.folders()
-                        Row(Modifier.padding(horizontal = 24.dp, vertical = 10.dp)) {
-                            Act("Add a folder", color = Ink.Mute) { ui.pick() }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)) {
-                        Spacer(Modifier.weight(1f))
-                        Act("Done", color = Ink.Accent, style = Type.act.copy(fontSize = 17.sp)) { onDone() }
+                        Act("Add a folder", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = Ink.Mute) { ui.pick() }
                     }
                 }
             }

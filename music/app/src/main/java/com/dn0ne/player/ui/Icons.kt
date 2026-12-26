@@ -1,69 +1,114 @@
-// yrs. music: modified from Lotus by dn0ne (GPL-3.0). Hand-drawn glyphs, one stroke weight.
+// Pearl: modified from Lotus by dn0ne (GPL-3.0). Every symbol: sharp corners, one line thickness.
 package com.dn0ne.player.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 
-private fun f(v: Float) = "%.3f".format(java.util.Locale.ROOT, v)
+/** The width the arrow, the dots, the pause and the heart all share. */
+const val MARK = 17.167f
 
-/** The rounded triangle used for play, next and previous (same maths as the design). */
-private fun tri(x: Float, y: Float, w: Float, h: Float): String {
-    val r = 1.6f
-    return "M${f(x)} ${f(y + r * 1.3f)}c0 -${f(r)} 1.15 -${f(r * 1.5f)} 2.05 -1.05" +
-        "l${f(w - 2.6f)} ${f(h / 2 - 1.3f)}c.85 .55 .85 1.85 0 2.4" +
-        "L${f(x + 2.05f)} ${f(y + h + r * .25f)}C${f(x + 1.15f)} ${f(y + h + .75f)} ${f(x)} ${f(y + h)} ${f(x)} ${f(y + h - r * 1.3f)}z"
-}
-
-private fun icon(name: String, fills: List<String> = emptyList(), strokes: List<String> = emptyList(), width: Float = 1.6f, mirror: Boolean = false): ImageVector {
-    val b = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
-    if (mirror) b.addGroup(scaleX = -1f, pivotX = 12f)
+private fun icon(name: String, w: Float, h: Float, fills: List<String> = emptyList(), strokes: List<String> = emptyList(), width: Float = 2f): ImageVector {
+    val b = ImageVector.Builder(name, w.dp, h.dp, w, h)
     fills.forEach { b.addPath(addPathNodes(it), fill = SolidColor(Color.White)) }
     strokes.forEach {
         b.addPath(
             addPathNodes(it), stroke = SolidColor(Color.White), strokeLineWidth = width,
-            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Miter, strokeLineMiter = 10f,
         )
     }
-    if (mirror) b.clearGroup()
     return b.build()
 }
 
-private const val HEART = "M12 19s-7-4.2-7-9.3A3.9 3.9 0 0 1 12 7.5a3.9 3.9 0 0 1 7 2.2C19 14.8 12 19 12 19z"
+private fun dot(x: Float) = "M${x - 1.717f} 1.717a1.717 1.717 0 1 0 3.434 0a1.717 1.717 0 1 0 -3.434 0z"
+
+// drawn on a grid of 60 across, the size it has on the phone it was designed on
+private const val HEART = "M8.58 14.61 2.2 8.24A4.12 4.12 0 0 1 8.04 2.4L8.58 2.95 9.13 2.4A4.12 4.12 0 0 1 14.96 8.24L8.58 14.61Z"
 
 object Glyph {
-    val More = icon("more", fills = listOf(
-        "M4 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z",
-        "M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z",
-        "M17 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z",
-    ))
-    val Down = icon("down", strokes = listOf("M6.5 9.5l5.5 5.5 5.5-5.5"))
-    val Back = icon("back", strokes = listOf("M14.5 6l-6 6 6 6"))
-    val Heart = icon("heart", strokes = listOf(HEART))
-    val HeartFull = icon("heartFull", fills = listOf(HEART), strokes = listOf(HEART))
-    val Play = icon("play", fills = listOf(tri(6.4f, 4.3f, 14.2f, 15.4f)))
-    val Pause = icon("pause", fills = listOf(
-        "M7.4 4.5h1.4a1.2 1.2 0 0 1 1.2 1.2v12.6a1.2 1.2 0 0 1 -1.2 1.2h-1.4a1.2 1.2 0 0 1 -1.2 -1.2v-12.6a1.2 1.2 0 0 1 1.2 -1.2z",
-        "M15.2 4.5h1.4a1.2 1.2 0 0 1 1.2 1.2v12.6a1.2 1.2 0 0 1 -1.2 1.2h-1.4a1.2 1.2 0 0 1 -1.2 -1.2v-12.6a1.2 1.2 0 0 1 1.2 -1.2z",
-    ))
-    val Next = icon("next", fills = listOf(tri(3.2f, 6.3f, 9.4f, 11.4f), tri(11.9f, 6.3f, 9.4f, 11.4f)))
-    val Prev = icon("prev", fills = listOf(tri(3.2f, 6.3f, 9.4f, 11.4f), tri(11.9f, 6.3f, 9.4f, 11.4f)), mirror = true)
-    val Grip = icon("grip", strokes = listOf("M6 9.5h12M6 14.5h12"))
-    val Search = icon("search", strokes = listOf("M10.8 17.1a6.3 6.3 0 1 0 0 -12.6a6.3 6.3 0 1 0 0 12.6z", "M15.4 15.4l4.1 4.1"))
-    val Close = icon("close", strokes = listOf("M6.5 6.5l11 11M17.5 6.5l-11 11"))
+    val More = icon("more", MARK, 3.434f, fills = listOf(dot(1.717f), dot(8.583f), dot(15.45f)))
+    val Down = icon("down", MARK, 10.3f, strokes = listOf("M0.707 0.707 8.583 8.583 16.46 0.707"))
+    val Back = icon("back", 10.3f, MARK, strokes = listOf("M9.29 0.707 1.414 8.583 9.29 16.46"))
+    val Heart = icon("heart", MARK, 16.3f, strokes = listOf(HEART))
+    val HeartFull = icon("heartFull", MARK, 16.3f, fills = listOf(HEART), strokes = listOf(HEART))
+    val Grip = icon("grip", 12.6f, 6f, strokes = listOf("M0 0.7H12.6M0 5.3H12.6"), width = 1.4f)
+    val Close = icon("close", 11f, 11f, strokes = listOf("M0.6 0.6 10.4 10.4M10.4 0.6 0.6 10.4"), width = 1.6f)
 }
 
 @Composable
-fun Glyph(icon: ImageVector, size: Dp, color: Color, modifier: Modifier = Modifier) {
-    Image(icon, contentDescription = null, colorFilter = ColorFilter.tint(color), modifier = modifier.size(size))
+fun Glyph(icon: ImageVector, color: Color, modifier: Modifier = Modifier) {
+    Image(icon, contentDescription = null, colorFilter = ColorFilter.tint(color), modifier = modifier.size(icon.defaultWidth, icon.defaultHeight))
+}
+
+private val glide = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+
+/**
+ * Two bars, as far apart as they are wide, that lean together into a triangle.
+ * The right edge of both shapes sits [inset] from the right edge of the box.
+ */
+@Composable
+fun PlayPause(
+    playing: Boolean, box: Dp, inset: Dp, modifier: Modifier = Modifier, scale: Float = 1f,
+    onNext: (() -> Unit)? = null, onPrevious: (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    val h = rememberHaptics()
+    val t by animateFloatAsState(if (playing) 0f else 1f, tween(220, easing = glide), label = "play")
+    val path = remember { Path() }
+    Box(
+        modifier.size(box)
+            .semantics {
+                contentDescription = if (playing) "Pause" else "Play"
+                role = Role.Button
+                customActions = listOfNotNull(
+                    onNext?.let { CustomAccessibilityAction("Next song") { it(); true } },
+                    onPrevious?.let { CustomAccessibilityAction("Previous song") { it(); true } },
+                )
+            }
+            .press(shrink = true) { h.click(); onClick() },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val u = MARK / 60f * scale * density
+            val right = size.width - inset.toPx(); val cy = size.height / 2f
+            val w = 93.5f; val half = 54f
+            // each corner: where it is in the pause, where it goes in the play (measured from the right edge)
+            fun shape(vararg c: Float) {
+                path.rewind()
+                for (i in 0 until 4) {
+                    val x = right - lerp(c[i * 4], c[i * 4 + 2], t) * u
+                    val y = cy + lerp(c[i * 4 + 1], c[i * 4 + 3], t) * u
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                drawPath(path, Color.White)
+            }
+            shape(60f, -60f, w, -half, 40f, -60f, w / 2 - .3f, -half / 2, 40f, 60f, w / 2 - .3f, half / 2, 60f, 60f, w, half)
+            shape(20f, -60f, w / 2 + .3f, -half / 2, 0f, -60f, 0f, 0f, 0f, 60f, 0f, 0f, 20f, 60f, w / 2 + .3f, half / 2)
+        }
+    }
 }

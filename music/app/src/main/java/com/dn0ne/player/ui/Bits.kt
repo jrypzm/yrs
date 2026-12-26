@@ -1,4 +1,4 @@
-// yrs. music: modified from Lotus by dn0ne (GPL-3.0). Small shared pieces.
+// Pearl: modified from Lotus by dn0ne (GPL-3.0). Small shared pieces.
 package com.dn0ne.player.ui
 
 import android.content.Context
@@ -57,8 +57,15 @@ import kotlin.math.abs
 
 // ---------- names, never blank ----------
 
-val Track.name: String get() = title?.takeIf { it.isNotBlank() } ?: data.substringAfterLast('/').substringBeforeLast('.')
-val Track.who: String get() = artist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown artist"
+val Track.name: String get() {
+    val raw = title?.takeIf { it.isNotBlank() } ?: file.substringBeforeLast('.')
+    return if (Names.clean) Names.title(raw, artist) else raw
+}
+val Track.who: String get() {
+    val raw = artist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: return "Unknown artist"
+    return if (Names.clean) Names.artist(raw) else raw
+}
+val Track.file: String get() = data.substringAfterLast('/')
 val Track.record: String get() = album?.takeIf { it.isNotBlank() } ?: "Unknown album"
 fun albumTitle(name: String?) = name?.takeIf { it.isNotBlank() } ?: "Unknown album"
 
@@ -86,37 +93,6 @@ fun spanWords(ms: Long): String {
 }
 
 val Track.lossless: Boolean get() = data.substringAfterLast('.').lowercase() in setOf("flac", "wav", "alac", "aiff", "aif", "ape", "wv")
-
-// ---------- the logo: a big m. with yrs. above it, the full stop half full ----------
-
-@Composable
-fun Logo(size: Dp, modifier: Modifier = Modifier) {
-    val d = LocalDensity.current
-    Box(modifier.size(size)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val u = this.size.width / 100f
-            drawRoundRect(Ink.Ghost, topLeft = Offset(u, u), size = androidx.compose.ui.geometry.Size(98 * u, 98 * u),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(24 * u), style = Stroke(2 * u))
-            val c = Offset(83.5f * u, 71.5f * u); val r = 5.6f * u
-            drawCircle(Color(0xFF3A3A3C), r, c)
-            drawArc(Color.White, 0f, 180f, true, topLeft = Offset(c.x - r, c.y - r), size = androidx.compose.ui.geometry.Size(2 * r, 2 * r))
-        }
-        with(d) {
-            val u = size.toPx() / 100f
-            Txt(
-                "m",
-                style = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = (64 * u).toSp(), letterSpacing = (-0.047).em, color = Color.White),
-                modifier = Modifier.offset((14 * u).toDp(), (14 * u).toDp()),
-            )
-            Txt(
-                "yrs.",
-                style = TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = (12.5f * u).toSp(), color = Ink.Dim),
-                modifier = Modifier.offset((16.5f * u).toDp(), (20.9f * u).toDp()),
-            )
-        }
-    }
-}
-
 
 // ---------- covers: the art, or a calm tile with one letter when there is none ----------
 
@@ -266,5 +242,33 @@ class Pins(context: Context) {
     companion object {
         fun album(name: String?) = "a:${name.orEmpty()}"
         fun list(name: String?) = "p:${name.orEmpty()}"
+    }
+}
+
+// ---------- the empty sliver before a letter ----------
+
+/**
+ * Letters carry a little air on each side, so a big word looks further in than a small one
+ * hung from the same margin. This is that air, left and right, in pixels.
+ */
+@Composable
+fun bearing(text: String, style: TextStyle, font: Int): Pair<Float, Float> {
+    val ctx = LocalContext.current
+    val d = LocalDensity.current
+    return remember(text, style.fontSize, font, d.density, d.fontScale) {
+        if (text.isEmpty()) return@remember 0f to 0f
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = with(d) { style.fontSize.toPx() }
+            typeface = runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, font) }.getOrNull()
+            fontFeatureSettings = style.fontFeatureSettings
+        }
+        val box = android.graphics.Rect()
+        // measured large, then scaled, so the answer is finer than a whole pixel
+        paint.textSize *= 16f
+        val first = text.substring(0, text.offsetByCodePoints(0, 1)); val last = text.substring(text.offsetByCodePoints(text.length, -1))
+        paint.getTextBounds(first, 0, first.length, box); val left = box.left / 16f
+        paint.getTextBounds(last, 0, last.length, box); val right = (paint.measureText(last) - box.right) / 16f
+        val spacing = if (style.letterSpacing.isEm) style.letterSpacing.value * with(d) { style.fontSize.toPx() } else 0f
+        left to right + spacing
     }
 }

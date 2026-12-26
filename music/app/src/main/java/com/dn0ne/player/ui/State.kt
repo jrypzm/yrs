@@ -1,4 +1,4 @@
-// yrs. music: modified from Lotus by dn0ne (GPL-3.0). Where you are, what is open.
+// Pearl: modified from Lotus by dn0ne (GPL-3.0). Where you are, what is open.
 package com.dn0ne.player.ui
 
 import androidx.compose.animation.core.Animatable
@@ -31,23 +31,21 @@ sealed interface Page {
 
 sealed interface Panel {
     data object Menu : Panel
-    data object PlayerMenu : Panel
     data class Song(val track: Track, val from: Playlist? = null) : Panel
+    data class Info(val track: Track) : Panel
     data class AddTo(val tracks: kotlin.collections.List<Track>) : Panel
     data class Name(val title: String, val start: String, val done: (String) -> Unit) : Panel
     data object Sort : Panel
-    data object Sleep : Panel
     data class AlbumMenu(val name: String?) : Panel
     data class ListMenu(val playlist: Playlist) : Panel
     data class Confirm(val title: String, val action: String, val done: () -> Unit) : Panel
 }
 
-enum class Layer { None, Lyrics, UpNext }
+enum class Layer { None, UpNext }
 
 /** Things only the activity can do: system pickers and permission prompts. */
 interface Outside {
     fun pickFolder()
-    fun pickLyrics()
     fun pickPlaylist()
     fun askForMusic()
 }

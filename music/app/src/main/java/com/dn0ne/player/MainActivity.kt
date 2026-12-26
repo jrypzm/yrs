@@ -58,7 +58,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        preferFastestRefresh()
 
         SingletonImageLoader.setSafe {
             ImageLoader.Builder(applicationContext)
@@ -97,11 +96,6 @@ class MainActivity : ComponentActivity() {
             vm.onFolderPicked(path)
             lifecycleScope.launch { scanner.scanFolder(path); kotlinx.coroutines.delay(1500); vm.rereadLibrary() }
         }
-        val pickLyrics = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri ?: return@registerForActivityResult
-            runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }
-                .getOrNull()?.let { vm.importLyrics(it) }
-        }
         val pickList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri ?: return@registerForActivityResult
             val name = Uri.decode(uri.toString()).substringAfterLast('/').substringBeforeLast('.')
@@ -112,7 +106,6 @@ class MainActivity : ComponentActivity() {
 
         val outside = object : Outside {
             override fun pickFolder() { runCatching { pickFolder.launch(null) } }
-            override fun pickLyrics() { runCatching { pickLyrics.launch(arrayOf("text/plain", "application/lrc", "text/*", "application/octet-stream")) } }
             override fun pickPlaylist() { runCatching { pickList.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl")) } }
             override fun askForMusic() { if (hasMusicAccess()) granted = true else ask.launch(musicPermission) }
         }
@@ -143,7 +136,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!granted && hasMusicAccess()) granted = true
+        if (!granted && hasMusicAccess()) { granted = true; getViewModel<PlayerViewModel>().rereadLibrary() }
+        getViewModel<PlayerViewModel>().setVisible(true)
+    }
+
+    override fun onStop() {
+        getViewModel<PlayerViewModel>().setVisible(false)
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -167,20 +166,6 @@ class MainActivity : ComponentActivity() {
     private fun hasMusicAccess(): Boolean = checkSelfPermission(
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     ) == PackageManager.PERMISSION_GRANTED
-
-    /** Ask for the screen's highest refresh rate at the current resolution, so motion is never stepped. */
-    @Suppress("DEPRECATION")
-    private fun preferFastestRefresh() {
-        runCatching {
-            val display = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
-            display ?: return
-            val now = display.mode
-            val best = display.supportedModes
-                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
-                .maxByOrNull { it.refreshRate } ?: return
-            window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
-        }
-    }
 
     private fun pathOf(uri: Uri): String {
         val decoded = Uri.decode(uri.toString())

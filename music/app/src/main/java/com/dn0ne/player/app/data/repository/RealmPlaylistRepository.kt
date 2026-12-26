@@ -42,8 +42,11 @@ class RealmPlaylistRepository(
     }
 
     override suspend fun renamePlaylist(playlist: Playlist, name: String) {
-        deletePlaylist(playlist)
-        insertPlaylist(playlist.copy(name = name))
+        // one write: a crash half way can't lose the list
+        realm.write {
+            delete(query<PlaylistJson>(query = "name = $0", playlist.name!!))
+            copyToRealm(instance = playlist.copy(name = name).toPlaylistJson(), updatePolicy = UpdatePolicy.ALL)
+        }
     }
 }
 

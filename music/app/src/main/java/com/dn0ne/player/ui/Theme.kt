@@ -1,4 +1,4 @@
-// yrs. music: modified from Lotus by dn0ne (GPL-3.0). The look: black, white and one colour.
+// Pearl: modified from Lotus by dn0ne (GPL-3.0). The look: black, white and one colour.
 package com.dn0ne.player.ui
 
 import android.os.Build
@@ -34,6 +34,8 @@ object Ink {
     val White = Color(0xFFFFFFFF)
     val Mute = Color(0xFF8E8E93)
     val Dim = Color(0xFF636366)
+    /** Something you can press that is off: quiet, but still readable. */
+    val Off = Color(0xFF7C7C80)
     val Faint = Color(0xFF48484A)
     val Ghost = Color(0xFF2C2C2E)
     val Rail = Color(0xFF262628)
@@ -73,7 +75,6 @@ object Type {
     val body = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp, color = Ink.Mute)
     val setting = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 17.sp, letterSpacing = (-0.012).em, color = Ink.White)
     val small = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp, color = Ink.Dim)
-    val lyric = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, letterSpacing = (-0.03).em)
 }
 
 /** Small, honest taps of the motor: a tick for moves, a click for choices, a thud for big ones. */
@@ -83,7 +84,6 @@ class Haptics(private val view: View) {
     fun click() = go(HapticFeedbackConstants.VIRTUAL_KEY)
     fun hold() = go(HapticFeedbackConstants.LONG_PRESS)
     fun confirm() = go(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
-    fun edge() = go(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.CLOCK_TICK)
 }
 
 @Composable

@@ -24,3 +24,6 @@ data class Track(
     val trackNumber: String? = null,
     val bitrate: String? = null
 )
+
+/** The address is also the id, so a song is recognised after it has travelled to the player and back. */
+fun mediaItemOf(uri: Uri): MediaItem = MediaItem.Builder().setUri(uri).setMediaId(uri.toString()).build()

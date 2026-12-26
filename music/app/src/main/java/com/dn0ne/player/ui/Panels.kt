@@ -1,4 +1,4 @@
-// yrs. music: modified from Lotus by dn0ne (GPL-3.0). Menus and sheets: black, one hairline, words.
+// Pearl: modified from Lotus by dn0ne (GPL-3.0). Menus and sheets: black, one hairline, words.
 package com.dn0ne.player.ui
 
 import androidx.compose.animation.AnimatedVisibility
@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,11 +63,11 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dn0ne.player.SleepTimer
 import com.dn0ne.player.app.domain.sort.SortOrder
 import com.dn0ne.player.app.domain.sort.TrackSort
 import com.dn0ne.player.app.domain.track.Track
@@ -111,18 +110,14 @@ fun BoxScope.Panels(ui: Ui) {
 
 @Composable
 private fun Menu(ui: Ui) {
-    val running by SleepTimer.isRunning.collectAsState()
-    val minutes by SleepTimer.minutesLeft.collectAsState()
     val sort by ui.vm.trackSort.collectAsState()
     val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.statusBarsPadding().padding(top = 50.dp, end = 16.dp).width(236.dp)
+        Modifier.statusBarsPadding().padding(top = 56.dp, end = 16.dp).width(236.dp)
             .background(Ink.Black, shape).border(1.dp, Ink.Edge, shape).padding(vertical = 6.dp)
     ) {
-        MenuRow("Search") { ui.go(Page.Search) }
         MenuRow("Loved") { ui.go(Page.List(LOVED)) }
         MenuRow("Sort by", sortName(sort)) { ui.panel = Panel.Sort }
-        MenuRow("Sleep timer", if (running) "$minutes min" else null, valueAccent = running) { ui.panel = Panel.Sleep }
         MenuRow("Settings") { ui.go(Page.Settings) }
     }
 }
@@ -174,11 +169,10 @@ private fun Sheet(ui: Ui, content: @Composable ColumnScope.() -> Unit) {
             )
             .navigationBarsPadding()
             .imePadding()
-            .padding(top = 10.dp, bottom = 10.dp)
+            .padding(top = 22.dp, bottom = 14.dp)
             .heightIn(max = 620.dp)
             .verticalScroll(rememberScrollState()),
     ) {
-        Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp).width(36.dp).height(4.dp).background(Ink.Ghost, RoundedCornerShape(2.dp)))
         content()
     }
 }
@@ -205,17 +199,24 @@ private fun Head(title: String, sub: String? = null) {
 
 @Composable
 private fun SongHead(t: Track) {
-    Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Cover(t, 48.dp, 8.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Txt(t.name, Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Txt(t.who + " · " + t.record, Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Cover(t, 50.dp, 7.dp)
+        Spacer(Modifier.width(16.dp))
+        Names(t, Modifier.weight(1f))
     }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(1.dp).background(Ink.Hair))
-    Spacer(Modifier.height(4.dp))
+}
+
+/** One fact about a song: what it is, then what it says. */
+@Composable
+private fun Fact(name: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics(mergeDescendants = true) {}.padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Txt(name, Type.setting.copy(color = Ink.Mute))
+        Spacer(Modifier.width(24.dp))
+        Txt(value, Type.setting.copy(fontSize = 15.sp, textAlign = TextAlign.End), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
 }
 
 private fun close(ui: Ui) { ui.panel = null }
@@ -241,24 +242,24 @@ private fun SheetBody(ui: Ui, p: Panel) {
             SheetRow("Add to queue") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnAddToQueueClick(listOf(t))); ui.say("Added to the queue") }
             SheetRow(if (loved) "Remove from Loved" else "Love") { close(ui); ui.vm.toggleLoved(t, lists) }
             val from = p.from?.name?.let { n -> lists.firstOrNull { it.name == n } }
-            if (from != null) {
+            if (from != null && from.name != LOVED) {
                 SheetRow("Remove from ${from.name}") {
                     close(ui); ui.vm.onEvent(PlayerScreenEvent.OnRemoveFromPlaylist(listOf(t), from))
                 }
             }
+            SheetRow("Song details") { ui.panel = Panel.Info(t) }
         }
 
-        Panel.PlayerMenu -> {
-            val state by ui.calm.collectAsState()
-            val running by SleepTimer.isRunning.collectAsState()
-            val minutes by SleepTimer.minutesLeft.collectAsState()
-            val t = state.currentTrack
-            if (t != null) SongHead(t)
-            SheetRow("Sleep timer", if (running) "$minutes min" else null, valueColor = accent) { ui.panel = Panel.Sleep }
-            SheetRow("Choose a lyrics file") { close(ui); ui.outside.pickLyrics() }
-            if (state.lyrics != null && ui.layer == Layer.Lyrics) {
-                SheetRow("Forget saved lyrics") { close(ui); ui.vm.forgetLyrics() }
-            }
+        is Panel.Info -> {
+            val t = p.track
+            var quality by remember(t.data) { mutableStateOf("") }
+            LaunchedEffect(t.data) { quality = quality(t) }
+            SongHead(t)
+            Fact("Album", t.record)
+            Fact("Length", clock(t.duration.toLong()))
+            Fact("Quality", quality.replace(" BIT", " bit").replace(" KHZ", " kHz").replace(" KBPS", " kbps"))
+            Fact("File", t.file)
+            Fact("Folder", place(t.data.substringBeforeLast('/', "")))
         }
 
         is Panel.AddTo -> {
@@ -288,7 +289,7 @@ private fun SheetBody(ui: Ui, p: Panel) {
         Panel.Sort -> {
             val sort by ui.vm.trackSort.collectAsState()
             val order by ui.vm.trackSortOrder.collectAsState()
-            Head("Sort songs by")
+            Txt("SORT SONGS BY", Type.caps, modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 12.dp))
             listOf(TrackSort.Title, TrackSort.Artist, TrackSort.Album, TrackSort.Year, TrackSort.DateModified).forEach { s ->
                 SheetRow(sortName(s), color = if (s == sort) accent else Ink.White) {
                     ui.vm.onEvent(PlayerScreenEvent.OnTrackSortChange(sort = s))
@@ -304,26 +305,13 @@ private fun SheetBody(ui: Ui, p: Panel) {
             }
         }
 
-        Panel.Sleep -> {
-            val running by SleepTimer.isRunning.collectAsState()
-            val minutes by SleepTimer.minutesLeft.collectAsState()
-            Head("Sleep timer", if (running) "Music stops in $minutes min." else "Music stops on its own after a while.")
-            if (running) SheetRow("Turn off", color = accent) { close(ui); SleepTimer.stop(); ui.say("Sleep timer off") }
-            listOf(15, 30, 45, 60, 90).forEach { m ->
-                SheetRow(if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "1 hour 30 minutes") {
-                    close(ui); SleepTimer.updateMinutesLeft(m); SleepTimer.start(); ui.say("Music stops in ${if (m < 60) "$m minutes" else spanWords(m * 60000L)}")
-                }
-            }
-        }
-
         is Panel.AlbumMenu -> {
             val a = albums.firstOrNull { it.name == p.name }
             val tracks = a?.let { albumOrder(it.trackList) }.orEmpty()
             val key = Pins.album(p.name)
             val pins by ui.pins.items.collectAsState()
             Head(albumTitle(p.name), a?.let { albumArtist(it) })
-            SheetRow("Play") { close(ui); ui.vm.playAll(com.dn0ne.player.app.domain.track.Playlist(albumTitle(p.name), tracks), false) }
-            SheetRow("Shuffle") { close(ui); ui.vm.playAll(com.dn0ne.player.app.domain.track.Playlist(albumTitle(p.name), tracks), true) }
+            SheetRow("Play") { close(ui); ui.vm.playAll(com.dn0ne.player.app.domain.track.Playlist(albumTitle(p.name), tracks)) }
             SheetRow("Add to queue") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnAddToQueueClick(tracks)); ui.say("Added to the queue") }
             SheetRow("Add to playlist") { ui.panel = Panel.AddTo(tracks) }
             SheetRow(if (key in pins) "Unpin" else "Pin to Songs") { close(ui); val was = key in pins; ui.pins.toggle(key); ui.say(if (was) "Unpinned" else "Pinned") }
@@ -335,7 +323,7 @@ private fun SheetBody(ui: Ui, p: Panel) {
             val pins by ui.pins.items.collectAsState()
             Head(pl.name.orEmpty(), summary(pl))
             if (pl.trackList.isNotEmpty()) {
-                SheetRow("Play") { close(ui); ui.vm.playAll(pl, false) }
+                SheetRow("Play") { close(ui); ui.vm.playAll(pl) }
                 SheetRow("Add to queue") { close(ui); ui.vm.onEvent(PlayerScreenEvent.OnAddToQueueClick(pl.trackList)); ui.say("Added to the queue") }
             }
             if (pl.name != LOVED) {

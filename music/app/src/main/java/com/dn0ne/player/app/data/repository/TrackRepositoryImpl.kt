@@ -2,17 +2,23 @@ package com.dn0ne.player.app.data.repository
 
 import android.content.ContentUris
 import android.content.Context
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
-import androidx.compose.ui.util.fastForEach
 import androidx.core.database.getIntOrNull
 import androidx.core.database.getLongOrNull
 import androidx.core.database.getStringOrNull
-import androidx.media3.common.MediaItem
 import com.dn0ne.player.app.domain.track.Track
+import com.dn0ne.player.app.domain.track.mediaItemOf
 import com.dn0ne.player.core.data.Settings
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import java.util.concurrent.TimeUnit
 
 class TrackRepositoryImpl(
@@ -20,8 +26,6 @@ class TrackRepositoryImpl(
     private val settings: Settings,
 ) : TrackRepository {
     override fun getTracks(): List<Track> {
-        val trackIdToGenre = getTrackIdToGenreMap()
-
         val collection =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Audio.Media.getContentUri(
@@ -130,7 +134,6 @@ class TrackRepositoryImpl(
                 val albumArtist = cursor.getStringOrNull(albumArtistColumn)
                 val year = cursor.getStringOrNull(yearColumn)
                 val trackNumber = cursor.getStringOrNull(trackNumberColumn)
-                val genre = trackIdToGenre.getOrDefault(id, null)
                 val bitrate = calcBitrate(size = size, duration = duration)?.toString()
 
                 val uri: Uri = ContentUris.withAppendedId(
@@ -148,7 +151,7 @@ class TrackRepositoryImpl(
                     Uri.parse("content://media/external/audio/albumart"),
                     albumId
                 )
-                val mediaItem = MediaItem.fromUri(uri)
+                val mediaItem = mediaItemOf(uri)
 
                 tracks += Track(
                     uri = uri,
@@ -163,7 +166,6 @@ class TrackRepositoryImpl(
                     album = album,
                     artist = artist,
                     albumArtist = albumArtist,
-                    genre = genre,
                     year = year,
                     trackNumber = trackNumber,
                     bitrate = bitrate
@@ -216,93 +218,17 @@ class TrackRepositoryImpl(
         return paths
     }
 
-    fun getGenres(): List<Genre> {
-        val collection =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Audio.Genres.getContentUri(
-                    MediaStore.VOLUME_EXTERNAL
-                )
-            } else {
-                MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI
-            }
-
-        val projection = arrayOf(
-            MediaStore.Audio.Genres._ID,
-            MediaStore.Audio.Genres.NAME
-        )
-
-        val query = context.contentResolver.query(
-            collection,
-            projection,
-            null,
-            null,
-            null
-        )
-
-        val genres = mutableListOf<Genre>()
-        query?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.NAME)
-
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idColumn)
-                val name = cursor.getString(nameColumn) ?: "<unknown>"
-
-                genres += Genre(
-                    id = id,
-                    name = name
-                )
-            }
+    /** A tap on the shoulder whenever the phone's music list changes. */
+    override fun changes(): Flow<Unit> = callbackFlow {
+        val watcher = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { trySend(Unit) }
         }
-
-        return genres
-    }
-
-    fun getTrackIdToGenreMap(): Map<Long, String> {
-        val genres = getGenres()
-
-        val trackIdToGenreMap = mutableMapOf<Long, String>()
-        genres.fastForEach { genre ->
-            val collection = MediaStore.Audio.Genres.Members.getContentUri(
-                "external",
-                genre.id
-            )
-
-            val projection = arrayOf(
-                MediaStore.Audio.Genres.Members.AUDIO_ID
-            )
-
-
-            val query = context.contentResolver.query(
-                collection,
-                projection,
-                null,
-                null,
-                null
-            )
-
-            query?.use { cursor ->
-                val audioIdColumn =
-                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.Members.AUDIO_ID)
-
-                while (cursor.moveToNext()) {
-                    val audioId = cursor.getLong(audioIdColumn)
-
-                    trackIdToGenreMap += audioId to genre.name
-                }
-            }
-        }
-
-        return trackIdToGenreMap
-    }
+        context.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, watcher)
+        awaitClose { context.contentResolver.unregisterContentObserver(watcher) }
+    }.conflate()
 
     fun calcBitrate(size: Long, duration: Int): Int? {
         if (duration <= 0) return null
         return ((size * 8) / duration).toInt()
     }
 }
-
-data class Genre(
-    val id: Long,
-    val name: String
-)

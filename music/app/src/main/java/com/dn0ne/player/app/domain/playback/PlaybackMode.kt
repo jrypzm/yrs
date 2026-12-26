@@ -1,29 +1,27 @@
 package com.dn0ne.player.app.domain.playback
 
-// yrs. music: Off and ShuffleOnce added at the end (saved by position), so shuffle and
-// repeat can be set on their own.
+// yrs. music: saved by position, so the two retired shuffle modes keep their places.
 enum class PlaybackMode {
     Repeat,
     RepeatOne,
-    Shuffle,
+    RetiredShuffle,
     Off,
-    ShuffleOnce;
+    RetiredShuffleOnce;
 
-    val shuffles: Boolean get() = this == Shuffle || this == ShuffleOnce
-    val repeat: com.dn0ne.player.app.domain.playback.Repeat
+    /** Off, then everything, then this song. */
+    val next: PlaybackMode
         get() = when (this) {
-            Repeat, Shuffle -> com.dn0ne.player.app.domain.playback.Repeat.All
-            RepeatOne -> com.dn0ne.player.app.domain.playback.Repeat.One
-            Off, ShuffleOnce -> com.dn0ne.player.app.domain.playback.Repeat.Off
+            Off, RetiredShuffleOnce -> Repeat
+            Repeat, RetiredShuffle -> RepeatOne
+            RepeatOne -> Off
         }
 
     companion object {
-        fun of(shuffle: Boolean, repeat: com.dn0ne.player.app.domain.playback.Repeat): PlaybackMode = when (repeat) {
-            com.dn0ne.player.app.domain.playback.Repeat.One -> RepeatOne
-            com.dn0ne.player.app.domain.playback.Repeat.All -> if (shuffle) Shuffle else Repeat
-            com.dn0ne.player.app.domain.playback.Repeat.Off -> if (shuffle) ShuffleOnce else Off
+        /** A phone that last used shuffle wakes up with the same repeat, in order. */
+        fun saved(position: Int): PlaybackMode = when (val mode = entries.getOrNull(position) ?: Repeat) {
+            RetiredShuffle -> Repeat
+            RetiredShuffleOnce -> Off
+            else -> mode
         }
     }
 }
-
-enum class Repeat { Off, All, One }

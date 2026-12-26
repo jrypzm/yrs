@@ -14,20 +14,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
-import androidx.media3.common.MediaItem
+import androidx.compose.ui.test.assertCountEquals
 import androidx.media3.exoplayer.ExoPlayer
-import com.dn0ne.player.app.data.LyricsReader
 import com.dn0ne.player.app.data.SavedPlayerState
-import com.dn0ne.player.app.data.remote.OfflineLyricsProvider
 import com.dn0ne.player.app.data.remote.OfflineMetadataProvider
-import com.dn0ne.player.app.data.repository.LyricsRepository
 import com.dn0ne.player.app.data.repository.PlaylistRepository
 import com.dn0ne.player.app.data.repository.TrackRepository
-import com.dn0ne.player.app.domain.lyrics.Lyrics
-import com.dn0ne.player.app.domain.result.DataError
-import com.dn0ne.player.app.domain.result.Result
 import com.dn0ne.player.app.domain.track.Playlist
 import com.dn0ne.player.app.domain.track.Track
+import com.dn0ne.player.app.domain.track.mediaItemOf
 import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.app.presentation.PlayerScreenEvent
 import com.dn0ne.player.app.presentation.PlayerViewModel
@@ -84,7 +79,7 @@ abstract class Screens {
                 id++
                 val uri = Uri.parse("content://media/external/audio/media/$id")
                 Track(
-                    uri = uri, mediaItem = MediaItem.Builder().setUri(uri).setMediaId("$id").build(), coverArtUri = art,
+                    uri = uri, mediaItem = mediaItemOf(uri), coverArtUri = art,
                     duration = 150_000 + (id * 37_000) % 170_000, size = 30_000_000L, dateModified = 1_700_000_000L + id,
                     data = "/storage/emulated/0/Music/${a.first}/${i + 1} $t.${if (id % 3 == 0) "mp3" else "flac"}",
                     title = t, artist = a.second, album = a.first, albumArtist = a.second, year = "2024", trackNumber = "${i + 1}",
@@ -93,7 +88,7 @@ abstract class Screens {
         }
     }
 
-    protected class Fakes(val all: List<Track>) : TrackRepository, PlaylistRepository, LyricsRepository, LyricsReader {
+    protected class Fakes(val all: List<Track>) : TrackRepository, PlaylistRepository {
         val lists = MutableStateFlow(
             listOf(
                 Playlist(LOVED, all.filterIndexed { i, _ -> i % 5 == 0 }),
@@ -108,22 +103,10 @@ abstract class Screens {
         override suspend fun updatePlaylistTrackList(playlist: Playlist, trackList: List<Track>) = lists.update { l -> l.map { if (it.name == playlist.name) it.copy(trackList = trackList) else it } }
         override suspend fun renamePlaylist(playlist: Playlist, name: String) = lists.update { l -> l.map { if (it.name == playlist.name) it.copy(name = name) else it } }
         override suspend fun deletePlaylist(playlist: Playlist) = lists.update { l -> l.filter { it.name != playlist.name } }
-        override fun getLyricsByUri(uri: String): Lyrics? = if (uri == all.first().uri.toString()) Lyrics(
-            uri, areFromRemote = false, synced = listOf(
-                0 to "We left the porch light on", 4000 to "for the hours that never came",
-                9000 to "and the lantern kept on burning", 14000 to "like it knew the way.",
-                19000 to "Slow weather, slow weather", 24000 to "carry me home",
-            ),
-        ) else null
-        override suspend fun insertLyrics(lyrics: Lyrics) {}
-        override suspend fun updateLyrics(lyrics: Lyrics) {}
-        override suspend fun deleteLyrics(lyrics: Lyrics) {}
-        override fun readFromTag(track: Track): Result<Lyrics?, DataError.Local> = Result.Error(DataError.Local.FailedToRead)
     }
 
     protected val outside = object : Outside {
         override fun pickFolder() {}
-        override fun pickLyrics() {}
         override fun pickPlaylist() {}
         override fun askForMusic() {}
     }
@@ -134,7 +117,7 @@ abstract class Screens {
         val settings = Settings(ctx)
         val vm = PlayerViewModel(
             savedPlayerState = SavedPlayerState(ctx), trackRepository = f, metadataProvider = OfflineMetadataProvider(),
-            lyricsProvider = OfflineLyricsProvider(), lyricsRepository = f, lyricsReader = f, playlistRepository = f,
+            playlistRepository = f,
             unsupportedArtworkEditFormats = emptyList(), settings = settings, musicScanner = MusicScanner(ctx, settings),
             equalizerController = EqualizerController(ctx),
         )
@@ -145,7 +128,7 @@ abstract class Screens {
         var left = ms
         while (left > 0) {
             rule.mainClock.advanceTimeBy(50)
-            shadowOf(android.os.Looper.getMainLooper()).idle()
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
             Thread.sleep(8)
             left -= 50
         }
@@ -186,29 +169,37 @@ class ScreensTest : Screens() {
         settle(100); shot("05a-opening", 0)
         settle(1500); shot("05-player")
 
-        rule.onNodeWithText("Lyrics").performClick(); settle(1200)
-        rule.runOnUiThread { vm.onEvent(PlayerScreenEvent.OnSeekTo(9500)) }
-        settle(1200); shot("06-lyrics")
-        rule.onNodeWithContentDescription("Close lyrics").performClick(); settle(900)
+        // what was taken out stays out
+        listOf("Lyrics", "Shuffle").forEach { rule.onAllNodesWithText(it).assertCountEquals(0) }
 
-        rule.onNodeWithText("Up next").performClick(); settle(1200); shot("07-up-next")
+        rule.onNodeWithText("Up next").performClick(); settle(1200); shot("06-up-next")
         rule.onNodeWithContentDescription("Close up next").performClick(); settle(900)
+        rule.onNodeWithContentDescription("Repeat, on").performClick(); settle(600)
+        rule.onNodeWithText("Repeat one").assertExists()
+        rule.onNodeWithText("Up next").performClick(); settle(1200); shot("07-repeating")
+        rule.onNodeWithContentDescription("Close up next").performClick(); settle(900)
+        rule.onNodeWithContentDescription("Song details").performClick(); settle(1200); shot("08-details")
+        rule.onNodeWithText("Quality").assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(900)
         rule.onNodeWithContentDescription("Close player").performClick(); settle(1500)
-        shot("08-closed")
 
         rule.onNodeWithContentDescription("More").performClick(); settle(900); shot("09-menu")
-        rule.onNodeWithText("Loved").performClick(); settle(1500); shot("12-loved")
+        rule.onNodeWithText("Sort by").performClick(); settle(1200); shot("10-sort")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(900)
+        rule.onNodeWithContentDescription("More").performClick(); settle(900)
+        rule.onNodeWithText("Loved").performClick(); settle(1500); shot("11-loved")
+        rule.onNodeWithText("Edit").performClick(); settle(900); shot("12-loved-edit")
+        rule.onNodeWithText("Done").performClick(); settle(600)
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
 
         rule.onNodeWithContentDescription("More").performClick(); settle(600)
-        rule.onNodeWithText("Settings").performClick(); settle(1200); shot("10-settings")
-        rule.onNodeWithText("Folders").performClick(); settle(1500); shot("11-folders")
+        rule.onNodeWithText("Settings").performClick(); settle(1200); shot("13-settings")
+        rule.onNodeWithText("Folders").performClick(); settle(1500); shot("14-folders")
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
 
-        rule.onNodeWithContentDescription("More").performClick(); settle(600)
-        rule.onNodeWithText("Search").performClick(); settle(900)
-        rule.onNodeWithContentDescription("Search").performTextInput("mara"); settle(1200); shot("15-search")
+        rule.onNodeWithText("Search").performClick(); settle(900); shot("15-search")
+        rule.onNodeWithContentDescription("Search").performTextInput("mara"); settle(1200); shot("15b-search-results")
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
 
         rule.onAllNodesWithText("Afterglow").onFirst().performTouchInput { longClick() }; settle(1200); shot("16-song-sheet")

@@ -1,82 +1,120 @@
-// yrs. music: modified from Lotus by dn0ne (GPL-3.0). Songs, Albums, Playlists.
+// Pearl: modified from Lotus by dn0ne (GPL-3.0). Songs, Albums, Playlists.
 package com.dn0ne.player.ui
 
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.border
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.vector.ImageVector
+import com.dn0ne.player.R
 import com.dn0ne.player.app.domain.track.Playlist
 import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.app.presentation.PlayerScreenEvent
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.min
 
 // ---------- shared rows and words ----------
 
+/** A symbol in a 48 dp place to press. Its visible edge sits a fixed step in, so symbols line up with words. */
 @Composable
-fun IconTap(icon: ImageVector, size: Dp, label: String, modifier: Modifier = Modifier, color: Color = Ink.White, box: Dp = 44.dp, onClick: () -> Unit) {
+fun IconTap(icon: ImageVector, label: String, modifier: Modifier = Modifier, color: Color = Ink.White, onClick: () -> Unit) {
     val h = rememberHaptics()
     Box(
         modifier
-            .size(box)
+            .size(48.dp)
             .semantics { contentDescription = label; role = Role.Button }
-            .press(shrink = true) { h.click(); onClick() },
-        contentAlignment = Alignment.Center,
-    ) { Glyph(icon, size, color) }
+            .press(shrink = true) { h.click(); onClick() }
+            .padding(start = ((48f - MARK) / 2f).dp),
+        contentAlignment = Alignment.CenterStart,
+    ) { Glyph(icon, color) }
+}
+
+/** The one header: a symbol on the left, a quiet name in the middle, a word or a symbol on the right. */
+@Composable
+fun Bar(title: String, start: @Composable () -> Unit = {}, end: @Composable () -> Unit = {}) {
+    Box(Modifier.fillMaxWidth().background(Ink.Black).statusBarsPadding().height(60.6.dp)) {
+        Box(Modifier.align(Alignment.CenterStart).padding(start = (24f - (48f - MARK) / 2f).dp)) { start() }
+        Txt(
+            title.uppercase(), Type.caps.copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 84.dp),
+        )
+        Box(Modifier.align(Alignment.CenterEnd)) { end() }
+    }
+}
+
+@Composable
+fun barHeight(): Dp = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() } + 60.6.dp
+
+/** The three dots at the end of a header. */
+@Composable
+fun BarDots(label: String, onClick: () -> Unit) =
+    IconTap(Glyph.More, label, Modifier.padding(end = (24f - (48f - MARK) / 2f).dp), onClick = onClick)
+
+/** A word at the end of a header, ending on the margin. */
+@Composable
+fun BarWord(text: String, color: Color, onClick: () -> Unit) {
+    val h = rememberHaptics()
+    val c by animateColorAsState(color, tween(160), label = "word")
+    Txt(
+        text, Type.act, color = { c },
+        modifier = Modifier
+            .semantics { role = Role.Button }
+            .press { h.click(); onClick() }
+            .padding(start = 20.dp, end = 24.dp, top = 15.dp, bottom = 15.dp),
+    )
+}
+
+/** Song over artist. Both lines have a set height, so a name in another alphabet can't push the other one. */
+@Composable
+fun Names(track: Track, modifier: Modifier = Modifier) {
+    // larger text needs all the room its letters ask for
+    val steady = LocalDensity.current.fontScale <= 1f
+    Column(modifier) {
+        Txt(track.name, Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (steady) Modifier.height(20.dp) else Modifier)
+        Spacer(Modifier.height(4.dp))
+        Txt(track.who, Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (steady) Modifier.height(18.dp) else Modifier)
+    }
 }
 
 @Composable
@@ -87,7 +125,7 @@ fun Act(text: String, modifier: Modifier = Modifier, color: Color = Ink.White, s
         modifier = modifier
             .semantics { role = Role.Button }
             .press { h.click(); onClick() }
-            .padding(vertical = 10.dp),
+            .padding(vertical = 14.dp),
     )
 }
 
@@ -122,13 +160,8 @@ fun SongRow(
             Cover(track, 50.dp, 7.dp)
             Spacer(Modifier.width(16.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Txt(track.name, Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (number == null) {
-                Spacer(Modifier.height(4.dp))
-                Txt(track.who, Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        if (number == null) Names(track, Modifier.weight(1f))
+        else Txt(track.name, Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (trailing != null) trailing() else {
             Spacer(Modifier.width(12.dp))
             Txt(clock(track.duration.toLong()), Type.time.copy(fontSize = 13.sp, color = if (playing) accent else Ink.Dim))
@@ -152,47 +185,31 @@ fun Quiet(title: String, body: String, modifier: Modifier = Modifier, actions: @
 
 @Composable
 fun Home(ui: Ui, bottom: Dp) {
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        // ultra-minimal: no logo, no tabs — only the menu, then the songs
-        Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp, end = 10.dp).height(44.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Spacer(Modifier.weight(1f))
-            IconTap(Glyph.More, 24.dp, "More") { ui.panel = Panel.Menu }
-        }
-        Box(Modifier.weight(1f)) { SongsPage(ui, bottom) }
-    }
-}
-
-// ---------- Songs ----------
-
-@Composable
-private fun SongsPage(ui: Ui, bottom: Dp) {
     val tracks by ui.vm.trackList.collectAsState()
     val state by ui.calm.collectAsState()
+    if (tracks.isEmpty()) { EmptyLibrary(ui); return }
     val everything = remember(tracks) { Playlist(name = null, trackList = tracks) }
-
-    if (tracks.isEmpty()) {
-        EmptyLibrary(ui)
-        return
-    }
-    LazyColumn(state = ui.songs, contentPadding = PaddingValues(bottom = bottom), modifier = Modifier.fillMaxSize()) {
-        item(key = "head", contentType = "head") {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Meta(songs(tracks.size))
-                Spacer(Modifier.weight(1f))
-                Act("Play") { ui.vm.playAll(everything, shuffle = false) }
-                Spacer(Modifier.width(22.dp))
-                Act("Shuffle", color = Ink.Mute) { ui.vm.playAll(everything, shuffle = true) }
-            }
+    Column(Modifier.fillMaxSize()) {
+        Box {
+            Bar("", end = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Act("Search") { ui.go(Page.Search) }
+                    Spacer(Modifier.width(8.dp))
+                    BarDots("More") { ui.panel = Panel.Menu }
+                }
+            })
+            val count = songs(tracks.size)
+            val air = with(LocalDensity.current) { bearing(count, Type.meta, R.font.inter_semibold).first.toDp() }
+            Meta(count, Modifier.align(Alignment.BottomStart).padding(start = 24.dp - air).height(60.6.dp).wrapContentHeight())
         }
-        items(tracks, key = { it.uri.toString() }, contentType = { "song" }) { t ->
-            SongRow(
-                t, playing = state.currentTrack?.uri == t.uri,
-                onClick = { ui.vm.onEvent(PlayerScreenEvent.OnTrackClick(t, everything)) },
-                onLong = { ui.panel = Panel.Song(t) },
-            )
+        LazyColumn(state = ui.songs, contentPadding = PaddingValues(top = 3.dp, bottom = bottom), modifier = Modifier.fillMaxSize()) {
+            items(tracks, key = { it.uri.toString() }, contentType = { "song" }) { t ->
+                SongRow(
+                    t, playing = state.currentTrack?.uri == t.uri,
+                    onClick = { ui.vm.onEvent(PlayerScreenEvent.OnTrackClick(t, everything)) },
+                    onLong = { ui.panel = Panel.Song(t) },
+                )
+            }
         }
     }
 }
@@ -203,12 +220,21 @@ private fun EmptyLibrary(ui: Ui) {
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(1600); settled = true }
     if (!settled) return
-    Quiet(
-        "No music yet",
-        "yrs. music plays the songs saved on this phone. Put some in your Music folder, or choose the folders it should look in.",
-    ) {
+    Words("No music yet", "Put songs in your Music folder, or choose the folders to look in.") {
         Act("Choose folders", color = LocalAccent.current) { ui.go(Page.Folders) }
         Act("Look again", color = Ink.Mute) { ui.vm.refreshLibrary() }
+    }
+}
+
+/** A page with nothing on it but a sentence, resting low where the thumb is. */
+@Composable
+fun Words(title: String, body: String, actions: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 128.dp), verticalArrangement = Arrangement.Bottom) {
+        Txt(title, Type.big)
+        Spacer(Modifier.height(10.dp))
+        Txt(body, Type.body, modifier = Modifier.widthIn(max = 330.dp))
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) { actions() }
     }
 }
 

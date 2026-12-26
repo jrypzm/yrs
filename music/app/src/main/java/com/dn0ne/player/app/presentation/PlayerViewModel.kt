@@ -9,18 +9,14 @@ import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.dn0ne.player.EqualizerController
 import com.dn0ne.player.R
-import com.dn0ne.player.app.data.LyricsReader
 import com.dn0ne.player.app.data.SavedPlayerState
-import com.dn0ne.player.app.data.remote.lyrics.LyricsProvider
 import com.dn0ne.player.app.data.remote.metadata.MetadataProvider
-import com.dn0ne.player.app.data.repository.LyricsRepository
 import com.dn0ne.player.app.data.repository.PlaylistRepository
 import com.dn0ne.player.app.data.repository.TrackRepository
-import com.dn0ne.player.app.domain.lyrics.Lyrics
-import com.dn0ne.player.app.domain.lyrics.toSyncedLyrics
 import com.dn0ne.player.app.domain.metadata.Metadata
 import com.dn0ne.player.app.domain.playback.PlaybackMode
 import com.dn0ne.player.app.domain.result.DataError
@@ -36,7 +32,6 @@ import com.dn0ne.player.app.presentation.components.snackbar.SnackbarController
 import com.dn0ne.player.app.presentation.components.snackbar.SnackbarEvent
 import com.dn0ne.player.app.presentation.components.trackinfo.ChangesSheetState
 import com.dn0ne.player.app.presentation.components.trackinfo.InfoSearchSheetState
-import com.dn0ne.player.app.presentation.components.trackinfo.LyricsControlSheetState
 import com.dn0ne.player.app.presentation.components.trackinfo.ManualInfoEditSheetState
 import com.dn0ne.player.app.presentation.components.trackinfo.TrackInfoSheetState
 import com.dn0ne.player.core.data.MusicScanner
@@ -49,13 +44,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 const val LOVED = "Loved"
 
@@ -63,9 +60,6 @@ class PlayerViewModel(
     private val savedPlayerState: SavedPlayerState,
     private val trackRepository: TrackRepository,
     private val metadataProvider: MetadataProvider,
-    private val lyricsProvider: LyricsProvider,
-    private val lyricsRepository: LyricsRepository,
-    private val lyricsReader: LyricsReader,
     private val playlistRepository: PlaylistRepository,
     private val unsupportedArtworkEditFormats: List<String>,
     val settings: Settings,
@@ -200,7 +194,6 @@ class PlayerViewModel(
     private val _infoSearchSheetState = MutableStateFlow(InfoSearchSheetState())
     private val _changesSheetState = MutableStateFlow(ChangesSheetState())
     private val _manualInfoEditSheetState = MutableStateFlow(ManualInfoEditSheetState())
-    private val _lyricsControlSheetState = MutableStateFlow(LyricsControlSheetState())
     private val _trackInfoSheetState = MutableStateFlow(
         TrackInfoSheetState(
             showRisksOfMetadataEditingDialog = !settings.areRisksOfMetadataEditingAccepted
@@ -210,19 +203,16 @@ class PlayerViewModel(
         _trackInfoSheetState,
         _infoSearchSheetState,
         _changesSheetState,
-        _manualInfoEditSheetState,
-        _lyricsControlSheetState
+        _manualInfoEditSheetState
     ) { trackInfoSheetState,
         infoSearchSheetState,
         changesSheetState,
-        manualInfoEditSheetState,
-        lyricsControlSheetState ->
+        manualInfoEditSheetState ->
 
         trackInfoSheetState.copy(
             infoSearchSheetState = infoSearchSheetState,
             changesSheetState = changesSheetState,
             manualInfoEditSheetState = manualInfoEditSheetState,
-            lyricsControlSheetState = lyricsControlSheetState
         )
     }
         .stateIn(
@@ -238,89 +228,21 @@ class PlayerViewModel(
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            while (true) {
+            readTracks()
+            // yrs. music: read again only when the phone says something changed, or when asked
+            // (after setup, a folder change or a scan). The pause gathers a burst into one read.
+            merge(_reread.receiveAsFlow(), trackRepository.changes()).conflate().collect {
+                delay(400)
                 readTracks()
-                // yrs. music: wake early when asked (after setup, a folder change or a scan)
-                withTimeoutOrNull(5000L) { _reread.receive() }
             }
         }
 
         viewModelScope.launch {
-            while (player == null) delay(500L)
-
-            val playlist = savedPlayerState.playlist
-            playlist?.let { playlist ->
-                val trackMediaItem = player?.currentMediaItem ?: savedPlayerState.track?.mediaItem
-                val index = playlist.trackList.indexOfFirst { trackMediaItem == it.mediaItem }
-                val track = playlist.trackList.getOrNull(index)
-
-                if (player?.mediaItemCount == 0) {
-                    player?.addMediaItems(playlist.trackList.fastMap { it.mediaItem })
-                    if (index >= 0) {
-                        player?.seekTo(index, 0L)
-                    }
-                }
-
-                _playbackState.update {
-                    it.copy(
-                        playlist = playlist,
-                        currentTrack = track,
-                        isPlaying = player!!.isPlaying,
-                        position = player!!.currentPosition
-                    )
-                }
-
-                if (player!!.isPlaying) {
-                    positionUpdateJob = startPositionUpdate()
-                }
-            }
-
-            val playbackMode = savedPlayerState.playbackMode
-            setPlayerPlaybackMode(playbackMode)
-            _playbackState.update {
-                it.copy(
-                    playbackMode = playbackMode
-                )
-            }
-
-            player?.addListener(
-                object : Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        _playbackState.update {
-                            it.copy(
-                                isPlaying = isPlaying
-                            )
-                        }
-
-                        positionUpdateJob?.cancel()
-                        if (isPlaying) {
-                            positionUpdateJob = startPositionUpdate()
-                        }
-                    }
-
-                    override fun onMediaItemTransition(
-                        mediaItem: MediaItem?,
-                        reason: Int
-                    ) {
-                        _playbackState.update {
-                            it.copy(
-                                currentTrack = it.playlist?.trackList?.fastFirstOrNull {
-                                    it.mediaItem == mediaItem
-                                }.also { savedPlayerState.track = it },
-                                position = 0L
-                            )
-                        }
-
-                        if (_playbackState.value.isLyricsSheetExpanded) {
-                            loadLyrics()
-                        }
-
-                        positionUpdateJob?.cancel()
-                        positionUpdateJob = startPositionUpdate()
-                    }
-                }
-            )
-
+            while (player == null) delay(100)
+            val player = player ?: return@launch
+            setPlaybackMode(savedPlayerState.playbackMode)
+            player.addListener(listener)
+            wakeUp(player)
         }
 
         viewModelScope.launch {
@@ -350,35 +272,92 @@ class PlayerViewModel(
         }
     }
 
-    /** Read the library again now instead of at the next five-second tick. */
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _playbackState.update { it.copy(isPlaying = isPlaying, position = player?.currentPosition ?: it.position) }
+            startPositionUpdate()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val at = player?.currentMediaItemIndex ?: -1
+            _playbackState.update { state ->
+                val list = state.playlist?.trackList.orEmpty()
+                val track = mediaItem?.let { item ->
+                    list.getOrNull(at)?.takeIf { it.mediaItem.mediaId == item.mediaId }
+                        ?: list.fastFirstOrNull { it.mediaItem.mediaId == item.mediaId }
+                }
+                state.copy(currentTrack = track, position = player?.currentPosition ?: 0L)
+            }
+            startPositionUpdate()
+        }
+
+        // the service steps over the file; this only says why the song changed
+        override fun onPlayerError(error: PlaybackException) {
+            viewModelScope.launch { SnackbarController.sendEvent(SnackbarEvent(message = R.string.song_cannot_be_played)) }
+        }
+    }
+
+    /** Pick up where the last visit ended: the same queue, the same song, the same moment. */
+    private suspend fun wakeUp(player: Player) {
+        val saved = withContext(Dispatchers.IO) { savedPlayerState.read() }
+        val library = _trackList.first { it.isNotEmpty() }
+        // a song was chosen while the library was still being read
+        if (_playbackState.value.playlist != null) return
+        val byId = HashMap<String, Track>(library.size * 2)
+        library.fastForEach { byId[it.mediaItem.mediaId] = it }
+
+        if (player.mediaItemCount == 0) {
+            val byUri = library.associateBy { it.uri.toString() }
+            val list = saved?.uris.orEmpty().mapNotNull { byUri[it] }
+            if (saved == null || list.isEmpty()) return
+            val found = list.indexOfFirst { it.uri.toString() == saved.current }
+            val index = found.coerceAtLeast(0)
+            val position = if (found >= 0) saved.position.coerceIn(0L, list[index].duration.toLong()) else 0L
+            _playbackState.update { it.copy(playlist = Playlist(saved.name, list), currentTrack = list[index], position = position) }
+            player.setMediaItems(list.fastMap { it.mediaItem }, index, position)
+        } else {
+            // the music kept going without the screen: follow the player, not the note
+            for (i in player.mediaItemCount - 1 downTo 0) {
+                if (player.getMediaItemAt(i).mediaId !in byId) player.removeMediaItem(i)
+            }
+            val list = (0 until player.mediaItemCount).mapNotNull { byId[player.getMediaItemAt(it).mediaId] }
+            _playbackState.update {
+                it.copy(
+                    playlist = Playlist(saved?.name, list), currentTrack = list.getOrNull(player.currentMediaItemIndex),
+                    isPlaying = player.isPlaying, position = player.currentPosition,
+                )
+            }
+            startPositionUpdate()
+        }
+    }
+
+    private var saveJob: Job? = null
+
+    /** Moving a song sends many small steps; the queue is written once they stop. */
+    private fun saveQueue() {
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(500)
+            val list = _playbackState.value.playlist
+            withContext(Dispatchers.IO) { savedPlayerState.saveQueue(list) }
+        }
+    }
+
+    private val _visible = MutableStateFlow(true)
+
+    /** Nobody is looking: stop following the song's position. */
+    fun setVisible(value: Boolean) { _visible.value = value }
+
+    /** Read the library again now. */
     fun rereadLibrary() { _reread.trySend(Unit) }
 
-    private suspend fun readTracks() {
+    private fun readTracks() {
         val tracks = trackRepository.getTracks()
-
-                if (_trackList.value.size != tracks.size || !_trackList.value.containsAll(tracks)) {
-                    _trackList.update {
-                        tracks.sortedBy(_trackSort.value, _trackSortOrder.value)
-                    }
-
-                    if (_trackInfoSheetState.value.track != null) {
-                        _trackInfoSheetState.update {
-                            it.copy(
-                                track = _trackList.value.fastFirstOrNull { track -> it.track?.uri == track.uri }
-                            )
-                        }
-
-                        _playbackState.update {
-                            PlaybackState()
-                        }
-
-                        withContext(Dispatchers.Main) {
-                            player?.stop()
-                            player?.clearMediaItems()
-                        }
-                    }
-
-                }
+        val now = _trackList.value
+        val known = HashMap<Uri, Track>(now.size * 2)
+        now.fastForEach { known[it.uri] = it }
+        if (now.size == tracks.size && tracks.all { known[it.uri] == it }) return
+        _trackList.update { tracks.sortedBy(_trackSort.value, _trackSortOrder.value) }
     }
 
     fun onEvent(event: PlayerScreenEvent) {
@@ -386,31 +365,18 @@ class PlayerViewModel(
         when (event) {
             is OnTrackClick -> {
                 player?.let { player ->
-                    if (_playbackState.value.playlist != event.playlist) {
-                        player.clearMediaItems()
-                        player.addMediaItems(
-                            event.playlist.trackList.fastMap { track -> track.mediaItem }
-                        )
-                        player.prepare()
-                    }
-                    player.seekTo(
-                        event.playlist.trackList.indexOfFirst { it == event.track },
-                        0L
-                    )
-                    player.play()
-
+                    val index = event.playlist.trackList.indexOfFirst { it.uri == event.track.uri }
+                    if (index < 0) return
+                    val same = _playbackState.value.playlist == event.playlist && player.mediaItemCount == event.playlist.trackList.size
                     _playbackState.update {
-                        it.copy(
-                            playlist = event.playlist,
-                            currentTrack = event.track,
-                            position = 0
-                        )
+                        it.copy(playlist = event.playlist, currentTrack = event.playlist.trackList[index], position = 0)
                     }
-
-                    viewModelScope.launch(Dispatchers.IO) {
-                        savedPlayerState.playlist = event.playlist
-                        savedPlayerState.track = event.track
-                    }
+                    if (same) player.seekTo(index, 0L)
+                    else player.setMediaItems(event.playlist.trackList.fastMap { track -> track.mediaItem }, index, 0L)
+                    player.prepare()
+                    player.play()
+                    savedPlayerState.saveMoment(event.track.uri.toString(), 0L)
+                    if (!same) saveQueue()
                 }
             }
 
@@ -424,6 +390,9 @@ class PlayerViewModel(
                 player?.let { player ->
                     if (player.currentMediaItem == null) return
 
+                    // after a restart, an unplayable file or the end of the queue there is nothing loaded
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
                     player.play()
                 }
             }
@@ -472,46 +441,17 @@ class PlayerViewModel(
                     )
                 }
 
-                viewModelScope.launch(Dispatchers.IO) {
-                    savedPlayerState.playlist = null
-                    savedPlayerState.track = null
-                }
+                saveQueue()
             }
 
-            OnPlaybackModeClick -> {
-                val newPlaybackMode = _playbackState.value.playbackMode.let {
-                    PlaybackMode.entries.nextAfterOrNull(it.ordinal)
-                }
-                newPlaybackMode?.let { mode ->
-                    setPlayerPlaybackMode(mode)
-                    _playbackState.update {
-                        it.copy(
-                            playbackMode = mode
-                        )
-                    }
-                    savedPlayerState.playbackMode = mode
-                }
-            }
+            OnPlaybackModeClick -> setPlaybackMode(_playbackState.value.playbackMode.next)
 
             is OnPlayerExpandedChange -> {
                 _playbackState.update {
                     it.copy(
-                        isPlayerExpanded = event.isExpanded,
-                        isLyricsSheetExpanded = false
+                        isPlayerExpanded = event.isExpanded
                     )
                 }
-            }
-
-            is OnLyricsSheetExpandedChange -> {
-                _playbackState.update {
-                    it.copy(
-                        isLyricsSheetExpanded = event.isExpanded
-                    )
-                }
-            }
-
-            OnLyricsClick -> {
-                loadLyrics()
             }
 
             is OnRemoveFromQueueClick -> {
@@ -535,15 +475,12 @@ class PlayerViewModel(
                     if (_playbackState.value.playlist?.trackList?.isEmpty() == true) {
                         _playbackState.update {
                             it.copy(
-                                isPlayerExpanded = false,
-                                isLyricsSheetExpanded = false
+                                isPlayerExpanded = false
                             )
                         }
                     }
 
-                    viewModelScope.launch(Dispatchers.IO) {
-                        savedPlayerState.playlist = _playbackState.value.playlist
-                    }
+                    saveQueue()
                 }
             }
 
@@ -561,20 +498,16 @@ class PlayerViewModel(
                         )
                     }
 
-                    viewModelScope.launch(Dispatchers.IO) {
-                        savedPlayerState.playlist = _playbackState.value.playlist
-                    }
+                    saveQueue()
                 }
             }
 
             is OnPlayNextClick -> {
-                if (_playbackState.value.currentTrack == event.track) return
+                if (_playbackState.value.currentTrack?.uri == event.track.uri) return
 
                 _playbackState.value.playlist?.let { playlist ->
-                    val trackIndex = playlist.trackList.indexOf(event.track)
-                    val currentTrackIndex = _playbackState.value.currentTrack?.let {
-                        playlist.trackList.indexOf(it)
-                    } ?: 0
+                    val trackIndex = playlist.trackList.indexOfFirst { it.uri == event.track.uri }
+                    val currentTrackIndex = player?.currentMediaItemIndex ?: 0
 
                     if (trackIndex >= 0) {
                         // yrs. music: land right after the playing song, from either side.
@@ -619,16 +552,14 @@ class PlayerViewModel(
                     )
                 }
 
-                viewModelScope.launch(Dispatchers.IO) {
-                    savedPlayerState.playlist = _playbackState.value.playlist
-                }
+                saveQueue()
             }
 
             is OnAddToQueueClick -> {
                 event.tracks.fastForEach { track ->
-                    if (_playbackState.value.currentTrack != track) {
+                    if (_playbackState.value.currentTrack?.uri != track.uri) {
                         _playbackState.value.playlist?.let { playlist ->
-                            val trackIndex = playlist.trackList.indexOf(track)
+                            val trackIndex = playlist.trackList.indexOfFirst { it.uri == track.uri }
 
                             if (trackIndex < 0) {
                                 player?.let { player ->
@@ -660,9 +591,7 @@ class PlayerViewModel(
                     }
                 }
 
-                viewModelScope.launch(Dispatchers.IO) {
-                    savedPlayerState.playlist = _playbackState.value.playlist
-                }
+                saveQueue()
             }
 
             is OnViewTrackInfoClick -> {
@@ -1105,200 +1034,6 @@ class PlayerViewModel(
                 }
             }
 
-            OnLyricsControlClick -> {
-                viewModelScope.launch(Dispatchers.IO) {
-                    val track = _trackInfoSheetState.value.track ?: return@launch
-
-                    val lyricsFromRepository = lyricsRepository.getLyricsByUri(track.uri.toString())
-                    var lyricsFromTag: Lyrics? = readLyricsFromTag(track)
-
-                    _lyricsControlSheetState.update {
-                        it.copy(
-                            lyricsFromTag = lyricsFromTag,
-                            lyricsFromRepository = lyricsFromRepository
-                        )
-                    }
-                }
-            }
-
-            OnDeleteLyricsClick -> {
-                viewModelScope.launch {
-                    _lyricsControlSheetState.value.lyricsFromRepository?.let {
-                        lyricsRepository.deleteLyrics(it)
-                    }
-                }
-
-                _lyricsControlSheetState.update {
-                    it.copy(
-                        lyricsFromRepository = null
-                    )
-                }
-
-                _playbackState.update {
-                    it.copy(
-                        lyrics = null
-                    )
-                }
-            }
-
-            OnCopyLyricsFromTagClick -> {
-                _lyricsControlSheetState.value.lyricsFromTag?.let { lyrics ->
-                    viewModelScope.launch {
-                        lyricsRepository.insertLyrics(lyrics)
-                    }
-
-                    _lyricsControlSheetState.update {
-                        it.copy(
-                            lyricsFromRepository = lyrics
-                        )
-                    }
-
-                    _playbackState.update {
-                        it.copy(
-                            lyrics = null
-                        )
-                    }
-                }
-            }
-
-            OnWriteLyricsToTagClick -> {
-                val track = _trackInfoSheetState.value.track ?: return
-
-                _lyricsControlSheetState.value.lyricsFromRepository?.let { lyrics ->
-                    val plain = lyrics.plain?.joinToString("\n")
-                        ?: return
-
-                    viewModelScope.launch {
-                        _lyricsControlSheetState.update {
-                            it.copy(
-                                isWritingToTag = true
-                            )
-                        }
-                        _pendingMetadata.send(
-                            track to Metadata(lyrics = plain)
-                        )
-
-                        delay(5000)
-
-                        val fromTag = readLyricsFromTag(track)
-                        _lyricsControlSheetState.update {
-                            it.copy(
-                                lyricsFromTag = fromTag,
-                                isWritingToTag = false
-                            )
-                        }
-                    }
-                }
-            }
-
-            OnFetchLyricsFromRemoteClick -> {
-                val track = _trackInfoSheetState.value.track ?: return
-                viewModelScope.launch {
-                    _lyricsControlSheetState.update {
-                        it.copy(
-                            isFetchingFromRemote = true
-                        )
-                    }
-                    val lyrics = fetchLyrics(track)
-
-                    _lyricsControlSheetState.update {
-                        it.copy(
-                            lyricsFromRepository = lyrics ?: it.lyricsFromRepository,
-                            isFetchingFromRemote = false
-                        )
-                    }
-
-                    _playbackState.update {
-                        it.copy(
-                            lyrics = null
-                        )
-                    }
-                }
-            }
-
-            OnPublishLyricsOnRemoteClick -> {
-                val track = _trackInfoSheetState.value.track ?: return
-
-                if (
-                    track.title == null ||
-                    track.artist == null ||
-                    track.album == null ||
-                    track.artist == "<unknown>" ||
-                    track.title.contains(".mp3")
-                ) {
-                    viewModelScope.launch {
-                        SnackbarController.sendEvent(
-                            SnackbarEvent(
-                                message = R.string.unable_to_publish
-                            )
-                        )
-                    }
-                    return
-                }
-
-                _lyricsControlSheetState.value.lyricsFromRepository?.let { lyrics ->
-                    viewModelScope.launch(Dispatchers.IO) {
-                        _lyricsControlSheetState.update {
-                            it.copy(
-                                isPublishingOnRemote = true
-                            )
-                        }
-
-                        val result = lyricsProvider.postLyrics(track, lyrics)
-                        when (result) {
-                            is Result.Success -> {
-                                SnackbarController.sendEvent(
-                                    SnackbarEvent(
-                                        message = R.string.published_successfully
-                                    )
-                                )
-                            }
-
-                            is Result.Error -> {
-                                when (result.error) {
-                                    DataError.Network.BadRequest -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.unable_to_publish
-                                            )
-                                        )
-                                    }
-
-                                    DataError.Network.ParseError -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.failed_to_parse_response
-                                            )
-                                        )
-                                    }
-
-                                    DataError.Network.NoInternet -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.no_internet
-                                            )
-                                        )
-                                    }
-
-                                    else -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.unknown_error_occurred
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        _lyricsControlSheetState.update {
-                            it.copy(
-                                isPublishingOnRemote = false
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1325,148 +1060,25 @@ class PlayerViewModel(
         rereadLibrary()
     }
 
-    fun onLyricsPicked(lyrics: String) {
-        _trackInfoSheetState.value.track?.let { track ->
-            val lyrics = try {
-                val syncedLyrics = lyrics.toSyncedLyrics()
-
-                Lyrics(
-                    uri = track.uri.toString(),
-                    synced = syncedLyrics,
-                    plain = syncedLyrics.map { it.second },
-                    areFromRemote = false
-                )
-            } catch (_: IllegalArgumentException) {
-                Lyrics(
-                    uri = track.uri.toString(),
-                    plain = lyrics.split('\n'),
-                    areFromRemote = false
-                )
-            }
-            viewModelScope.launch {
-                lyricsRepository.insertLyrics(lyrics)
-            }
-
-            _lyricsControlSheetState.update {
-                it.copy(
-                    lyricsFromRepository = lyrics
-                )
-            }
-        }
-    }
-
-    private fun startPositionUpdate(): Job {
-        return viewModelScope.launch {
-            player?.let { player ->
-                while (_playbackState.value.isPlaying) {
-                    _playbackState.update {
-                        it.copy(
-                            position = player.currentPosition
-                        )
-                    }
-                    delay(50)
-                }
+    private fun startPositionUpdate() {
+        positionUpdateJob?.cancel()
+        val player = player ?: return
+        if (!player.isPlaying) return
+        positionUpdateJob = viewModelScope.launch {
+            while (player.isPlaying) {
+                _visible.first { it }
+                _playbackState.update { it.copy(position = player.currentPosition) }
+                delay(250)
             }
         }
     }
 
     private fun setPlayerPlaybackMode(playbackMode: PlaybackMode) {
-        when (playbackMode) {
-            PlaybackMode.Repeat -> {
-                player?.repeatMode = Player.REPEAT_MODE_ALL
-                player?.shuffleModeEnabled = false
-            }
-
-            PlaybackMode.RepeatOne -> {
-                player?.repeatMode = Player.REPEAT_MODE_ONE
-                player?.shuffleModeEnabled = false
-            }
-
-            PlaybackMode.Shuffle -> {
-                player?.repeatMode = Player.REPEAT_MODE_ALL
-                player?.shuffleModeEnabled = true
-            }
-
-            PlaybackMode.Off -> {
-                player?.repeatMode = Player.REPEAT_MODE_OFF
-                player?.shuffleModeEnabled = false
-            }
-
-            PlaybackMode.ShuffleOnce -> {
-                player?.repeatMode = Player.REPEAT_MODE_OFF
-                player?.shuffleModeEnabled = true
-            }
-        }
-    }
-
-    // yrs. music: lyrics come only from this phone. A saved copy, then a .lrc file
-    // beside the song, then the song's own tag. A miss is quiet: the lyrics page
-    // says so itself.
-    private fun readLyricsFromTag(track: Track): Lyrics? =
-        (lyricsReader.readFromTag(track) as? Result.Success)?.data
-
-    @Suppress("UNUSED_PARAMETER")
-    private suspend fun fetchLyrics(track: Track): Lyrics? = null
-
-    private fun readLyricsFromFile(track: Track): Lyrics? = try {
-        val base = track.data.substringBeforeLast('.')
-        val file = listOf("$base.lrc", "$base.LRC", "$base.txt").map { java.io.File(it) }
-            .firstOrNull { it.isFile && it.length() in 1..512_000 }
-        file?.readText()?.let { parseLyrics(track, it) }
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun parseLyrics(track: Track, text: String): Lyrics? {
-        val clean = text.replace("\r", "").trim()
-        if (clean.isEmpty()) return null
-        return try {
-            val synced = clean.toSyncedLyrics()
-            Lyrics(uri = track.uri.toString(), synced = synced, plain = synced.map { it.second }, areFromRemote = false)
-        } catch (_: Exception) {
-            Lyrics(uri = track.uri.toString(), plain = clean.split('\n'), areFromRemote = false)
-        }
-    }
-
-    private fun loadLyrics() {
-        _playbackState.value.currentTrack?.let { currentTrack ->
-            if (currentTrack.uri.toString() == _playbackState.value.lyrics?.uri) return
-
-            viewModelScope.launch {
-                _playbackState.update { it.copy(lyrics = null, isLoadingLyrics = true) }
-
-                val lyrics: Lyrics? = try {
-                    lyricsRepository.getLyricsByUri(currentTrack.uri.toString())
-                        ?: withContext(Dispatchers.IO) {
-                            readLyricsFromFile(currentTrack) ?: readLyricsFromTag(currentTrack)
-                        }
-                } catch (_: Exception) {
-                    null
-                }
-
-                _playbackState.update {
-                    if (it.currentTrack?.uri != currentTrack.uri) it
-                    else it.copy(lyrics = lyrics, isLoadingLyrics = false)
-                }
-            }
-        }
-    }
-
-    /** Lyrics the listener chose from a file, for the song that is playing. */
-    fun importLyrics(text: String) {
-        val track = _playbackState.value.currentTrack ?: return
-        val lyrics = parseLyrics(track, text) ?: return
-        viewModelScope.launch {
-            lyricsRepository.insertLyrics(lyrics)
-            _playbackState.update { if (it.currentTrack?.uri == track.uri) it.copy(lyrics = lyrics, isLoadingLyrics = false) else it }
-        }
-    }
-
-    fun forgetLyrics() {
-        val lyrics = _playbackState.value.lyrics ?: return
-        viewModelScope.launch {
-            lyricsRepository.deleteLyrics(lyrics)
-            _playbackState.update { it.copy(lyrics = null) }
+        player?.shuffleModeEnabled = false
+        player?.repeatMode = when (playbackMode) {
+            PlaybackMode.RepeatOne -> Player.REPEAT_MODE_ONE
+            PlaybackMode.Off, PlaybackMode.RetiredShuffleOnce -> Player.REPEAT_MODE_OFF
+            PlaybackMode.Repeat, PlaybackMode.RetiredShuffle -> Player.REPEAT_MODE_ALL
         }
     }
 
@@ -1483,13 +1095,9 @@ class PlayerViewModel(
         }
     }
 
-    /** Play a list from the top, or shuffled. */
-    fun playAll(playlist: Playlist, shuffle: Boolean) {
-        if (playlist.trackList.isEmpty()) return
-        val now = _playbackState.value.playbackMode
-        val mode = PlaybackMode.of(shuffle, now.repeat.let { if (shuffle && it == com.dn0ne.player.app.domain.playback.Repeat.One) com.dn0ne.player.app.domain.playback.Repeat.All else it })
-        setPlaybackMode(mode)
-        val first = if (shuffle) playlist.trackList.random() else playlist.trackList.first()
+    /** Play a list from the top. */
+    fun playAll(playlist: Playlist) {
+        val first = playlist.trackList.firstOrNull() ?: return
         onEvent(OnTrackClick(first, playlist))
     }
 
@@ -1508,7 +1116,7 @@ class PlayerViewModel(
         _playbackState.update {
             it.copy(playlist = it.playlist?.copy(trackList = it.playlist.trackList.take(index + 1)))
         }
-        viewModelScope.launch(Dispatchers.IO) { savedPlayerState.playlist = _playbackState.value.playlist }
+        saveQueue()
     }
 
     fun refreshLibrary() {
@@ -1539,13 +1147,5 @@ class PlayerViewModel(
                 )
             )
         }
-    }
-
-    /**
-     * Returns next element after [index]. If next element index is out of bounds returns first element.
-     * If index is negative returns `null`
-     */
-    private fun <T> List<T>.nextAfterOrNull(index: Int): T? {
-        return getOrNull((index + 1) % size)
     }
 }

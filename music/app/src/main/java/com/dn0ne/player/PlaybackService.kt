@@ -6,17 +6,19 @@ import android.content.Intent
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.audiofx.Equalizer
-import android.os.CountDownTimer
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
-import androidx.compose.ui.util.fastForEach
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.dn0ne.player.app.data.SavedPlayerState
 import com.dn0ne.player.core.data.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -135,9 +137,6 @@ class EqualizerController(context: Context) {
         equalizer = Equalizer(Int.MAX_VALUE, audioSessionId).apply {
             enabled = true
 
-            (0 until numberOfBands).forEach {
-                println("BAND FREQ RANGE: ${getBandFreqRange(it.toShort()).joinToString("..")}")
-            }
             _settings.bandLevels?.forEachIndexed { band, level ->
                 setBandLevel(band.toShort(), level)
             }
@@ -210,6 +209,23 @@ class EqualizerController(context: Context) {
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private val equalizerController = get<EqualizerController>()
+    private val saved = get<SavedPlayerState>()
+    private val handler = Handler(Looper.getMainLooper())
+    private var broken = 0
+
+    /** Remember the moment now and then, so even a sudden stop loses only seconds. */
+    private val keep = object : Runnable {
+        override fun run() {
+            saveMoment()
+            if (mediaSession?.player?.isPlaying == true) handler.postDelayed(this, KEEP_MS)
+        }
+    }
+
+    private fun saveMoment() {
+        val player = mediaSession?.player ?: return
+        val uri = player.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() } ?: return
+        saved.saveMoment(uri, player.currentPosition)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -236,10 +252,24 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         })
+        player.addListener(object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY)) {
+                    saveMoment()
+                    handler.removeCallbacks(keep)
+                    if (p.isPlaying) { broken = 0; handler.postDelayed(keep, KEEP_MS) }
+                }
+            }
 
-        SleepTimer.addOnFinishCallback {
-            player.stop()
-        }
+            // A file that can't be played: step over it instead of falling silent, but never circle forever.
+            override fun onPlayerError(error: PlaybackException) {
+                Log.w("PlaybackService", "Could not play ${player.currentMediaItem?.mediaId}", error)
+                if (++broken > MAX_BROKEN || !player.hasNextMediaItem()) return
+                player.seekToNextMediaItem()
+                player.prepare()
+                player.play()
+            }
+        })
 
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -258,7 +288,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player!!
+        saveMoment()
+        val player = mediaSession?.player ?: return
 
         if (!player.playWhenReady
             || player.mediaItemCount == 0
@@ -269,8 +300,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        saveMoment()
+        handler.removeCallbacks(keep)
         equalizerController.releaseEqualizer()
-        SleepTimer.stop()
         mediaSession?.run {
             player.release()
             release()
@@ -282,45 +314,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
 
-}
-
-object SleepTimer {
-    var timer: CountDownTimer? = null
-    private val finishCallbacks = mutableListOf<() -> Unit>()
-
-    private val _minutesLeft = MutableStateFlow(1)
-    val minutesLeft = _minutesLeft.asStateFlow()
-    fun updateMinutesLeft(value: Int) {
-        _minutesLeft.update { value }
-    }
-
-    private val _isRunning = MutableStateFlow(false)
-    val isRunning = _isRunning.asStateFlow()
-
-    fun start() {
-        stop()
-        timer = object : CountDownTimer(_minutesLeft.value.toLong() * 60000L, 60000L) {
-            override fun onTick(millisUntilFinished: Long) {
-                _minutesLeft.update { millisUntilFinished.toInt() / 60000 + 1 }
-            }
-
-            override fun onFinish() {
-                finishCallbacks.fastForEach { it.invoke() }
-                _isRunning.update { false }
-            }
-
-        }.start()
-
-        _isRunning.update { true }
-    }
-
-    fun stop() {
-        timer?.cancel()
-
-        _isRunning.update { false }
-    }
-
-    fun addOnFinishCallback(callback: () -> Unit) {
-        finishCallbacks += callback
+    private companion object {
+        const val KEEP_MS = 10_000L
+        const val MAX_BROKEN = 5
     }
 }
