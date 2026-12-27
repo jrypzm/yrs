@@ -65,12 +65,22 @@ func col(_ c: [UInt32]) -> Colour.RGB { Colour.pick((0..<4096).flatMap { i -> [U
 let blue = col([0x0B4FA8, 0xFFFFFF]); eq(true, blue.b > blue.r && blue.b > blue.g); let red = col([0xB01818, 0]); eq(true, red.r > red.g + 0.2)
 eq(true, col([0xFFFFFF, 0, 0x808080]) == Colour.silver)
 
-// the glow: unseen where it begins, solid where the cover ends, black at the bottom, and no two neighbours a visible step apart
-let half = (0..<1024).flatMap { i -> [UInt8] in i % 32 < 16 ? [0xE0, 0x30, 0x20, 255] : [16, 16, 16, 255] }
-let gl = Glow.make(half, w: 375, high: 375, h: 667, outW: 375, outH: 461)
-func dot(_ x: Int, _ y: Int) -> [Int] { (0..<4).map { Int(gl[(y * 375 + x) * 4 + $0]) } }
-eq(true, dot(100, 0)[3] < 3); eq(255, dot(100, 170)[3]); eq(true, (0..<375).allSatisfy { dot($0, 460)[0] <= 1 }); eq(true, dot(20, 180)[0] > 2 * dot(20, 180)[1])
-eq(0, (0..<461).reduce(0) { n, y in n + (1..<375).filter { x in zip(dot(x, y), dot(x - 1, y)).contains { abs($0 - $1) > 3 } }.count }, "smooth")
+// the glow: the cover untouched at the top, black at the bottom, and below it no two neighbours a visible step apart
+let two = (0..<40_000).flatMap { i -> [UInt8] in i % 200 < 100 ? [0xE0, 0x30, 0x20, 255] : [16, 16, 16, 255] }
+for (w, high, h) in [(750, 750, 1334), (900, 620, 1000)] {
+    let g = Glow.melt(two, 200, w: w, high: high, h: h)
+    func dot(_ x: Int, _ y: Int, _ c: Int) -> Int { Int(g[(y * w + x) * 4 + c]) }
+    eq(true, abs(dot(w / 4, high / 4, 0) - 0xE0) <= 1); eq(true, abs(dot(w * 3 / 4, high / 4, 0) - 16) <= 1)
+    eq(true, (0..<w).allSatisfy { dot($0, h - 1, 0) == 0 }); eq(true, dot(w / 5, high + (h - high) / 5, 0) > 2 * dot(w / 5, high + (h - high) / 5, 1))
+    var steps = 0
+    for y in high..<h { for x in 1..<w { for c in 0..<3 where abs(dot(x, y, c) - dot(x - 1, y, c)) > 3 { steps += 1 } } }
+    eq(0, steps, "smooth")
+}
+if CommandLine.arguments.count == 6 {      // raw cover, its side, width, height, where to put it: for comparing with Android
+    let a = CommandLine.arguments, d = [UInt8](try! Data(contentsOf: URL(fileURLWithPath: a[1]))), w = Int(a[3])!, h = Int(a[4])!
+    let t = Date(); let o = Glow.melt(d, Int(a[2])!, w: w, high: min(w, Int((Double(h) * 0.62).rounded())), h: h)
+    print(Int(Date().timeIntervalSince(t) * 1000), "ms"); try! Data(o).write(to: URL(fileURLWithPath: a[5])); exit(0)
+}
 
 // tags, from real files made by ffmpeg
 if CommandLine.arguments.count > 1 {

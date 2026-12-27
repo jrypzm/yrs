@@ -1,5 +1,5 @@
-// Pearl. Only the song. Focus: the phone upright, the cover from edge to edge, whole, melting into a
-// glow of its own colours that sinks into black. Landscape: the phone on its side, on a stand.
+// Pearl. Only the song. Focus: the phone upright, the cover from edge to edge, going out of focus on its
+// way down until it is a glow of its own colours that sinks into black. Landscape: the phone on its side, on a stand.
 import UIKit
 
 final class Alone: UIView, UIGestureRecognizerDelegate {
@@ -11,7 +11,7 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
     private let name: Word, who: Word, caps = Word(.caps), foot = Word(.caps)
     private let play: PlayPause, time: Timeline, heart = Heart()
     private let cover = UIImageView()
-    private let glow = CALayer(), dim = CAGradientLayer()
+    private let dim = CAGradientLayer()
     private var track: Track?
     private var slip: CGFloat = 0, down: CGFloat = 0, minute = 0, turned = false
     private var hour: Timer?
@@ -41,10 +41,10 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
         cover.backgroundColor = Ink.tile; cover.clipsToBounds = true; cover.contentMode = .scaleToFill
         whole.addSubview(cover); whole.addSubview(words)
         if mode == .focus {
-            glow.contentsGravity = .resize
             dim.colors = (0...20).map { k in let t = CGFloat(k) / 20; return UIColor(white: 0, alpha: t * t * (3 - 2 * t)).cgColor }
             dim.opacity = Player.shared.isPlaying ? 0 : 0.35
-            whole.layer.insertSublayer(glow, above: cover.layer); whole.layer.insertSublayer(dim, above: glow)
+            whole.layer.insertSublayer(dim, above: cover.layer)
+            cover.backgroundColor = .black
         }
         for v in [name, who, play, time] as [UIView] { words.addSubview(v) }
         if mode == .stand { for v in [caps, foot, heart] as [UIView] { words.addSubview(v) }; cover.layer.cornerRadius = 12 }
@@ -97,16 +97,15 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
     // ---------- places ----------
 
     /// Only a very wide screen cuts into the cover.
-    private var high: CGFloat { min(w, (h * 0.62).rounded()) }
+    private static func high(_ s: CGSize) -> CGFloat { min(s.width, (s.height * 0.62).rounded()) }
     private func place() {
         guard w > 0, let t = track else { return }
         if mode == .focus {
-            cover.frame = CGRect(x: 0, y: 0, width: w, height: high)
-            cover.layer.contentsRect = CGRect(x: 0, y: (1 - high / w) / 2, width: 1, height: high / w)
-            let from = px(high * CGFloat(Glow.top))
+            // the cover and all that becomes of it are one picture, dot for dot the size of the screen
+            cover.frame = stage.bounds
+            let high = Alone.high(stage.bounds.size), from = px(high * 0.55)
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            glow.frame = CGRect(x: 0, y: from, width: w, height: h - from)
-            dim.frame = glow.frame
+            dim.frame = CGRect(x: 0, y: from, width: w, height: h - from)
             dim.startPoint = CGPoint(x: 0.5, y: 0); dim.endPoint = CGPoint(x: 0.5, y: (high - from) / (h - from))
             CATransaction.commit()
             let left: CGFloat = 24, right = w - 24, times = h - 80, line = times - 28.4, artist = line - 50, title = artist - 30, room = right - left - 48
@@ -176,35 +175,31 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
 
     private func picture(_ t: Track, _ first: Bool) {
         // asked for before the first layout, so measured on the window
-        let b = root.view.bounds.size, size = (w: b.width, high: min(b.width, (b.height * 0.62).rounded()), h: b.height)
-        Art.big(t, px: (mode == .focus ? size.w : 412 * u * 0.72) * 2) { [weak self] i, real in
+        let room = root.view.bounds.size, k = UIScreen.main.scale
+        Art.big(t, px: (mode == .focus ? room.width : 412 * u * 0.72) * k) { [weak self] i, _ in
             guard let s = self, s.track == t else { return }
-            guard s.mode == .focus else { s.put(i, nil, first); return }
+            guard s.mode == .focus else { s.put(i, first); return }
             DispatchQueue.global(qos: .userInitiated).async {
-                let g = i.cgImage.flatMap { Alone.glow($0, size.w, size.high, size.h) }
-                DispatchQueue.main.async { if let s = self, s.track == t { s.put(i, g, first) } }
+                let g = i.cgImage.flatMap { Alone.melt($0, room, k) }.map { UIImage(cgImage: $0, scale: k, orientation: .up) }
+                DispatchQueue.main.async { if let s = self, s.track == t { s.put(g ?? i, first) } }
             }
         }
     }
-    private func put(_ i: UIImage, _ g: CGImage?, _ first: Bool) {
-        if !first { for l in [cover.layer, glow] { let c = CATransition(); c.type = .fade; c.duration = mode == .focus ? 0.52 : 0.28; l.add(c, forKey: "turn") } }
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        cover.image = i; glow.contents = g
-        CATransaction.commit()
+    private func put(_ i: UIImage, _ first: Bool) {
+        if !first || mode == .focus { let c = CATransition(); c.type = .fade; c.duration = mode == .focus ? (first ? 0.26 : 0.52) : 0.28; cover.layer.add(c, forKey: "turn") }
+        cover.image = i
     }
-    /// One dot of glow for each point of screen: plenty for something this soft.
-    private static func glow(_ c: CGImage, _ w: CGFloat, _ high: CGFloat, _ h: CGFloat) -> CGImage? {
-        let n = Glow.from, space = CGColorSpace(name: CGColorSpace.sRGB)!
-        var small = [UInt8](repeating: 0, count: n * n * 4)
-        small.withUnsafeMutableBytes { b in
-            let x = CGContext(data: b.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    private static func melt(_ c: CGImage, _ room: CGSize, _ k: CGFloat) -> CGImage? {
+        let w = Int((room.width * k).rounded()), h = Int((room.height * k).rounded()), s = min(c.width, c.height, w), space = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard s > 1, h > w / 2 else { return nil }
+        var p = [UInt8](repeating: 0, count: s * s * 4)
+        p.withUnsafeMutableBytes { b in
+            let x = CGContext(data: b.baseAddress, width: s, height: s, bitsPerComponent: 8, bytesPerRow: s * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
             x?.interpolationQuality = .high
-            x?.draw(c, in: CGRect(x: 0, y: 0, width: n, height: n))
+            x?.draw(c, in: CGRect(x: 0, y: 0, width: s, height: s))
         }
-        let gw = Int(w), gh = Int(h - px(high * CGFloat(Glow.top)))
-        guard gw > 1, gh > 1 else { return nil }
-        let out = Glow.make(small, w: Float(w), high: Float(high), h: Float(h), outW: gw, outH: gh)
-        return CGDataProvider(data: Data(out) as CFData).flatMap { CGImage(width: gw, height: gh, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: gw * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent) }
+        let out = Glow.melt(p, s, w: w, high: Int((high(room) * k).rounded()), h: h)
+        return CGDataProvider(data: Data(out) as CFData).flatMap { CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: $0, decode: nil, shouldInterpolate: false, intent: .defaultIntent) }
     }
 
     /// Paused, the glow dims and waits.
