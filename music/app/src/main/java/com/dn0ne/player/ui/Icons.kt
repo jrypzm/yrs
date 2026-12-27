@@ -109,8 +109,8 @@ fun PlayPause(
                 path.close()
                 drawPath(path, Color.White)
             }
-            shape(60f, -60f, w, -half, 40f, -60f, w / 2 - .3f, -half / 2, 40f, 60f, w / 2 - .3f, half / 2, 60f, 60f, w, half)
-            shape(20f, -60f, w / 2 + .3f, -half / 2, 0f, -60f, 0f, 0f, 0f, 60f, 0f, 0f, 20f, 60f, w / 2 + .3f, half / 2)
+            shape(60f, -60f, w, -half, 40f, -60f, w / 2 - 1.2f, -half / 2 + 0.693f, 40f, 60f, w / 2 - 1.2f, half / 2 - 0.693f, 60f, 60f, w, half)
+            shape(20f, -60f, w / 2 + 1.2f, -half / 2 - 0.693f, 0f, -60f, 0f, 0f, 0f, 60f, 0f, 0f, 20f, 60f, w / 2 + 1.2f, half / 2 + 0.693f)
         }
     }
 }

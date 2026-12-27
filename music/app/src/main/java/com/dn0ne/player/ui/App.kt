@@ -86,7 +86,7 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     LaunchedEffect(Unit) { snapshotFlow { ui.expand.value }.drop(1).collect { pacer.fast() } }
 
     // the phone is asked only when the mode changes, never at the start
-    LaunchedEffect(Unit) { snapshotFlow { ui.stand }.drop(1).collect { outside.stand(it) } }
+    LaunchedEffect(Unit) { snapshotFlow { ui.full }.drop(1).collect { outside.full(it) } }
 
     LaunchedEffect(Unit) { SnackbarController.events.collect { ui.say(context.getString(it.message)) } }
     LaunchedEffect(ui.closePlayer) {
@@ -148,10 +148,11 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
                 }
                 PlayerLayer(ui, position)
                 val up by remember { derivedStateOf { ui.expand.value > 0.5f } }
-                if (!ui.stand) Toast(ui, if (up) nav + (if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 6.dp else 120.dp) else bottom)
+                if (ui.full == Full.Off) Toast(ui, if (up) nav + (if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 6.dp else 120.dp) else bottom)
                 Panels(ui)
             }
             AnimatedVisibility(ui.stand, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) { Stand(ui, position) }
+            AnimatedVisibility(ui.focus, enter = fadeIn(tween(240)), exit = fadeOut(tween(260))) { Focus(ui, position) }
         }
     }
 }

@@ -118,7 +118,8 @@ private fun Menu(ui: Ui) {
     ) {
         MenuRow("Loved") { ui.go(Page.List(LOVED)) }
         MenuRow("Sort by", sortName(sort)) { ui.panel = Panel.Sort }
-        MenuRow("Landscape mode") { landscape(ui) }
+        MenuRow("Focus mode") { alone(ui, Full.Focus) }
+        MenuRow("Landscape mode") { alone(ui, Full.Landscape) }
         MenuRow("Settings") { ui.go(Page.Settings) }
     }
 }
@@ -219,9 +220,9 @@ private fun Fact(name: String, value: String) {
 
 private fun close(ui: Ui) { ui.panel = null }
 
-private fun landscape(ui: Ui) {
+private fun alone(ui: Ui, mode: Full) {
     ui.panel = null
-    if (ui.calm.value.currentTrack == null) ui.say("Play a song first") else { ui.stand = true; ui.say("Swipe down to leave") }
+    if (ui.calm.value.currentTrack == null) ui.say("Play a song first") else { ui.full = mode; ui.say("Swipe down to leave") }
 }
 
 private fun openAlbum(ui: Ui, album: String?) {
@@ -273,7 +274,10 @@ private fun SheetBody(ui: Ui, p: Panel) {
             Fact("Length", clock(t.duration.toLong()))
             Spacer(Modifier.height(10.dp))
             // only from the player's own three dots, not from a song in a list
-            if (ui.expand.value > 0f) SheetRow("Landscape mode") { landscape(ui) }
+            if (ui.expand.value > 0f) {
+                SheetRow("Focus mode") { alone(ui, Full.Focus) }
+                SheetRow("Landscape mode") { alone(ui, Full.Landscape) }
+            }
         }
 
         is Panel.AddTo -> {

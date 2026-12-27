@@ -43,14 +43,17 @@ sealed interface Panel {
 
 enum class Layer { None, UpNext, Add }
 
+/** Landscape mode turns the phone on its side whatever its own setting; focus mode keeps it upright. */
+enum class Full { Off, Landscape, Focus }
+
 /** Things only the activity can do: system pickers and permission prompts. */
 interface Outside {
     fun pickFolder()
     fun pickPlaylist()
     fun askForMusic()
     fun pace(pace: Pace) {}
-    /** Landscape mode: on its side whatever the phone's own setting, with nothing else on the screen. */
-    fun stand(on: Boolean) {}
+    /** The song alone on the screen, with none of the phone's own signs around it. */
+    fun full(mode: Full) {}
 }
 
 class Ui(
@@ -77,8 +80,14 @@ class Ui(
     /** Set when something asks the player to step aside (e.g. Go to album). */
     var closePlayer by mutableStateOf(false)
     val expand = Animatable(0f)
-    /** Landscape mode is on. */
-    var stand by mutableStateOf(false)
+    /** Only the song: on its side, upright, or not at all. */
+    var full by mutableStateOf(Full.Off)
+    var stand: Boolean
+        get() = full == Full.Landscape
+        set(on) { full = if (on) Full.Landscape else Full.Off }
+    var focus: Boolean
+        get() = full == Full.Focus
+        set(on) { full = if (on) Full.Focus else Full.Off }
 
     val page: Page get() = stack.last()
 

@@ -41,6 +41,7 @@ import com.dn0ne.player.core.data.MusicScanner
 import com.dn0ne.player.setup.data.SetupState
 import com.dn0ne.player.ui.FoldersList
 import com.dn0ne.player.ui.MusicApp
+import com.dn0ne.player.ui.Full
 import com.dn0ne.player.ui.Opener
 import com.dn0ne.player.ui.Opening
 import com.dn0ne.player.ui.Outside
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
             override fun pickFolder() { runCatching { pickFolder.launch(null) } }
             override fun pickPlaylist() { runCatching { pickList.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl")) } }
             override fun pace(pace: Pace) = setPace(pace)
-            override fun stand(on: Boolean) = setStand(on)
+            override fun full(mode: Full) = setFull(mode)
             override fun askForMusic() { if (hasMusicAccess()) granted = true else ask.launch(musicPermission) }
         }
         val find: suspend () -> Map<String, Int> = { get<TrackRepository>().getFoldersWithAudio() }
@@ -199,23 +200,27 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     ) == PackageManager.PERMISSION_GRANTED
 
-    private var standing = false
+    private var full = Full.Off
 
-    private fun setStand(on: Boolean) {
-        standing = on
-        requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private fun setFull(mode: Full) {
+        full = mode
+        requestedOrientation = when (mode) {
+            Full.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            Full.Focus -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            Full.Off -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
         bars()
     }
 
     private fun bars() = WindowCompat.getInsetsController(window, window.decorView).run {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (standing) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+        if (full != Full.Off) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Android may bring its bars back while another window was in front
-        if (hasFocus && standing) bars()
+        if (hasFocus && full != Full.Off) bars()
     }
 
     /** Pass the wanted speed on to the screen. At rest there is no wish, and a still picture lets it idle. */

@@ -164,7 +164,7 @@ fun rememberPosition(ui: Ui): State<Long> {
         // than an eye can follow; the hair-thin line on the strip needs fewer. Hidden or paused, nothing is drawn.
         combine(
             ui.calm.map { it.isPlaying }.distinctUntilChanged(),
-            snapshotFlow { if (ui.stand) Line.Open else if (ui.layer != Layer.None) Line.Hidden else if (ui.expand.value > 0f) Line.Open else Line.Strip },
+            snapshotFlow { if (ui.full != Full.Off) Line.Open else if (ui.layer != Layer.None) Line.Hidden else if (ui.expand.value > 0f) Line.Open else Line.Strip },
         ) { playing, line -> if (playing) line else Line.Hidden }.distinctUntilChanged().collectLatest { line ->
             if (line != Line.Hidden) while (true) {
                 withFrameNanos { now -> out.longValue = clock.frame(now) }

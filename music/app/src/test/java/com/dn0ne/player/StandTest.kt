@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.dn0ne.player.app.domain.track.Playlist
 import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.app.presentation.PlayerScreenEvent
+import com.dn0ne.player.ui.Full
 import com.dn0ne.player.ui.MusicApp
 import com.dn0ne.player.ui.Outside
 import com.dn0ne.player.ui.Pins
@@ -41,8 +42,8 @@ class StandTest : Screens() {
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val long = tracks().let { l -> l.mapIndexed { i, t -> if (i == 1) t.copy(title = "Everything In Its Right Place And All The Rooms Between", artist = "The Very Long Name Orchestra") else t } }
         val (vm, _) = model(long)
-        val asked = mutableListOf<Boolean>()
-        val out = object : Outside by outside { override fun stand(on: Boolean) { asked += on } }
+        val asked = mutableListOf<Full>()
+        val out = object : Outside by outside { override fun full(mode: Full) { asked += mode } }
         rule.setContent { MusicApp(vm, Pins(rule.activity.applicationContext), out) { emptyMap() } }
         // a camera in the left edge, 40 dp deep
         rule.runOnUiThread {
@@ -63,7 +64,7 @@ class StandTest : Screens() {
 
         rule.onNodeWithContentDescription("More").performClick(); settle(900); shot("S3-menu")
         rule.onNodeWithText("Landscape mode").performClick(); settle(1200); shot("S4-stand")
-        assertEquals(listOf(true), asked)
+        assertEquals(listOf(Full.Landscape), asked)
         settle(4000); shot("S5-stand-clean")
         rule.onAllNodesWithContentDescription("Loved. Remove from Loved").onLast().performClick(); settle(600)
         rule.runOnUiThread { assertTrue(vm.playlists.value.first { it.name == LOVED }.trackList.none { it.uri == long.first().uri }) }
@@ -75,7 +76,7 @@ class StandTest : Screens() {
         // down: out, and the phone is given back
         rule.onNodeWithTag("stand").performTouchInput { down(Offset(width * .7f, height * .2f)); repeat(12) { moveBy(Offset(0f, 40f)) }; up() }
         settle(1200); rule.onAllNodesWithTag("stand").assertCountEquals(0)
-        assertEquals(listOf(true, false), asked)
+        assertEquals(listOf(Full.Landscape, Full.Off), asked)
         // from the player's own three dots; back leaves, and the player is still open
         rule.onNodeWithContentDescription("Now playing", substring = true).performClick(); settle(1500)
         rule.onNodeWithContentDescription("Song details").performClick(); settle(1000)
