@@ -76,10 +76,13 @@ class StandTest : Screens() {
         rule.onNodeWithTag("stand").performTouchInput { down(Offset(width * .7f, height * .2f)); repeat(12) { moveBy(Offset(0f, 40f)) }; up() }
         settle(1200); rule.onAllNodesWithTag("stand").assertCountEquals(0)
         assertEquals(listOf(true, false), asked)
-        // and back leaves too
-        rule.onNodeWithContentDescription("More").performClick(); settle(900)
+        // from the player's own three dots; back leaves, and the player is still open
+        rule.onNodeWithContentDescription("Now playing", substring = true).performClick(); settle(1500)
+        rule.onNodeWithContentDescription("Song details").performClick(); settle(1000)
         rule.onNodeWithText("Landscape mode").performClick(); settle(1200)
+        rule.onAllNodesWithTag("stand").assertCountEquals(1)
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(900)
         rule.onAllNodesWithTag("stand").assertCountEquals(0)
+        rule.onNodeWithContentDescription("Close player").assertExists()
     }
 }
