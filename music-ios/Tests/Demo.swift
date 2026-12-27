@@ -45,7 +45,7 @@ enum Demo {
         }))
     }
     private static func eq<T: Equatable>(_ want: T, _ got: T, _ what: String) { if want == got { good += 1 } else { bad += 1; log += "\(what): wanted \(want), got \(got)\n" } }
-    private static func song(_ t: String) -> Track { Library.shared.tracks.first { $0.title == t }! }
+    private static func song(_ t: String) -> Track { Library.shared.tracks.first { $0.name == t }! }
 
     private static func shots() {
         let p = Player.shared, l = Library.shared, d = root.deck!
