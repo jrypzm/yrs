@@ -1,68 +1,137 @@
-// Pearl. The glow under a cover in Focus mode: the lower part of the cover, far out of focus, sinking into black.
-// Worked out once for a song and kept as one picture, so showing it costs nothing. The iPhone app does the same sums.
+// Pearl. The picture behind Focus mode: a cover that goes further and further out of focus on its way down, until only
+// a glow of its colours is left, and that sinks into black. Every dot of the screen is worked out for itself, once for
+// a song: nothing is stretched, so nothing can look coarse. The iPhone app does the same sums.
 package com.dn0ne.player.ui
 
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.min
 
-internal const val GLOW_FROM = 32
-/** Where on the cover the glow begins to take over; at its lower edge nothing of the cover is left. */
-internal const val GLOW_TOP = 0.55f
+private const val N = 96                                            // the grid the soft pictures live on
+private val SOFT = floatArrayOf(0.010f, 0.026f, 0.065f, 0.19f)      // how far out of focus each of them is, in screen widths
 
-private const val N = 24
-private fun ease(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
+private fun ease(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * k * (k * (k * 6f - 15f) + 10f) }
+/** Past an edge the picture is seen as in a mirror. */
+private fun mirror(i: Int, n: Int): Int { val p = Math.floorMod(i, 2 * n); return if (p < n) p else 2 * n - 1 - p }
 
-/**
- * [cover] is the picture shrunk to 32 by 32. [w], [high] and [h] are the widths and heights of the screen's parts, in any
- * one measure: the cover is [w] by [high], the screen ends at [h]. The answer covers what lies below [GLOW_TOP] of the cover.
- */
-internal fun glow(cover: IntArray, w: Float, high: Float, h: Float, outW: Int, outH: Int): IntArray {
-    val top = high * GLOW_TOP; val tall = h - top
-    // the cover upside down from its lower edge, a little wider than the screen
-    var a = Array(3) { FloatArray(N * N) }
-    for (j in 0 until N) {
-        val v = (1f - (j / (N - 1f) * tall) / (h - high * 0.45f) / 2.3f) * (GLOW_FROM - 1)
-        for (i in 0 until N) {
-            val c = cover[(v + 0.5f).toInt().coerceIn(0, GLOW_FROM - 1) * GLOW_FROM + (i / (N - 1f) * (GLOW_FROM - 1) + 0.5f).toInt()]
-            val o = j * N + i
-            a[0][o] = (c shr 16 and 255).toFloat(); a[1][o] = (c shr 8 and 255).toFloat(); a[2][o] = (c and 255).toFloat()
+/** Four neighbours and their say, for a place between dots. [soft] rounds everything off, otherwise edges stay crisp. */
+private class Taps(val count: Int, val from: Int, soft: Boolean, at: (Int) -> Float) {
+    val i = IntArray(count * 4); val k = FloatArray(count * 4)
+    init {
+        for (o in 0 until count) {
+            val p = at(o); val f = floor(p).toInt(); val t = p - f
+            for (j in 0..3) {
+                val x = abs(t - (j - 1)); i[o * 4 + j] = mirror(f + j - 1, from)
+                k[o * 4 + j] = when {
+                    soft -> if (x < 1f) (3f * x * x * x - 6f * x * x + 4f) / 6f else if (x < 2f) (2f - x).let { it * it * it } / 6f else 0f
+                    x < 1f -> (7f * x * x * x - 12f * x * x + 16f / 3f) / 6f
+                    x < 2f -> (-7f / 3f * x * x * x + 12f * x * x - 20f * x + 32f / 3f) / 6f
+                    else -> 0f
+                }
+            }
         }
     }
-    fun blur(from: Array<FloatArray>, sigma: Float, across: Boolean): Array<FloatArray> {
-        val r = N - 1; val k = FloatArray(r + 1) { exp(-it * it / (2f * sigma * sigma)) }
-        return Array(3) { ch -> FloatArray(N * N) { o ->
-            val x = o % N; val y = o / N; var sum = 0f; var all = 0f
-            for (s in -r..r) {
-                val p = if (across) y * N + (x + s).coerceIn(0, N - 1) else (y + s).coerceIn(0, N - 1) * N + x
-                val m = k[if (s < 0) -s else s]; sum += from[ch][p] * m; all += m
-            }
-            sum / all
-        } }
-    }
-    a = blur(blur(a, 0.2f * w / (1.4f * w / (N - 1)), true), 0.2f * w / (tall / (N - 1)), false)
-    for (o in 0 until N * N) {
-        val grey = 0.213f * a[0][o] + 0.715f * a[1][o] + 0.072f * a[2][o]
-        for (ch in 0..2) a[ch][o] = ((grey + (a[ch][o] - grey) * 1.2f) * 0.85f).coerceIn(0f, 255f)
-    }
+}
 
-    val out = IntArray(outW * outH)
-    var seed = 20261
-    val rgb = IntArray(3)
-    for (y in 0 until outH) {
-        val at = (y + 0.5f) / outH; val here = top + at * tall
-        val dark = 1f - ease((here - high * 0.75f) / (h * 0.99f - high * 0.75f))
-        val alpha = (ease((here - top) / (high - top)) * 255f + 0.5f).toInt()
-        val gy = at * (N - 1); val y0 = gy.toInt().coerceAtMost(N - 2); val fy = gy - y0
-        for (x in 0 until outW) {
-            val gx = ((x + 0.5f) / outW + 0.2f) / 1.4f * (N - 1); val x0 = gx.toInt().coerceAtMost(N - 2); val fx = gx - x0
-            val o = y0 * N + x0
-            for (ch in 0..2) {
-                val c = a[ch]
-                val v = (c[o] * (1 - fx) + c[o + 1] * fx) * (1 - fy) + (c[o + N] * (1 - fx) + c[o + N + 1] * fx) * fy
-                // a grain finer than one step of brightness: without it the dark end would show as stripes
-                seed = seed * 1103515245 + 12345
-                rgb[ch] = if (dark <= 0f) 0 else (v * dark + (seed ushr 16 and 1023) / 1024f).toInt().coerceAtMost(255)
+/** [cover] is a square, [s] by [s], shown [w] wide and [high] tall at the top of a screen [w] by [h]. */
+internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int): IntArray {
+    val cut = (1f - high.toFloat() / w) / 2f                        // a very wide screen shows the middle of it
+    val tall = 1f - 2f * cut
+
+    // the part that is shown, small: each dot the average of all it stands for
+    val base = FloatArray(N * N * 3)
+    for (y in 0 until N) for (x in 0 until N) {
+        val x0 = x * s / N; val x1 = maxOf(x0 + 1, (x + 1) * s / N)
+        val y0 = ((cut + tall * y / N) * s).toInt().coerceIn(0, s - 1); val y1 = maxOf(y0 + 1, ((cut + tall * (y + 1) / N) * s).toInt()).coerceAtMost(s)
+        var r = 0; var g = 0; var b = 0
+        for (v in y0 until y1) for (u in x0 until min(x1, s)) { val c = cover[v * s + u]; r += c shr 16 and 255; g += c shr 8 and 255; b += c and 255 }
+        val n = ((y1 - y0) * (min(x1, s) - x0)).toFloat(); val o = (y * N + x) * 3
+        base[o] = r / n; base[o + 1] = g / n; base[o + 2] = b / n
+    }
+    fun blur(from: FloatArray, sigma: Float, across: Boolean): FloatArray {
+        val r = min(ceil(sigma * 3f).toInt(), N * 2); val k = FloatArray(r + 1) { exp(-it * it / (2f * sigma * sigma)) }
+        val all = k[0] + 2f * (1..r).sumOf { k[it].toDouble() }.toFloat(); val out = FloatArray(from.size)
+        for (y in 0 until N) for (x in 0 until N) {
+            var a = 0f; var b = 0f; var c = 0f
+            for (d in -r..r) {
+                val p = (if (across) y * N + mirror(x + d, N) else mirror(y + d, N) * N + x) * 3; val m = k[abs(d)]
+                a += from[p] * m; b += from[p + 1] * m; c += from[p + 2] * m
             }
-            out[y * outW + x] = (alpha shl 24) or (rgb[0] shl 16) or (rgb[1] shl 8) or rgb[2]
+            val o = (y * N + x) * 3; out[o] = a / all; out[o + 1] = b / all; out[o + 2] = c / all
+        }
+        return out
+    }
+    val soft = Array(SOFT.size) { blur(blur(base, SOFT[it] * N, true), SOFT[it] * N * w / high, false) }
+
+    val fine = Taps(w, s, false) { (it + 0.5f) * s / w - 0.5f }
+    val fineY = Taps(high, s, false) { (cut + tall * (it + 0.5f) / high) * s - 0.5f }
+    val wide = Taps(w, N, true) { (it + 0.5f) * N / w - 0.5f }
+    // below its edge the cover comes back up, more slowly, as in still water
+    val deep = Taps(h, N, true) { y -> (if (y < high) (y + 0.5f) / high else 1f - (y + 0.5f - high) / (h - high) * 0.45f) * N - 0.5f }
+
+    val out = IntArray(w * h)
+    val rows = Array(4) { FloatArray(w * 3) }; val held = IntArray(4) { -1 }     // the cover's own lines, widened, reused
+    val near = FloatArray(N * 3); val far = FloatArray(N * 3)
+    val start = high * 0.60f
+    var seed = 88172645
+    for (y in 0 until h) {
+        val t = (y + 0.5f - start) / (high * 1.2f - start)
+        val level = if (t <= 0f) 0f else min(t, 1f).let { 1f - (1f - it) * (1f - it) * (1f - 0.35f * it) } * SOFT.size  // 0 sharp, then further and further out
+        val lo = level.toInt().coerceAtMost(SOFT.size - 1); val mix = level - lo
+        val dark = 1f - ease((y + 0.5f - high * 0.62f) / (h * 0.985f - high * 0.62f))
+        if (dark <= 0f) { out.fill(0xFF000000.toInt(), y * w, h * w); break }
+        val rich = 1f + 0.18f * t.coerceIn(0f, 1f)
+        // the lines this one is made of
+        val crisp = lo == 0
+        val line = arrayOfNulls<FloatArray>(4); val say = FloatArray(4)
+        if (crisp) for (j in 0..3) {
+            val v = fineY.i[y * 4 + j]; say[j] = fineY.k[y * 4 + j]
+            var at = held.indexOf(v)
+            if (at < 0) {
+                val need = IntArray(4) { fineY.i[y * 4 + it] }
+                at = held.indexOfFirst { it !in need }; held[at] = v
+                val r = rows[at]
+                for (x in 0 until w) {
+                    var a = 0f; var b = 0f; var c = 0f
+                    for (q in x * 4..x * 4 + 3) { val p = cover[v * s + fine.i[q]]; val m = fine.k[q]; a += (p shr 16 and 255) * m; b += (p shr 8 and 255) * m; c += (p and 255) * m }
+                    r[x * 3] = a; r[x * 3 + 1] = b; r[x * 3 + 2] = c
+                }
+            }
+            line[j] = rows[at]
+        }
+        fun fold(p: FloatArray, into: FloatArray) {
+            val a = deep.i[y * 4] * N * 3; val b = deep.i[y * 4 + 1] * N * 3; val c = deep.i[y * 4 + 2] * N * 3; val d = deep.i[y * 4 + 3] * N * 3
+            val ka = deep.k[y * 4]; val kb = deep.k[y * 4 + 1]; val kc = deep.k[y * 4 + 2]; val kd = deep.k[y * 4 + 3]
+            for (o in into.indices) into[o] = p[a + o] * ka + p[b + o] * kb + p[c + o] * kc + p[d + o] * kd
+        }
+        if (level > 0f) { fold(soft[lo], far); if (!crisp) fold(soft[lo - 1], near) }
+        for (x in 0 until w) {
+            var r = 0f; var g = 0f; var b = 0f
+            if (crisp) {
+                val o = x * 3
+                for (j in 0..3) { val l = line[j]!!; val m = say[j]; r += l[o] * m; g += l[o + 1] * m; b += l[o + 2] * m }
+            }
+            if (level > 0f) {
+                var r1 = 0f; var g1 = 0f; var b1 = 0f; var r0 = r; var g0 = g; var b0 = b
+                if (!crisp) { r0 = 0f; g0 = 0f; b0 = 0f }
+                for (q in x * 4..x * 4 + 3) {
+                    val o = wide.i[q] * 3; val m = wide.k[q]
+                    r1 += far[o] * m; g1 += far[o + 1] * m; b1 += far[o + 2] * m
+                    if (!crisp) { r0 += near[o] * m; g0 += near[o + 1] * m; b0 += near[o + 2] * m }
+                }
+                r = r0 + (r1 - r0) * mix; g = g0 + (g1 - g0) * mix; b = b0 + (b1 - b0) * mix
+                val grey = 0.213f * r + 0.715f * g + 0.072f * b
+                r = (grey + (r - grey) * rich) * dark; g = (grey + (g - grey) * rich) * dark; b = (grey + (b - grey) * rich) * dark
+            }
+            // two throws of a die for each colour: what falls between two steps of brightness is spread so evenly that no step can be seen
+            seed = seed xor (seed shl 13); seed = seed xor (seed ushr 17); seed = seed xor (seed shl 5)
+            val n = seed; val k = 1f / 32f
+            val ir = (r + ((n and 31) + (n ushr 5 and 31)) * k - 0.47f).toInt().coerceIn(0, 255)
+            val ig = (g + ((n ushr 10 and 31) + (n ushr 15 and 31)) * k - 0.47f).toInt().coerceIn(0, 255)
+            val ib = (b + ((n ushr 20 and 31) + (n ushr 25 and 31)) * k - 0.47f).toInt().coerceIn(0, 255)
+            out[y * w + x] = (255 shl 24) or (ir shl 16) or (ig shl 8) or ib
         }
     }
     return out

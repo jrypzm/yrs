@@ -1,5 +1,5 @@
-// Pearl. Focus mode: the phone upright, one song. The cover runs from edge to edge, whole, and melts
-// into a glow of its own colours that sinks into black.
+// Pearl. Focus mode: the phone upright, one song. The cover runs from edge to edge, goes out of
+// focus on its way down and ends as a glow of its own colours that sinks into black.
 package com.dn0ne.player.ui
 
 import android.graphics.Bitmap
@@ -205,22 +205,14 @@ fun Focus(ui: Ui, position: State<Long>) {
 /** Grey would sink into a coloured light; white you can see a little through does not. */
 private val Soft = Color(0xA6FFFFFF)
 
-private class Picture(val cover: ImageBitmap, val glow: ImageBitmap)
-
-/** The middle square of a cover, as everywhere else in the app, and the glow made from its lower part. */
-private fun picture(b: Bitmap, w: Int, high: Int, h: Int): Picture {
-    val s = min(b.width, b.height)
-    val square = if (b.width == b.height) b else Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s)
-    // halved again and again, so every dot of the cover has its say
-    var small = square
-    while (small.width >= GLOW_FROM * 4) small = Bitmap.createScaledBitmap(small, small.width / 2, small.height / 2, true)
-    small = Bitmap.createScaledBitmap(small, GLOW_FROM, GLOW_FROM, true)
-    val p = IntArray(GLOW_FROM * GLOW_FROM)
-    small.getPixels(p, 0, GLOW_FROM, 0, 0, GLOW_FROM, GLOW_FROM)
-    // half the screen's dots are plenty for something this soft
-    val gw = min(w / 2, 640); val gh = ((h - high * GLOW_TOP) * gw / w).roundToInt().coerceAtLeast(2)
-    val out = glow(p, w.toFloat(), high.toFloat(), h.toFloat(), gw, gh)
-    return Picture(square.asImageBitmap(), Bitmap.createBitmap(out, gw, gh, Bitmap.Config.ARGB_8888).asImageBitmap())
+/** The middle square of a cover, as everywhere else in the app, and everything that becomes of it below: see [melt]. */
+private fun picture(b: Bitmap, w: Int, high: Int, h: Int): ImageBitmap {
+    var s = min(b.width, b.height)
+    var square = if (b.width == b.height) b else Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s)
+    if (s > w) { square = Bitmap.createScaledBitmap(square, w, w, true); s = w }
+    val p = IntArray(s * s)
+    square.getPixels(p, 0, s, 0, 0, s, s)
+    return Bitmap.createBitmap(melt(p, s, w, high, h), w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }.asImageBitmap()
 }
 
 private val dusk = Array(21) { val k = it / 20f; k to Color.Black.copy(alpha = k * k * (3f - 2f * k)) }
@@ -232,9 +224,9 @@ internal fun Light(t: Track, w: Int, h: Int, playing: Boolean) {
     val d = LocalDensity.current
     // only a very wide screen cuts into the cover
     val high = min(w, (h * 0.62f).roundToInt())
-    val top = high * GLOW_TOP
+    val top = high * 0.55f
     val side = min(w, 1440)
-    val picture by produceState<Picture?>(null, t.uri, w, h) {
+    val picture by produceState<ImageBitmap?>(null, t.uri, w, h) {
         value = withContext(Dispatchers.IO) {
             val result = runCatching { SingletonImageLoader.get(ctx).execute(artRequest(ctx, t.art, side).allowHardware(false).build()) }.getOrNull()
             runCatching { (result as? SuccessResult)?.image?.toBitmap()?.let { picture(it, w, high, h) } }.getOrNull()
@@ -249,15 +241,8 @@ internal fun Light(t: Track, w: Int, h: Int, playing: Boolean) {
             Art(t, high, Modifier.size(with(d) { w.toDp() }, with(d) { high.toDp() }))
             Box(Modifier.fillMaxSize().drawBehind { drawRect(brush) })
         } else {
-            Box(
-                Modifier.fillMaxSize().drawBehind {
-                    val cut = (p.cover.height * (1f - high.toFloat() / w) / 2f).roundToInt()
-                    drawImage(p.cover, IntOffset(0, cut), IntSize(p.cover.width, p.cover.height - 2 * cut), dstSize = IntSize(w, high), filterQuality = FilterQuality.High)
-                    // drawn over the cover: see-through where it begins, solid where the cover ends
-                    val y = top.roundToInt()
-                    drawImage(p.glow, dstOffset = IntOffset(0, y), dstSize = IntSize(w, h - y), filterQuality = FilterQuality.Low)
-                }
-            )
+            // dot for dot: nothing is enlarged on the way to the screen
+            Box(Modifier.fillMaxSize().drawBehind { drawImage(p, dstSize = IntSize(p.width, p.height), filterQuality = FilterQuality.None) })
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim.value * 0.35f }.drawBehind { drawRect(brush) })
         }
     }
