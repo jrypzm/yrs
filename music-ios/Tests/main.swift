@@ -65,6 +65,13 @@ func col(_ c: [UInt32]) -> Colour.RGB { Colour.pick((0..<4096).flatMap { i -> [U
 let blue = col([0x0B4FA8, 0xFFFFFF]); eq(true, blue.b > blue.r && blue.b > blue.g); let red = col([0xB01818, 0]); eq(true, red.r > red.g + 0.2)
 eq(true, col([0xFFFFFF, 0, 0x808080]) == Colour.silver)
 
+// the glow: unseen where it begins, solid where the cover ends, black at the bottom, and no two neighbours a visible step apart
+let half = (0..<1024).flatMap { i -> [UInt8] in i % 32 < 16 ? [0xE0, 0x30, 0x20, 255] : [16, 16, 16, 255] }
+let gl = Glow.make(half, w: 375, high: 375, h: 667, outW: 375, outH: 461)
+func dot(_ x: Int, _ y: Int) -> [Int] { (0..<4).map { Int(gl[(y * 375 + x) * 4 + $0]) } }
+eq(true, dot(100, 0)[3] < 3); eq(255, dot(100, 170)[3]); eq(true, (0..<375).allSatisfy { dot($0, 460)[0] <= 1 }); eq(true, dot(20, 180)[0] > 2 * dot(20, 180)[1])
+eq(0, (0..<461).reduce(0) { n, y in n + (1..<375).filter { x in zip(dot(x, y), dot(x - 1, y)).contains { abs($0 - $1) > 3 } }.count }, "smooth")
+
 // tags, from real files made by ffmpeg
 if CommandLine.arguments.count > 1 {
     let d = CommandLine.arguments[1]

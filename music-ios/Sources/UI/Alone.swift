@@ -1,5 +1,5 @@
-// Pearl. Only the song. Focus: the phone upright, the cover from edge to edge, its last line of light falling on
-// down the glass until it is dark. Landscape: the phone on its side, on a stand.
+// Pearl. Only the song. Focus: the phone upright, the cover from edge to edge, whole, melting into a
+// glow of its own colours that sinks into black. Landscape: the phone on its side, on a stand.
 import UIKit
 
 final class Alone: UIView, UIGestureRecognizerDelegate {
@@ -11,9 +11,9 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
     private let name: Word, who: Word, caps = Word(.caps), foot = Word(.caps)
     private let play: PlayPause, time: Timeline, heart = Heart()
     private let cover = UIImageView()
-    private let light = CALayer(), edge = CALayer(), dusk = CAGradientLayer()
+    private let glow = CALayer(), dim = CAGradientLayer()
     private var track: Track?
-    private var fall: CGFloat = 0, slip: CGFloat = 0, down: CGFloat = 0, minute = 0, turned = false
+    private var slip: CGFloat = 0, down: CGFloat = 0, minute = 0, turned = false
     private var hour: Timer?
     private lazy var swipe = Spring(0) { [weak self] v in self?.slip = v; self?.pose() }
     private lazy var pull = Spring(0) { [weak self] v in self?.down = v; self?.pose() }
@@ -38,18 +38,14 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
         backgroundColor = .black
         addSubview(stage); stage.addSubview(whole)
         whole.layer.allowsGroupOpacity = false; words.layer.allowsGroupOpacity = false
-        if mode == .focus {
-            edge.contentsGravity = .resize; edge.magnificationFilter = .linear
-            light.anchorPoint = CGPoint(x: 0.5, y: 0)
-            // it falls the way light does: slow to leave, then gone
-            let steps = (0...20).map { CGFloat($0) / 20 }
-            dusk.colors = steps.map { UIColor(white: 0, alpha: 1 - (1 - $0) * (1 - $0) * (1 + 0.35 * $0)).cgColor }
-            dusk.locations = steps.map { NSNumber(value: Double($0)) }
-            light.addSublayer(edge); light.addSublayer(dusk)
-            whole.layer.addSublayer(light)
-        }
         cover.backgroundColor = Ink.tile; cover.clipsToBounds = true; cover.contentMode = .scaleToFill
         whole.addSubview(cover); whole.addSubview(words)
+        if mode == .focus {
+            glow.contentsGravity = .resize
+            dim.colors = (0...20).map { k in let t = CGFloat(k) / 20; return UIColor(white: 0, alpha: t * t * (3 - 2 * t)).cgColor }
+            dim.opacity = Player.shared.isPlaying ? 0 : 0.35
+            whole.layer.insertSublayer(glow, above: cover.layer); whole.layer.insertSublayer(dim, above: glow)
+        }
         for v in [name, who, play, time] as [UIView] { words.addSubview(v) }
         if mode == .stand { for v in [caps, foot, heart] as [UIView] { words.addSubview(v) }; cover.layer.cornerRadius = 12 }
         heart.go = { [weak self] in self?.love(false) }
@@ -100,18 +96,18 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
 
     // ---------- places ----------
 
-    private var high: CGFloat { min(w, (h * 0.52).rounded()) }
+    /// Only a very wide screen cuts into the cover.
+    private var high: CGFloat { min(w, (h * 0.62).rounded()) }
     private func place() {
         guard w > 0, let t = track else { return }
         if mode == .focus {
             cover.frame = CGRect(x: 0, y: 0, width: w, height: high)
-            // a screen that is not tall takes the lower part, where the light begins
-            cover.layer.contentsRect = CGRect(x: 0, y: 1 - high / w, width: 1, height: high / w)
-            let long = h - high + 1
+            cover.layer.contentsRect = CGRect(x: 0, y: (1 - high / w) / 2, width: 1, height: high / w)
+            let from = px(high * CGFloat(Glow.top))
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            light.bounds = CGRect(x: 0, y: 0, width: w, height: long); light.position = CGPoint(x: w / 2, y: high - 1)
-            // it stops just short, inside the black, so its own edge can never show as a line
-            edge.frame = CGRect(x: 0, y: 0, width: w, height: long * 0.98); dusk.frame = light.bounds
+            glow.frame = CGRect(x: 0, y: from, width: w, height: h - from)
+            dim.frame = glow.frame
+            dim.startPoint = CGPoint(x: 0.5, y: 0); dim.endPoint = CGPoint(x: 0.5, y: (high - from) / (h - from))
             CATransaction.commit()
             let left: CGFloat = 24, right = w - 24, times = h - 80, line = times - 28.4, artist = line - 50, title = artist - 30, room = right - left - 48
             var large = Style.display(34, -0.028, 38)
@@ -173,55 +169,54 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
                     DispatchQueue.main.async { if let s = self, s.track == t { s.foot.turn(q); s.foot.spot(s.w / 2, s.h - 20 * s.u, 0.5) } }
                 }
             }
-        } else { shine(p.isPlaying ? 1.1 : 0.7) }
+        }
+        rest(!p.isPlaying)
         tick()
     }
 
     private func picture(_ t: Track, _ first: Bool) {
-        Art.big(t, px: (mode == .focus ? root.view.bounds.width : 412 * u * 0.72) * 2) { [weak self] i, real in
+        // asked for before the first layout, so measured on the window
+        let b = root.view.bounds.size, size = (w: b.width, high: min(b.width, (b.height * 0.62).rounded()), h: b.height)
+        Art.big(t, px: (mode == .focus ? size.w : 412 * u * 0.72) * 2) { [weak self] i, real in
             guard let s = self, s.track == t else { return }
-            if !first { for l in [s.cover.layer, s.light] { let c = CATransition(); c.type = .fade; c.duration = s.mode == .focus ? 0.52 : 0.28; l.add(c, forKey: "turn") } }
-            s.cover.image = i
-            guard s.mode == .focus else { return }
-            CATransaction.begin(); CATransaction.setDisableActions(true)
-            s.edge.contents = real ? i.cgImage.flatMap(Alone.lastLine) : nil
-            s.light.isHidden = !real
-            CATransaction.commit()
-            s.shine(1.1)
+            guard s.mode == .focus else { s.put(i, nil, first); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let g = i.cgImage.flatMap { Alone.glow($0, size.w, size.high, size.h) }
+                DispatchQueue.main.async { if let s = self, s.track == t { s.put(i, g, first) } }
+            }
         }
     }
-    /// The last line of a cover, softened by a hair, as a picture one dot high.
-    private static func lastLine(_ c: CGImage) -> CGImage? {
-        let w = c.width
-        guard let two = c.cropping(to: CGRect(x: 0, y: c.height - 2, width: w, height: 2)) else { return nil }
-        var a = [UInt8](repeating: 0, count: w * 8)
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.noneSkipLast.rawValue
-        a.withUnsafeMutableBytes { b in CGContext(data: b.baseAddress, width: w, height: 2, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: info)?.draw(two, in: CGRect(x: 0, y: 0, width: w, height: 2)) }
-        var out = [UInt8](repeating: 255, count: w * 4)
-        for x in 0..<w { for k in 0..<3 {
-            var s = 0
-            for j in 0..<2 { for d in -1...1 { s += Int(a[j * w * 4 + min(max(x + d, 0), w - 1) * 4 + k]) } }
-            out[x * 4 + k] = UInt8(s / 6)
-        } }
-        return CGDataProvider(data: Data(out) as CFData).flatMap { CGImage(width: w, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: info), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent) }
+    private func put(_ i: UIImage, _ g: CGImage?, _ first: Bool) {
+        if !first { for l in [cover.layer, glow] { let c = CATransition(); c.type = .fade; c.duration = mode == .focus ? 0.52 : 0.28; l.add(c, forKey: "turn") } }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        cover.image = i; glow.contents = g
+        CATransaction.commit()
+    }
+    /// One dot of glow for each point of screen: plenty for something this soft.
+    private static func glow(_ c: CGImage, _ w: CGFloat, _ high: CGFloat, _ h: CGFloat) -> CGImage? {
+        let n = Glow.from, space = CGColorSpace(name: CGColorSpace.sRGB)!
+        var small = [UInt8](repeating: 0, count: n * n * 4)
+        small.withUnsafeMutableBytes { b in
+            let x = CGContext(data: b.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            x?.interpolationQuality = .high
+            x?.draw(c, in: CGRect(x: 0, y: 0, width: n, height: n))
+        }
+        let gw = Int(w), gh = Int(h - px(high * CGFloat(Glow.top)))
+        guard gw > 1, gh > 1 else { return nil }
+        let out = Glow.make(small, w: Float(w), high: Float(high), h: Float(h), outW: gw, outH: gh)
+        return CGDataProvider(data: Data(out) as CFData).flatMap { CGImage(width: gw, height: gh, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: gw * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent) }
     }
 
-    /// The light gets shorter as the song goes by. Paused, it draws back and waits.
-    private func shine(_ secs: Double) {
-        guard mode == .focus else { return }
-        let p = Player.shared, k = clamp(CGFloat(p.position / max(p.duration, 0.1)))
-        let to = max(0.001, (p.isPlaying ? 1 : 0.42) * (1 - 0.6 * k))
-        if secs == 0, abs(to - fall) * light.bounds.height < 0.5 { return }
-        fall = to
+    /// Paused, the glow dims and waits.
+    private func rest(_ on: Bool) {
+        let to: Float = on ? 0.35 : 0
+        guard mode == .focus, dim.opacity != to else { return }
         CATransaction.begin()
-        if secs == 0 { CATransaction.setAnimationDuration(1); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear)) }
-        else { CATransaction.setAnimationDuration(secs); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 0.7, 0.2, 1)) }
-        light.transform = CATransform3DMakeScale(1, to, 1)
+        CATransaction.setAnimationDuration(on ? 0.7 : 1.1); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 0.7, 0.2, 1))
+        dim.opacity = to
         CATransaction.commit()
-        settledAt = CACurrentMediaTime() + secs
     }
-    private var settledAt = 0.0
-    @objc func tick() { time.tick(); if CACurrentMediaTime() > settledAt { shine(0) } }
+    @objc func tick() { time.tick() }
     var pace: TimeInterval { time.step }
 
     // ---------- fingers ----------
