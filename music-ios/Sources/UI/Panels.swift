@@ -113,8 +113,8 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
         func line(_ t: String, _ s: Style = .setting, value: String? = nil, _ vs: Style = .inter("Regular", 15, -0.012, Ink.mute), _ go: @escaping () -> Void) { put(Line(t, s, value: value, vs, go), 54) }
         func fact(_ n: String, _ t: String) {
             let a = Word(.inter("Regular", 15, -0.012, Ink.mute, line: 21), n), b = Word(.inter("Regular", 15, -0.012, .white, line: 21), t, lines: 0)
-            let s = b.size(w - 48 - 116), one = a.size()
-            a.frame = CGRect(x: 24, y: px(y + 8 + (21 - one.height) / 2), width: one.width, height: one.height)
+            let s = b.size(w - 48 - 116)
+            a.spot(24, y + 8 + 21 + b.style.font.descender)
             b.frame = CGRect(x: 24 + 116, y: y + 8, width: s.width, height: s.height)
             a.accessibilityLabel = "\(n): \(t)"; b.isAccessibilityElement = false
             inside.addSubview(a); inside.addSubview(b)
@@ -143,7 +143,7 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
             y += max(76, 4 + s.height + 4 + b.height) + 18
             fact("File", t.file)
             fact("Location", Places.words(t.folder))
-            fact("Quality", Library.quality(t).replacingOccurrences(of: " BIT", with: " bit").replacingOccurrences(of: " KHZ", with: " kHz").replacingOccurrences(of: " KBPS", with: " kbps"))
+            fact("Quality", Library.quality(t).replacingOccurrences(of: " BIT", with: "\u{A0}bit").replacingOccurrences(of: " KHZ", with: "\u{A0}kHz").replacingOccurrences(of: " KBPS", with: "\u{A0}kbps"))
             fact("Length", Names.clock(t.secs))
             y += 10
             // only from the player's own three dots, not from a song in a list

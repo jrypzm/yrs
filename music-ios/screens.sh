@@ -3,6 +3,7 @@
 # photographs every screen, and measures memory and CPU. Everything lands in build/.
 set -eu
 cd "$(dirname "$0")/build"
+trap 'mkdir -p crashes; cp ~/Library/Logs/DiagnosticReports/Pearl* crashes/ 2>/dev/null || true' EXIT
 RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
 UDID=""
 for DT in $(xcrun simctl list devicetypes -j | python3 -c "
@@ -16,20 +17,18 @@ done
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl install "$UDID" sim/Pearl.app
-xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 2>/dev/null || true
 data() { xcrun simctl get_app_container "$UDID" com.yrs.music data; }
 D=$(data)
 python3 ../Tests/songs.py "$D/Documents" ../../music/app/src/test/resources/covers
-xcrun simctl spawn "$UDID" log stream --level error --predicate 'process == "Pearl"' > errors.txt 2>&1 &
-LOG=$!
 
 run() {   # flag folder
     rm -rf "$D/tmp/shots"
     xcrun simctl launch "$UDID" com.yrs.music "$1" >/dev/null
     for i in $(seq 1 90); do [ -f "$D/tmp/shots/done.txt" ] && break; sleep 1; done
     mkdir -p "$2"; cp "$D"/tmp/shots/* "$2"/ 2>/dev/null || true
-    echo "== $1"; cat "$D/tmp/shots/done.txt" || echo "did not finish"
-    xcrun simctl terminate "$UDID" com.yrs.music || true
+    echo "== $1"; cat "$D/tmp/shots/done.txt" || { cat "$D/tmp/shots/so-far.txt"; echo "did not finish"; }
+    xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 }
 { run -checks checks
   python3 ../Tests/songs.py "$D/Documents" ../../music/app/src/test/resources/covers
@@ -38,9 +37,9 @@ run() {   # flag folder
 # a real start and a real player, with the status bar
 xcrun simctl launch "$UDID" com.yrs.music >/dev/null
 for i in 1 2 3 4 5; do xcrun simctl io "$UDID" screenshot start$i.png 2>/dev/null; done
-sleep 3; xcrun simctl io "$UDID" screenshot real-list.png; xcrun simctl terminate "$UDID" com.yrs.music
+sleep 3; xcrun simctl io "$UDID" screenshot real-list.png; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 xcrun simctl launch "$UDID" com.yrs.music -player >/dev/null; sleep 6
-xcrun simctl io "$UDID" screenshot real-player.png; xcrun simctl terminate "$UDID" com.yrs.music
+xcrun simctl io "$UDID" screenshot real-player.png; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 
 # "phys_footprint" is how iOS counts an app's memory (what it judges when memory runs short).
 xcrun simctl install "$UDID" sim/empty.app
@@ -60,12 +59,11 @@ go() { xcrun simctl launch "$UDID" "$@" >/dev/null; }
     echo "Pearl on a simulated iPhone ($DT, $RT)"
     echo "size: $(du -k Pearl.ipa | cut -f1) KB .ipa, $(du -k Payload/Pearl.app/Pearl | cut -f1) KB program"
     go com.yrs.empty; measure "an empty app:" empty; xcrun simctl terminate "$UDID" com.yrs.empty
-    go com.yrs.music; measure "the list, nothing playing:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music
-    go com.yrs.music -play; measure "playing, list on screen:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music
-    go com.yrs.music -focus; measure "playing, focus mode:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music
+    go com.yrs.music; measure "the list, nothing playing:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
+    go com.yrs.music -play; measure "playing, list on screen:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
+    go com.yrs.music -focus; measure "playing, focus mode:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
     go com.yrs.music -player; measure "playing, player open:" Pearl
     go com.apple.Preferences; measure "playing in the background:" Pearl
 } | tee usage.txt
-kill $LOG || true
-xcrun simctl shutdown "$UDID" || true
+xcrun simctl shutdown "$UDID" 2>/dev/null || true
 grep -q "wrong" tests.txt && ! grep -qE "[1-9][0-9]* wrong|did not finish" tests.txt

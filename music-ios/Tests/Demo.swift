@@ -30,6 +30,7 @@ enum Demo {
         if steps.isEmpty { finish(); return }
         let s = steps.removeFirst()
         s.1()
+        try? (log + "\(good) right so far, \(steps.count) steps left\n").write(to: out.appendingPathComponent("so-far.txt"), atomically: true, encoding: .utf8)
         DispatchQueue.main.asyncAfter(deadline: .now() + s.0) { next() }
     }
     private static func finish() {

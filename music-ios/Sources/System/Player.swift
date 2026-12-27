@@ -44,7 +44,8 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             queue = q
             let d = UserDefaults.standard
             if d.string(forKey: "now") == q.current?.id { held = max(0, min(d.double(forKey: "at"), (q.current?.secs ?? 0) - 1)) }
-            tell()
+            // only the lock screen: anyone else would ask for a Player that is not finished yet
+            nowPlaying()
         }
     }
 

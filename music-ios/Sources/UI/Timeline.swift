@@ -8,7 +8,7 @@ final class Timeline: UIControl {
     private var thick: CGFloat = 2
     private let quiet: UIColor
     private var clock: CGFloat = 28.3
-    private var sec = -1
+    private var sec = -1, long = -1
 
     init(_ s: Style = .time) {
         now = Word(s.with(.white), "0:00"); rest = Word(s, "−0:00"); quiet = s.color
@@ -38,8 +38,8 @@ final class Timeline: UIControl {
         let k = held ?? clamp(CGFloat(p.position / d))
         draw(k)
         let s = Int((held.map { Double($0) * d } ?? p.position))
-        if s == sec { return }
-        sec = s
+        if s == sec, long == Int(d) { return }
+        sec = s; long = Int(d)
         now.say(Names.clock(Double(s)))
         rest.say("−" + Names.clock(Double(max(0, Int(d) - s))))
         now.spot(-now.style.air(now.said).0, 24 + clock)
