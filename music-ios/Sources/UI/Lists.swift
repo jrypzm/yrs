@@ -114,7 +114,7 @@ final class RowCell: SongCell {
 }
 
 /// A song you can carry: a handle where the length was, and a way out to either side.
-final class MoveCell: SongCell, UIGestureRecognizerDelegate {
+final class MoveCell: SongCell {
     private let grip = Mark(.grip, Ink.dim)
     let close = MarkTap(.close, "Remove", Ink.mute)
     var remove: (() -> Void)?
