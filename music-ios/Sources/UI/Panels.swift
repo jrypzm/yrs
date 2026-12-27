@@ -114,11 +114,11 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
         func fact(_ n: String, _ t: String) {
             let a = Word(.inter("Regular", 15, -0.012, Ink.mute, line: 21), n), b = Word(.inter("Regular", 15, -0.012, .white, line: 21), t, lines: 0)
             let s = b.size(w - 48 - 116)
-            a.spot(24, y + 8 + 21 + b.style.font.descender)
-            b.frame = CGRect(x: 24 + 116, y: y + 8, width: s.width, height: s.height)
+            a.spot(24, y + 6.5 + 21 + b.style.font.descender)
+            b.frame = CGRect(x: 24 + 116, y: y + 6.5, width: s.width, height: s.height)
             a.accessibilityLabel = "\(n): \(t)"; b.isAccessibilityElement = false
             inside.addSubview(a); inside.addSubview(b)
-            y += s.height + 16
+            y += s.height + 13
         }
         let lib = Library.shared
         switch p {

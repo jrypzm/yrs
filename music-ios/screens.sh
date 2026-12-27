@@ -32,7 +32,27 @@ run() {   # flag folder
 }
 { run -checks checks
   python3 ../Tests/songs.py "$D/Documents" ../../music/app/src/test/resources/covers
-  run -shots shots; } | tee tests.txt
+  run -shots shots
+  # another app with music, a folder in Files, and Apple Music's own fifty folders
+  xcrun simctl install "$UDID" sim/empty.app
+  xcrun simctl launch "$UDID" com.yrs.empty >/dev/null; sleep 2; xcrun simctl terminate "$UDID" com.yrs.empty || true
+  E=$(xcrun simctl get_app_container "$UDID" com.yrs.empty data); R="${D%/Containers/*}"
+  mkdir -p "$E/Documents/LocalSend" "$R/Media/iTunes_Control/Music/F00" "$R/Media/iTunes_Control/Music/F07"
+  cp "$D/Documents/Bloom/"[12]*.flac "$E/Documents/LocalSend/"; head -c 300000 /dev/zero > "$E/Documents/LocalSend/x.opus"
+  afconvert -f m4af -d alac "$D/Documents/Embers/1 Kindling.flac" "$R/Media/iTunes_Control/Music/F00/ABCD.m4a"
+  cp "$D/Documents/Dunes/1 Heat Lines.flac" "$R/Media/iTunes_Control/Music/F07/EFGH.flac"; cp "$D/Documents/Dunes/2 Mirage.flac" "$R/Media/iTunes_Control/Music/F07/IJKL.flac"
+  for G in "$R"/Containers/Shared/AppGroup/*; do
+    if [ "$(plutil -extract MCMMetadataIdentifier raw "$G/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null)" = group.com.apple.FileProvider.LocalStorage ]; then mkdir -p "$G/File Provider Storage/Tunes"; cp "$D/Documents/Haze/1 Haze.flac" "$G/File Provider Storage/Tunes/"; fi
+  done
+  # real songs are not this small, and the search passes over tiny sounds
+  python3 - "$E/Documents/LocalSend" "$R/Media/iTunes_Control/Music" "$R/Containers/Shared/AppGroup" <<'PY'
+import os, struct, sys
+for r in sys.argv[1:]:
+    for d, _, fs in os.walk(r):
+        for f in fs:
+            if f.endswith((".flac", ".m4a")): open(os.path.join(d, f), "ab").write(struct.pack(">I", 250008) + b"free" + bytes(250000))
+PY
+  run -wide wide; } | tee tests.txt
 
 # a real start and a real player, with the status bar
 xcrun simctl launch "$UDID" com.yrs.music >/dev/null

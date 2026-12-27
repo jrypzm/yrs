@@ -5,18 +5,25 @@ import Foundation
 enum Places {
     static let own = "me:"
     private static let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    private static let apps = "/var/mobile/Containers/Data/Application", groups = "/var/mobile/Containers/Shared/AppGroup"
+    /// Where a person's things are on an iPhone. The simulator keeps the same rooms in another house.
+    private static let base: String = {
+        #if DEMO
+        return docs.pathComponents.dropLast(5).joined(separator: "/").replacingOccurrences(of: "//", with: "/")
+        #else
+        return "/var/mobile"
+        #endif
+    }()
+    private static let apps = base + "/Containers/Data/Application", groups = base + "/Containers/Shared/AppGroup"
     private static let lock = NSRecursiveLock()
     private static var picked: [String: URL] = [:]
     private static let store = UserDefaults.standard
 
     /// True when iOS lets Pearl look outside its own folder (installed with TrollStore, or a jailbreak).
     static let wide: Bool = {
-        #if targetEnvironment(simulator)
-        return false
-        #else
-        return ((try? FileManager.default.contentsOfDirectory(atPath: apps))?.count ?? 0) > 1
+        #if DEMO
+        if !ProcessInfo.processInfo.arguments.contains("-wide") { return false }
         #endif
+        return ((try? FileManager.default.contentsOfDirectory(atPath: apps))?.count ?? 0) > 1
     }()
 
     static func flat(_ p: String) -> String { p.hasPrefix("/private/var/") ? String(p.dropFirst(8)) : p }
@@ -29,7 +36,7 @@ enum Places {
         func at(_ base: URL?) -> URL? { base.map { tail.isEmpty ? $0 : $0.appendingPathComponent(String(tail.dropFirst())) } }
         switch kind {
         case "me": return at(docs)
-        case "disk": return URL(fileURLWithPath: rest)
+        case "disk": return URL(fileURLWithPath: base + rest)
         case "pick": return at(pick(first))
         case "app": return at(box(apps, first))
         case "group": return at(box(groups, first))
@@ -43,10 +50,10 @@ enum Places {
         if p == me || p.hasPrefix(me + "/") { return own + p.dropFirst(me.count) }
         for (root, kind) in [(apps, "app:"), (groups, "group:")] where p.hasPrefix(root + "/") {
             let parts = p.dropFirst(root.count + 1).split(separator: "/", maxSplits: 1)
-            guard let name = owner(root + "/" + parts[0]) else { return nil }
+            guard let name = owner(root + "/" + parts[0]) else { break }
             return kind + name + (parts.count > 1 ? "/" + parts[1] : "")
         }
-        return p.hasPrefix("/var/mobile/") ? "disk:" + p : nil
+        return p.hasPrefix(base + "/") ? "disk:" + p.dropFirst(base.count) : nil
     }
 
     // ---------- another app's folder ----------
@@ -99,7 +106,7 @@ enum Places {
 
     // ---------- in a person's words ----------
 
-    private static let songs = "disk:/var/mobile/Media/iTunes_Control/Music", local = "group:group.com.apple.FileProvider.LocalStorage/File Provider Storage"
+    private static let songs = "disk:/Media/iTunes_Control/Music", local = "group:group.com.apple.FileProvider.LocalStorage/File Provider Storage"
 
     static func name(_ folder: String) -> String { words(folder).components(separatedBy: " / ").last ?? folder }
 
@@ -108,7 +115,9 @@ enum Places {
         if folder.hasPrefix(own) { return join("iPhone / Pearl", folder.dropFirst(own.count)) }
         if folder.hasPrefix(songs) { return "iPhone / Apple Music" }
         if folder.hasPrefix(local) { return join("iPhone", folder.dropFirst(local.count)) }
-        if folder.hasPrefix("disk:/var/mobile") { return join("iPhone", folder.dropFirst(16)) }
+        let box = "disk:/Containers/Data/Application/"
+        if folder.hasPrefix(box) { return join("iPhone / Another app", folder.dropFirst(box.count).drop { $0 != "/" }) }
+        if folder.hasPrefix("disk:") { return join("iPhone", folder.dropFirst(5)) }
         let rest = folder.drop { $0 != ":" }.dropFirst()
         let id = String(rest.prefix { $0 != "/" })
         var tail = rest.dropFirst(id.count)
@@ -123,15 +132,15 @@ enum Places {
         var out: [(id: String, url: URL, name: String)] = [(own, docs, "Pearl")]
         guard wide else { return out }
         var names = store.dictionary(forKey: "names") as? [String: String] ?? [:]
-        let bundles = "/var/containers/Bundle/Application"
+        let bundles = base == "/var/mobile" ? "/var/containers/Bundle/Application" : base + "/Containers/Bundle/Application"
         for d in (try? fm.contentsOfDirectory(atPath: bundles)) ?? [] {
             guard let a = (try? fm.contentsOfDirectory(atPath: bundles + "/" + d))?.first(where: { $0.hasSuffix(".app") }),
                   let i = NSDictionary(contentsOfFile: bundles + "/" + d + "/" + a + "/Info.plist"), let id = i["CFBundleIdentifier"] as? String else { continue }
             names[id] = i["CFBundleDisplayName"] as? String ?? i["CFBundleName"] as? String ?? String(a.dropLast(4))
         }
         store.set(names, forKey: "names")
-        for p in ["Media/iTunes_Control/Music", "Media/Downloads", "Media/Music", "Documents", "Downloads", "Music"] where fm.fileExists(atPath: "/var/mobile/" + p) {
-            out.append(("disk:/var/mobile/" + p, URL(fileURLWithPath: "/var/mobile/" + p), p.lastPart))
+        for p in ["Media/iTunes_Control/Music", "Media/Downloads", "Media/Music", "Documents", "Downloads", "Music"] where fm.fileExists(atPath: base + "/" + p) {
+            out.append(("disk:/" + p, URL(fileURLWithPath: base + "/" + p), p.lastPart))
         }
         for d in (try? fm.contentsOfDirectory(atPath: groups)) ?? [] where owner(groups + "/" + d) == "group.com.apple.FileProvider.LocalStorage" {
             out.append((local, URL(fileURLWithPath: groups + "/" + d + "/File Provider Storage"), "Files"))
@@ -139,8 +148,10 @@ enum Places {
         let me = flat(docs.deletingLastPathComponent().path)
         for d in (try? fm.contentsOfDirectory(atPath: apps)) ?? [] {
             let p = apps + "/" + d
-            guard p != me, fm.fileExists(atPath: p + "/Documents"), let id = owner(p) else { continue }
-            out.append(("app:" + id + "/Documents", URL(fileURLWithPath: p + "/Documents"), names[id] ?? id))
+            guard p != me, fm.fileExists(atPath: p + "/Documents") else { continue }
+            let id = owner(p)
+            // an app that hides its name can still share its songs
+            out.append((id.map { "app:" + $0 + "/Documents" } ?? "disk:/Containers/Data/Application/" + d + "/Documents", URL(fileURLWithPath: p + "/Documents"), id.map { names[$0] ?? $0 } ?? "Another app"))
         }
         return out
     }

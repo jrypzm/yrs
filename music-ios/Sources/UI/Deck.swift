@@ -175,7 +175,7 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         let a = clamp(1 - f * 4)
         rail.opacity = Float(a); run.opacity = Float(a)
         strip.alpha = clamp(1 - f * 3.5); strip.isHidden = f > 0.3
-        if open.isHidden != (f == 0) { open.isHidden = f == 0 }
+        if open.isHidden != (f == 0) { open.isHidden = f == 0; if f > 0 { time.tick() } }
         if f > 0 {
             open.alpha = clamp((f - 0.42) / 0.58)
             open.center = CGPoint(x: bounds.width / 2, y: h / 2 + (1 - f) * 90 - y)

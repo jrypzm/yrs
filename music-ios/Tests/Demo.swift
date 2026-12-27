@@ -11,12 +11,12 @@ enum Demo {
     static func start(_ r: Root) -> Bool {
         let a = ProcessInfo.processInfo.arguments
         root = r
-        guard a.contains("-shots") || a.contains("-checks") || a.contains("-play") || a.contains("-player") || a.contains("-focus") else { return false }
+        guard a.contains("-shots") || a.contains("-checks") || a.contains("-wide") || a.contains("-play") || a.contains("-player") || a.contains("-focus") else { return false }
         quick = true
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         r.view.subviews.filter { $0 is Lily }.forEach { $0.removeFromSuperview() }
         Library.shared.scan {
-            if a.contains("-shots") { shots() } else if a.contains("-checks") { checks() } else {
+            if a.contains("-shots") { shots() } else if a.contains("-wide") { wide() } else if a.contains("-checks") { checks() } else {
                 let l = Library.shared.tracks
                 Player.shared.play(l.first { $0.title == "Lantern Hours" } ?? l[0], from: l)
                 if a.contains("-player") { r.deck.go(1) }
@@ -109,6 +109,39 @@ enum Demo {
         do_ { eq(0, root.view.subviews.filter { $0 is Lily }.count, "the lily leaves") }
     }
 
+    /// Songs in other apps: found, named, played from where they are, and found again after iOS moves the app's folder.
+    private static func wide() {
+        let p = Player.shared, l = Library.shared, there = "app:com.yrs.empty/Documents", files = "group:group.com.apple.FileProvider.LocalStorage/File Provider Storage/Tunes"
+        var box: URL!
+        do_(6) { eq(true, Places.wide, "can look around"); root.go(FoldersPage(root)) }
+        do_(1) {
+            eq(false, l.look?.running ?? true, "the search ends")
+            eq(2, l.folders[there + "/LocalSend"] ?? 0, "songs in another app"); eq(1, l.folders[files] ?? 0, "songs in Files"); eq(3, l.folders["disk:/Media/iTunes_Control/Music"] ?? 0, "songs from Apple Music, as one place")
+            eq(1, l.unplayable, "songs it can't play"); eq("iPhone / empty / LocalSend", Places.words(there + "/LocalSend"), "its name"); eq("iPhone / Tunes", Places.words(files), "Files"); eq("iPhone / Apple Music", Places.words("disk:/Media/iTunes_Control/Music"), "Apple Music")
+        }
+        shot("14b-folders-wide")
+        do_(1.6) { Settings.folders.insert(there + "/LocalSend"); Settings.folders.insert("disk:/Media/iTunes_Control/Music") }
+        shot("14c-folders-on")
+        do_(1) {
+            eq(2, l.tracks.filter { $0.id.hasPrefix(there) }.count, "they join the list"); eq(3, l.tracks.filter { $0.id.hasPrefix("disk:") }.count, "Apple Music joins too")
+            let t = l.tracks.first { $0.id.hasPrefix(there) }!
+            eq(true, FileManager.default.fileExists(atPath: Places.url(t.id)!.path), "played from where it is"); p.play(t, from: l.tracks)
+            root.panels.show(.info(t))
+        }
+        shot("08c-details-wide")
+        do_(1) {
+            eq(true, p.isPlaying, "and plays"); root.panels.hide()
+            box = Places.url("app:com.yrs.empty")!
+            let to = box.deletingLastPathComponent().appendingPathComponent("0DD0DD0D-1111-2222-3333-444444444444")
+            try? FileManager.default.moveItem(at: box, to: to)
+            eq("0DD0DD0D-1111-2222-3333-444444444444", Places.url("app:com.yrs.empty")?.lastPathComponent, "found again after a move")
+            try? FileManager.default.moveItem(at: to, to: box); _ = Places.url("app:com.yrs.empty")
+        }
+        do_(1.5) { Settings.folders.remove(there + "/LocalSend") }
+        do_(0.5) { eq(0, l.tracks.filter { $0.id.hasPrefix(there) }.count, "off means gone"); eq(false, p.current?.id.hasPrefix(there) ?? false, "and the music moves on") }
+        do_ { Settings.folders = [Places.own] }
+    }
+
     private static func checks() {
         let p = Player.shared, l = Library.shared
         var q: [Track] = []
@@ -123,26 +156,26 @@ enum Demo {
         }
         do_(0.5) { eq(true, p.isPlaying, "plays"); eq(true, p.position > 0.1, "moves"); p.cycleMode(); while p.mode != .all { p.cycleMode() } }
         do_(1.9) {}
-        do_(0.2) { eq("two", p.current!.title, "goes on by itself"); eq(true, p.isPlaying, "still playing"); eq(true, p.position < 1.6, "from the start: \(p.position)") }
+        do_(0.2) { eq("two", p.current!.name, "goes on by itself"); eq(true, p.isPlaying, "still playing"); eq(true, p.position < 1.6, "from the start: \(p.position)") }
         do_(0.6) { p.pause() }
         do_(2.4) { eq(false, p.isPlaying, "pauses") }
-        do_(0.3) { eq("two", p.current!.title, "a paused song does not run on into the next") }
+        do_(0.3) { eq("two", p.current!.name, "a paused song does not run on into the next") }
         do_(0.5) { p.toggle(); p.seek(1.2) }
         do_(1.6) {}
-        do_(0.3) { eq("three", p.current!.title, "after a jump the next still comes in time") }
+        do_(0.3) { eq("three", p.current!.name, "after a jump the next still comes in time") }
         do_(0.4) { while p.mode != .one { p.cycleMode() }; p.seek(1.4) }
         do_(1.6) {}
-        do_(0.3) { eq("three", p.current!.title, "repeat one"); eq(true, p.isPlaying, "repeat one plays on"); while p.mode != .off { p.cycleMode() }; p.seek(1.4) }
+        do_(0.3) { eq("three", p.current!.name, "repeat one"); eq(true, p.isPlaying, "repeat one plays on"); while p.mode != .off { p.cycleMode() }; p.seek(1.4) }
         do_(1.6) {}
         do_(0.3) { eq(false, p.isPlaying, "off stops at the end"); eq(0, Int(p.position * 10), "and rests at the start"); p.toggle() }
         do_(0.4) { eq(true, p.isPlaying, "plays again from there"); while p.mode != .all { p.cycleMode() } }
-        do_(0.4) { p.next(); eq("one", p.current!.title, "next goes round"); p.previous(); eq("three", p.current!.title, "previous goes back") }
-        do_(0.4) { p.play(q[0], from: q); p.pick(song("Bloom")); p.next(); eq("Bloom", p.current!.title, "up next comes first"); p.next(); eq("two", p.current!.title, "then the list") }
+        do_(0.4) { p.next(); eq("one", p.current!.name, "next goes round"); p.previous(); eq("three", p.current!.name, "previous goes back") }
+        do_(0.4) { p.play(q[0], from: q); p.pick(song("Bloom")); p.next(); eq("Bloom", p.current!.name, "up next comes first"); p.next(); eq("two", p.current!.name, "then the list") }
         do_(1.5) {
             // the playing song's file goes away
             try? FileManager.default.removeItem(at: Places.url(q[1].id)!); l.scan()
         }
-        do_(0.5) { eq("three", p.current?.title, "a deleted song hands over"); eq(true, p.isPlaying, "without stopping"); eq(37, l.tracks.count, "and leaves the list") }
+        do_(0.5) { eq("three", p.current?.name, "a deleted song hands over"); eq(true, p.isPlaying, "without stopping"); eq(37, l.tracks.count, "and leaves the list") }
         do_(0.8) {
             for s in ["Haze", "Silver"] { p.pick(song(s)) }
             NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
