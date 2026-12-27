@@ -126,6 +126,7 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
         case .song(let t):
             let c = SongCell(style: .default, reuseIdentifier: nil)
             c.isUserInteractionEnabled = false
+            c.backgroundColor = .clear; c.contentView.backgroundColor = .clear        // the sheet's hairline runs behind it
             c.show(t); y -= 7; put(c, 72); y += 3
             line("Play next") { [unowned self] in self.hide(); Player.shared.pick(t, next: true); self.root.say("Plays next") }
             line("Add to Up next") { [unowned self] in self.hide(); Player.shared.pick(t); self.root.say("Added to Up next") }

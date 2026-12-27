@@ -40,5 +40,6 @@ if [ "${1:-}" = "--simulator" ]; then
     codesign -f -s - --timestamp=none build/sim/Pearl.app
     # an empty app, to measure what iOS itself costs every app with a screen
     app iphonesimulator "$t" build/sim empty com.yrs.empty "" Baseline/Empty.swift
+    plutil -replace CFBundleDisplayName -string empty build/sim/empty.app/Info.plist
     codesign -f -s - --timestamp=none build/sim/empty.app
 fi
