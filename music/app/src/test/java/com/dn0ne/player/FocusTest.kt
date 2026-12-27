@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -89,21 +89,21 @@ class FocusTest : Screens() {
         rule.onAllNodesWithTag("focus").assertCountEquals(0)
     }
 
-    /** The light at the start of a song, near its end, on a shorter phone, and for a song without a cover. */
+    /** The glow while playing and paused, on a shorter phone, on the iPhone's shape, and for a song without a cover. */
     @Test fun light() {
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val t = tracks().first { it.title == "Night Swim" }
-        val gone = mutableFloatStateOf(0f)
+        var on by mutableStateOf(true)
         var n by mutableIntStateOf(0)
         rule.setContent {
             Box(Modifier.fillMaxSize().background(Ink.Black)) {
-                key(n) { Light(if (n == 2) t.copy(uri = android.net.Uri.parse("content://media/external/audio/media/9999"), coverArtUri = android.net.Uri.EMPTY) else t, 1236, if (n == 1) 2100 else 2745, true, gone) }
+                key(n) { Light(if (n == 2) t.copy(uri = android.net.Uri.parse("content://media/external/audio/media/9999"), coverArtUri = android.net.Uri.EMPTY) else t, 1236, if (n == 1) 2100 else 2745, on) }
             }
         }
         settle(1500); shot("L1-start")
-        rule.runOnUiThread { gone.floatValue = .9f }; shot("L2-end")
-        rule.runOnUiThread { gone.floatValue = 0f; n = 1 }; settle(1500); shot("L3-short")
+        rule.runOnUiThread { on = false }; settle(1000); shot("L2-paused")
+        rule.runOnUiThread { on = true; n = 1 }; settle(1500); shot("L3-short")
         rule.runOnUiThread { n = 2 }; settle(1500); shot("L4-none")
     }
 }

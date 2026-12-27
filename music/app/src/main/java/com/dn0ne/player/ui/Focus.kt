@@ -1,5 +1,5 @@
-// Pearl. Focus mode: the phone upright, one song. The cover fills the screen from edge to edge, and its last line
-// of light falls on down the glass until it is dark.
+// Pearl. Focus mode: the phone upright, one song. The cover runs from edge to edge, whole, and melts
+// into a glow of its own colours that sinks into black.
 package com.dn0ne.player.ui
 
 import android.graphics.Bitmap
@@ -21,7 +21,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -29,7 +28,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +42,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -155,16 +152,8 @@ fun Focus(ui: Ui, position: State<Long>) {
                 track, contentKey = { it.uri }, label = "picture",
                 transitionSpec = { fadeIn(tween(520)) togetherWith fadeOut(tween(520, 120)) },
             ) { t ->
-                // a song on its way out keeps the light it had
-                val kept = remember { floatArrayOf(0f) }
                 val here by rememberUpdatedState(t.uri == track.uri)
-                val gone = remember(t.uri) {
-                    derivedStateOf {
-                        if (here) kept[0] = ((position.value.toFloat() / t.duration.coerceAtLeast(1)).coerceIn(0f, 1f) * 1000f).roundToInt() / 1000f
-                        kept[0]
-                    }
-                }
-                Light(t, w, hh, state.isPlaying || !here, gone)
+                Light(t, w, hh, state.isPlaying || !here)
             }
 
             Box(
@@ -216,74 +205,60 @@ fun Focus(ui: Ui, position: State<Long>) {
 /** Grey would sink into a coloured light; white you can see a little through does not. */
 private val Soft = Color(0xA6FFFFFF)
 
-private class Picture(val cover: ImageBitmap, val edge: ImageBitmap)
+private class Picture(val cover: ImageBitmap, val glow: ImageBitmap)
 
-/** The middle square of a cover, as everywhere else in the app, and its last line, softened by a hair. */
-private fun picture(b: Bitmap): Picture {
+/** The middle square of a cover, as everywhere else in the app, and the glow made from its lower part. */
+private fun picture(b: Bitmap, w: Int, high: Int, h: Int): Picture {
     val s = min(b.width, b.height)
     val square = if (b.width == b.height) b else Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s)
-    val rows = min(2, s)
-    val p = IntArray(s * rows)
-    square.getPixels(p, 0, s, 0, s - rows, s, rows)
-    val out = IntArray(s) { x ->
-        var r = 0; var g = 0; var bl = 0; var n = 0
-        for (j in 0 until rows) for (dx in -1..1) {
-            val c = p[j * s + (x + dx).coerceIn(0, s - 1)]
-            r += c shr 16 and 255; g += c shr 8 and 255; bl += c and 255; n++
-        }
-        (255 shl 24) or (r / n shl 16) or (g / n shl 8) or (bl / n)
-    }
-    return Picture(square.asImageBitmap(), Bitmap.createBitmap(out, s, 1, Bitmap.Config.ARGB_8888).asImageBitmap())
+    // halved again and again, so every dot of the cover has its say
+    var small = square
+    while (small.width >= GLOW_FROM * 4) small = Bitmap.createScaledBitmap(small, small.width / 2, small.height / 2, true)
+    small = Bitmap.createScaledBitmap(small, GLOW_FROM, GLOW_FROM, true)
+    val p = IntArray(GLOW_FROM * GLOW_FROM)
+    small.getPixels(p, 0, GLOW_FROM, 0, 0, GLOW_FROM, GLOW_FROM)
+    // half the screen's dots are plenty for something this soft
+    val gw = min(w / 2, 640); val gh = ((h - high * GLOW_TOP) * gw / w).roundToInt().coerceAtLeast(2)
+    val out = glow(p, w.toFloat(), high.toFloat(), h.toFloat(), gw, gh)
+    return Picture(square.asImageBitmap(), Bitmap.createBitmap(out, gw, gh, Bitmap.Config.ARGB_8888).asImageBitmap())
 }
 
-private val dusk = Array(21) { val k = it / 20f; k to Color.Black.copy(alpha = 1f - (1f - k) * (1f - k) * (1f + 0.35f * k)) }
+private val dusk = Array(21) { val k = it / 20f; k to Color.Black.copy(alpha = k * k * (3f - 2f * k)) }
 
-/** [gone] is how much of the song is over: the light gets shorter with it. Paused, it draws back and waits. */
+/** Paused, the glow dims and waits. */
 @Composable
-internal fun Light(t: Track, w: Int, h: Int, playing: Boolean, gone: State<Float>) {
+internal fun Light(t: Track, w: Int, h: Int, playing: Boolean) {
     val ctx = LocalContext.current
     val d = LocalDensity.current
-    val high = min(w, (h * 0.52f).roundToInt())
+    // only a very wide screen cuts into the cover
+    val high = min(w, (h * 0.62f).roundToInt())
+    val top = high * GLOW_TOP
     val side = min(w, 1440)
-    val picture by produceState<Picture?>(null, t.uri) {
+    val picture by produceState<Picture?>(null, t.uri, w, h) {
         value = withContext(Dispatchers.IO) {
             val result = runCatching { SingletonImageLoader.get(ctx).execute(artRequest(ctx, t.art, side).allowHardware(false).build()) }.getOrNull()
-            runCatching { (result as? SuccessResult)?.image?.toBitmap()?.let { picture(it) } }.getOrNull()
+            runCatching { (result as? SuccessResult)?.image?.toBitmap()?.let { picture(it, w, high, h) } }.getOrNull()
         }
     }
-    val fall = remember { Animatable(0f) }
-    val there = picture != null
-    LaunchedEffect(there, playing) {
-        if (there) fall.animateTo(if (playing) 1f else 0.42f, tween(if (playing) 1100 else 700, easing = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f)))
-    }
+    val dim = remember { Animatable(if (playing) 0f else 1f) }
+    LaunchedEffect(playing) { dim.animateTo(if (playing) 0f else 1f, tween(if (playing) 1100 else 700, easing = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f))) }
+    val brush = remember(top, high) { Brush.verticalGradient(*dusk, startY = top, endY = high.toFloat()) }
     Box(Modifier.fillMaxSize()) {
         val p = picture
         if (p == null) {
             Art(t, high, Modifier.size(with(d) { w.toDp() }, with(d) { high.toDp() }))
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(brush) })
         } else {
-            val brush = remember { Brush.verticalGradient(*dusk) }
             Box(
-                Modifier.offset { IntOffset(0, high - 1) }.size(with(d) { w.toDp() }, with(d) { (h - high + 1).toDp() })
-                    .graphicsLayer {
-                        transformOrigin = TransformOrigin(0.5f, 0f)
-                        scaleY = (fall.value * (1f - 0.6f * gone.value)).coerceAtLeast(0.001f)
-                    }
-                    .drawBehind {
-                        // it stops just short, inside the black, so its own edge can never show as a line
-                        drawImage(p.edge, dstSize = IntSize(size.width.roundToInt(), (size.height * 0.98f).roundToInt()), filterQuality = FilterQuality.Low)
-                        drawRect(brush)
-                    }
-            )
-            Box(
-                Modifier.size(with(d) { w.toDp() }, with(d) { high.toDp() }).drawBehind {
-                    // a screen that is not tall takes the lower part, where the light begins
-                    val cut = (p.cover.height * (1f - high.toFloat() / w)).roundToInt()
-                    drawImage(
-                        p.cover, IntOffset(0, cut), IntSize(p.cover.width, p.cover.height - cut),
-                        dstSize = IntSize(w, high), filterQuality = FilterQuality.High,
-                    )
+                Modifier.fillMaxSize().drawBehind {
+                    val cut = (p.cover.height * (1f - high.toFloat() / w) / 2f).roundToInt()
+                    drawImage(p.cover, IntOffset(0, cut), IntSize(p.cover.width, p.cover.height - 2 * cut), dstSize = IntSize(w, high), filterQuality = FilterQuality.High)
+                    // drawn over the cover: see-through where it begins, solid where the cover ends
+                    val y = top.roundToInt()
+                    drawImage(p.glow, dstOffset = IntOffset(0, y), dstSize = IntSize(w, h - y), filterQuality = FilterQuality.Low)
                 }
             )
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim.value * 0.35f }.drawBehind { drawRect(brush) })
         }
     }
 }
