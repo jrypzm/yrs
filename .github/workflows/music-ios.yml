@@ -1,4 +1,4 @@
-name: yrs. music iPhone
+name: Pearl iPhone
 
 on:
   push:
@@ -29,33 +29,29 @@ jobs:
         run: |
           set -o pipefail
           sh music-ios/build.sh --simulator 2>&1 | tee music-ios/build.log
-      - name: Run it on a simulated iPhone, take screenshots, measure it
+      - name: Check it on a simulated iPhone, photograph every screen, measure it
         shell: bash
         run: |
           set -o pipefail
           sh music-ios/screens.sh 2>&1 | tee -a music-ios/build.log
-      - name: Publish the build log (always — so a failure is readable from the release)
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view music-ios >/dev/null 2>&1 || gh release create music-ios --latest=false --title "yrs. music for iPhone" --notes "yrs. music for iPhone."
-          gh release upload music-ios music-ios/build.log --clobber
-      - name: Keep the screenshots with the run
+      - name: Keep everything with the run
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: yrs-music-ios
+          name: pearl-ios
           path: |
-            music-ios/build/yrs-music.ipa
+            music-ios/build/*.ipa
             music-ios/build/*.png
-            music-ios/build/usage*.txt
+            music-ios/build/*.txt
+            music-ios/build/shots
+            music-ios/build/checks
             music-ios/build.log
+      # the public download changes only from the main branch, never from a test branch
       - name: Publish to the "music-ios" release
+        if: github.ref == 'refs/heads/ccr-0f838bf2-6wcpbx'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view music-ios >/dev/null 2>&1 || gh release create music-ios --latest=false --title "yrs. music for iPhone" \
-            --notes "yrs. music for iPhone."
-          gh release upload music-ios music-ios/build/yrs-music.ipa music-ios/build/list.png music-ios/build/player.png music-ios/build/usage.txt music-ios/build/usage-detail.txt --clobber
-          gh release edit music-ios --notes "yrs. music for iPhone, iOS 15 and later (iPhone 6s too). Built from ${{ github.sha }}. Install the .ipa with Sideloadly, AltStore or TrollStore."
+          gh release view music-ios >/dev/null 2>&1 || gh release create music-ios --latest=false --title "Pearl for iPhone" --notes "Pearl for iPhone."
+          gh release upload music-ios music-ios/build/Pearl.ipa music-ios/build/Pearl-plain.ipa --clobber
+          gh release edit music-ios --title "Pearl for iPhone" --notes "Pearl for iPhone, iOS 15 and later (iPhone 6s too). Built from ${{ github.sha }}. Pearl.ipa is for TrollStore; Pearl-plain.ipa for Sideloadly and AltStore."

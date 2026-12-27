@@ -1,82 +1,71 @@
 #!/bin/sh
-# Runs the simulator build on a simulated iPhone SE (the iPhone 6s screen), with a few songs,
-# takes screenshots of the list and the player, and measures memory and CPU while it plays.
+# Runs Pearl on a simulated iPhone SE (the iPhone 6s screen) with the test songs: checks the engine,
+# photographs every screen, and measures memory and CPU. Everything lands in build/.
 set -eu
 cd "$(dirname "$0")/build"
 RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
-# the iPhone 6s screen size if this runtime has it (iPhone SE), else any iPhone it supports
 UDID=""
 for DT in $(xcrun simctl list devicetypes -j | python3 -c "
 import json,sys
 ids=[x['identifier'] for x in json.load(sys.stdin)['devicetypes'] if '.iPhone-' in x['identifier']]
 se=[i for i in ids if 'iPhone-SE' in i]
 print(' '.join(list(reversed(se)) + [i for i in reversed(ids) if i not in se]))"); do
-    if UDID=$(xcrun simctl create yrs "$DT" "$RT" 2>/dev/null); then echo "runtime $RT, device $DT"; break; fi
+    if UDID=$(xcrun simctl create pearl "$DT" "$RT" 2>/dev/null); then echo "runtime $RT, device $DT"; break; fi
 done
 [ -n "$UDID" ] || { echo "no simulator device fits $RT"; exit 1; }
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b
-xcrun simctl install "$UDID" sim/yrsmusic.app
-DATA=$(xcrun simctl get_app_container "$UDID" com.yrs.music data)
-
-# a few songs: the Mac reads a line, saved in the formats people have
-mkdir -p "$DATA/Documents/Night Drive"
-i=0
-for name in "Afterglow" "Blue Hour" "Coastline" "Driftwood" "Echoes" "Fireflies" "Golden" "Harbor Lights" "Inland" "July"; do
-    say -r 90 -o tmp.aiff "$name. The quiet hour, the long road home, the lights along the water." 
-    case $((i % 3)) in
-        0) afconvert -f m4af -d aac tmp.aiff "$DATA/Documents/Night Drive/$name.m4a" ;;
-        1) afconvert -f m4af -d alac tmp.aiff "$DATA/Documents/$name.m4a" ;;
-        2) afconvert -f WAVE -d LEI16 tmp.aiff "$DATA/Documents/$name.wav" ;;
-    esac
-    i=$((i + 1))
-done
-rm -f tmp.aiff
-printf 'not a song' > "$DATA/Documents/Broken.mp3"
-
+xcrun simctl install "$UDID" sim/Pearl.app
 xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
-xcrun simctl launch "$UDID" com.yrs.music
-sleep 5
-xcrun simctl io "$UDID" screenshot list.png
-xcrun simctl terminate "$UDID" com.yrs.music
-xcrun simctl launch "$UDID" com.yrs.music -demo-player
-sleep 6
-xcrun simctl io "$UDID" screenshot player.png
+data() { xcrun simctl get_app_container "$UDID" com.yrs.music data; }
+D=$(data)
+python3 ../Tests/songs.py "$D/Documents" ../../music/app/src/test/resources/covers
+xcrun simctl spawn "$UDID" log stream --level error --predicate 'process == "Pearl"' > errors.txt 2>&1 &
+LOG=$!
 
-# Memory and CPU in each state. "phys_footprint" is how iOS counts an app's memory (what it
-# judges when memory runs short); the simulator's plain process size also counts shared system
-# libraries, so it isn't used. The full breakdown goes to usage-detail.txt.
+run() {   # flag folder
+    rm -rf "$D/tmp/shots"
+    xcrun simctl launch "$UDID" com.yrs.music "$1" >/dev/null
+    for i in $(seq 1 90); do [ -f "$D/tmp/shots/done.txt" ] && break; sleep 1; done
+    mkdir -p "$2"; cp "$D"/tmp/shots/* "$2"/ 2>/dev/null || true
+    echo "== $1"; cat "$D/tmp/shots/done.txt" || echo "did not finish"
+    xcrun simctl terminate "$UDID" com.yrs.music || true
+}
+{ run -checks checks
+  python3 ../Tests/songs.py "$D/Documents" ../../music/app/src/test/resources/covers
+  run -shots shots; } | tee tests.txt
+
+# a real start and a real player, with the status bar
+xcrun simctl launch "$UDID" com.yrs.music >/dev/null
+for i in 1 2 3 4 5; do xcrun simctl io "$UDID" screenshot start$i.png 2>/dev/null; done
+sleep 3; xcrun simctl io "$UDID" screenshot real-list.png; xcrun simctl terminate "$UDID" com.yrs.music
+xcrun simctl launch "$UDID" com.yrs.music -player >/dev/null; sleep 6
+xcrun simctl io "$UDID" screenshot real-player.png; xcrun simctl terminate "$UDID" com.yrs.music
+
+# "phys_footprint" is how iOS counts an app's memory (what it judges when memory runs short).
 xcrun simctl install "$UDID" sim/empty.app
-pid_of() { pgrep -f "$1.app/$1" | head -n 1; }
 secs() { ps -o time= -p "$1" | awk -F: '{ if (NF==3) print $1*3600+$2*60+$3; else print $1*60+$2 }'; }
 measure() {   # label program
-    sleep 8
-    PID=$(pid_of "$2")
-    printf '%-46s' "$1"
+    sleep 12
+    PID=$(pgrep -f "$2.app/$2" | head -n 1)
+    printf '%-44s' "$1"
     footprint "$PID" 2>/dev/null | awk '/phys_footprint:/ {printf "memory %s %s", $2, $3}'
-    # CPU: the processor time the app used over 10 seconds, as a share of one core
-    a=$(secs "$PID"); sleep 10; b=$(secs "$PID")
-    echo "   CPU $(echo "scale=2; ($b - $a) * 10" | bc)% of one core over 10 s"
+    a=$(secs "$PID"); sleep 20; b=$(secs "$PID")
+    echo "   CPU $(echo "scale=2; ($b - $a) * 5" | bc)% of one core over 20 s"
     { echo "===== $1"; footprint "$PID" 2>/dev/null; } >> usage-detail.txt
 }
+go() { xcrun simctl launch "$UDID" "$@" >/dev/null; }
 : > usage-detail.txt
 {
-    echo "yrs. music on a simulated iPhone ($DT, $RT)"
-    echo "app size: $(du -k yrs-music.ipa | cut -f1) KB .ipa, $(du -k Payload/yrsmusic.app/yrsmusic | cut -f1) KB program"
-    echo
-    xcrun simctl launch "$UDID" com.yrs.empty >/dev/null
-    measure "an empty app (the floor iOS sets):" empty
-    xcrun simctl terminate "$UDID" com.yrs.empty
-    xcrun simctl launch "$UDID" com.yrs.music >/dev/null
-    measure "yrs. music, the list, not playing:" yrsmusic
-    xcrun simctl terminate "$UDID" com.yrs.music
-    xcrun simctl launch "$UDID" com.yrs.music -demo-player >/dev/null
-    measure "playing, player open:" yrsmusic
-    xcrun simctl terminate "$UDID" com.yrs.music
-    xcrun simctl launch "$UDID" com.yrs.music -demo-play >/dev/null
-    measure "playing, list on screen:" yrsmusic
-    # another app comes to the front: yrs. music plays on in the background
-    xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null
-    measure "playing in the background (screen off):" yrsmusic
+    echo "Pearl on a simulated iPhone ($DT, $RT)"
+    echo "size: $(du -k Pearl.ipa | cut -f1) KB .ipa, $(du -k Payload/Pearl.app/Pearl | cut -f1) KB program"
+    go com.yrs.empty; measure "an empty app:" empty; xcrun simctl terminate "$UDID" com.yrs.empty
+    go com.yrs.music; measure "the list, nothing playing:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music
+    go com.yrs.music -play; measure "playing, list on screen:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music
+    go com.yrs.music -focus; measure "playing, focus mode:" Pearl; xcrun simctl terminate "$UDID" com.yrs.music
+    go com.yrs.music -player; measure "playing, player open:" Pearl
+    go com.apple.Preferences; measure "playing in the background:" Pearl
 } | tee usage.txt
+kill $LOG || true
 xcrun simctl shutdown "$UDID" || true
+grep -q "wrong" tests.txt && ! grep -qE "[1-9][0-9]* wrong|did not finish" tests.txt

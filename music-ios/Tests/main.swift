@@ -1,0 +1,79 @@
+// Run on any computer: swiftc Sources/Core/*.swift Tests/main.swift -o /tmp/t && /tmp/t <folder with test songs>
+import Foundation
+
+var bad = 0, good = 0
+func eq<T: Equatable>(_ want: T, _ got: T, _ what: String = "", line: Int = #line) {
+    if want == got { good += 1 } else { bad += 1; print("line \(line) \(what): wanted \(want), got \(got)") }
+}
+let all = (0..<30).map { Track(id: "me:/\($0).flac", title: "Song \($0)") }
+func n(_ t: [Track]) -> [Int] { t.map { x in all.firstIndex(of: x)! } }
+func line(_ q: Queue) -> [Int] { n(q.items.map(\.track)) }
+
+// names
+func t(_ a: String, _ b: String = "") -> String { Names.title(a, b) }
+eq("Elephant", t("Tame Impala - Elephant", "Tame Impala"))
+eq("About You", t("The 1975 - About You (Official)", "The 1975"))
+eq("Paper Moons", t("Paper Moons [Official Music Video]"))
+eq("Tame Impala – Elephant", t("Tame Impala - Elephant", "TameImpalaVEVO"))
+eq("Nafeesisboujee – Stephanie", t("Nafeesisboujee - Nafeesisboujee - Stephanie"))
+eq("Aasa kooda – sai abhyankkar [Edit]", t("Aasa kooda - sai abhyankkar [Edit]", "AFORK"))
+eq("“This Is Dexter” it’s", t("\"This Is Dexter\" it's"))
+eq("Pearls", t("Pearls", "Sade")); eq("Twenty-One", t("Twenty-One")); eq("(Official Video)", t("(Official Video)")); eq("Sade -", t("Sade - ", "Sade"))
+eq("SonySoundtracks", Names.artist("SonySoundtracksVEVO")); eq("Sade", Names.artist("Sade - Topic")); eq("VEVO", Names.artist("VEVO"))
+eq("beyonces halo 2", Names.plain("Beyoncé’s  Halo (2)")); eq("ஆசை", Names.plain("ஆசை"))
+eq("3:07", Names.clock(187.9)); eq("1:00:05", Names.clock(3605)); eq("0:00", Names.clock(.nan))
+eq("1,204 songs", Names.songs(1204)); eq("1 song", Names.songs(1)); eq("1,234,567", Names.count(1234567))
+eq("44.1 KHZ", Names.khz(44100)); eq("48 KHZ", Names.khz(48000))
+
+// the queue: the same story as the Android test
+var q = Queue().start(all, 4)
+eq([], n(q.picks)); eq(5, q.following(.all)); eq(4, q.following(.one)); eq(5, q.following(.one, skipping: true))
+q = q.add(all[7]).add(all[20]).add(all[10])
+eq([7, 20, 10], n(q.picks))
+q = q.add(all[15], next: true); eq([15, 7, 20, 10], n(q.picks))
+q = q.add(all[7]); eq([15, 20, 10, 7], n(q.picks), "again goes to the end")
+q = q.remove(q.upcoming[0]); q = q.move(q.upcoming[2], q.upcoming[0]); eq([7, 20, 10], n(q.picks))
+q = q.loop(); eq([4, 7, 20, 10], line(q)); eq(1, q.following(.off))
+q = q.reached(1); eq([7, 20, 10, 4], line(q)); q = q.reached(1).reached(1).reached(1); eq([4, 7, 20, 10], line(q), "came round")
+eq(4, q.rest!.anchor); eq(3, q.preceding(.off))
+let note = Queue(note: q.note, Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) }))!
+eq(q, note, "remembered in a round")
+var u = q.reached(1).unloop(); eq(7, n([u.current!])[0]); eq([20, 10, 4], n(u.picks)); eq(5, line(u)[u.at + 4], "then the rest of the list")
+u = u.clear(); eq([], n(u.picks)); eq(5, line(u)[u.at + 1])
+var e = Queue().start(Array(all[0...2]), 1).add(all[9]).reached(2); eq(9, n([e.current!])[0]); e = e.reached(3); e = e.reached(0); eq([0, 1, 2], line(e), "picked once, not twice")
+eq(nil, Queue().start(Array(all[0...2]), 2).following(.off)); eq(0, Queue().start(Array(all[0...2]), 2).following(.all)); eq(nil, Queue().following(.all))
+// a song that is gone
+var have = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) }); have["me:/4.flac"] = nil
+var k = Queue().start(all, 4).add(all[7]).keeping(have); eq(true, k.lost); eq(7, n([k.queue.current!])[0], "the next one takes over")
+k = Queue().start(all, 5).keeping(have); eq(false, k.lost); eq(5, n([k.queue.current!])[0]); eq(4, k.queue.at)
+k = Queue().start([all[4]], 0).keeping(have); eq(true, k.lost); eq(true, k.queue.items.isEmpty)
+k = Queue().start(all, 29).keeping(have.filter { $0.key != "me:/29.flac" }); eq(true, k.lost); eq(0, k.queue.at)
+eq([Mode.all, .one, .off], [Mode.off.next, Mode.all.next, Mode.one.next])
+
+// search and order
+let lib = [Track(id: "me:/a", title: "Halo", artist: "Beyoncé"), Track(id: "me:/b", title: "Say My Name", artist: "Halo Kids"), Track(id: "me:/c", title: "The Halo Song", artist: "X", year: "1999"), Track(id: "me:/d", title: "Shalom", artist: "Halom", year: "2020")]
+eq(["me:/a", "me:/c", "me:/b", "me:/d"], Search.run("halo", in: lib).map(\.id)); eq(["me:/a"], Search.run("beyonce HALO", in: lib).map(\.id)); eq([], Search.run("  ", in: lib).map(\.id))
+eq(["me:/a", "me:/b", "me:/d", "me:/c"], Sort.title.order(lib, up: true).map(\.id)); eq("me:/d", Sort.year.order(lib, up: false)[0].id)
+let back = Track.read(Track.write(lib + [Track(id: "app:x/ü.mp3", title: "a\nb", secs: 12.5, size: 9)])); eq(5, back.count); eq("a b", back[4].title); eq(12.5, back[4].secs); eq("ü", back[4].stem); eq("mp3", back[4].ext)
+
+// folders
+let found = ["me:/D": 3, "p:/Download/New": 5, "p:/Download": 3, "p:/Zed": 4]
+eq(["p:/Download/New", "p:/Zed", "p:/Download"], Folders.show(found, on: [], own: "me:").map(\.0)); eq([8, 4], Folders.show(found, on: ["p:/Download"], own: "me:").map(\.1)); eq(3, Folders.inside(found, "me:"))
+
+// colour
+func col(_ c: [UInt32]) -> Colour.RGB { Colour.pick((0..<4096).flatMap { i -> [UInt8] in let v = c[i % c.count]; return [UInt8(v >> 16 & 255), UInt8(v >> 8 & 255), UInt8(v & 255), 255] }) }
+let blue = col([0x0B4FA8, 0xFFFFFF]); eq(true, blue.b > blue.r && blue.b > blue.g); let red = col([0xB01818, 0]); eq(true, red.r > red.g + 0.2)
+eq(true, col([0xFFFFFF, 0, 0x808080]) == Colour.silver)
+
+// tags, from real files made by ffmpeg
+if CommandLine.arguments.count > 1 {
+    let d = CommandLine.arguments[1]
+    for f in ["a.flac", "b.mp3", "c.mp3"] {
+        guard let g = Tags.read(d + "/" + f, art: false) else { bad += 1; print("\(f): nothing read"); continue }
+        eq("Ünï – Song", g.title, f); eq("Mara Vell", g.artist, f); eq("Slow Weather", g.album, f); eq(3, g.number, f); eq("2024", g.year, f)
+        eq(true, Tags.read(d + "/" + f, art: true)?.art?.starts(with: [0xFF, 0xD8]) == true, f + " cover")
+    }
+    let g = Tags.read(d + "/a.flac", art: false)!; eq(2, Int(g.secs.rounded())); eq(44100, g.rate); eq(16, g.bits)
+    eq(true, Tags.read(d + "/d.wav", art: false) == nil); eq(true, Tags.read(d + "/none", art: false) == nil)
+}
+print("\(good) right, \(bad) wrong"); exit(bad == 0 ? 0 : 1)
