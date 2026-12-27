@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: music-ios-${{ github.ref }}
+  group: music-ios-${{ github.ref }}-${{ inputs.mac }}
   cancel-in-progress: true
 
 jobs:
