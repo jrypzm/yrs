@@ -30,7 +30,7 @@ widget() {   # sdk target dir : the widgets, inside the app, and the little door
     # the simulator reads its rights from inside the program, not from the signature
     [ "$sdk" = iphonesimulator ] && ents="-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements"
     xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -application-extension -module-name PearlWidget $ents -Xlinker -e -Xlinker _NSExtensionMain \
-        Widget/Look.swift Widget/Main.swift Sources/Core/Show.swift Sources/System/Shelf.swift -o "$x/PearlWidget"
+        Widget/Card.swift Widget/Widgets.swift Sources/Core/Show.swift Sources/System/Shelf.swift -o "$x/PearlWidget"
     xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -module-name Reach -emit-library Reach/Reach.swift -Xlinker -install_name -Xlinker @rpath/Reach.dylib -o "$a/Frameworks/Reach.dylib"
     xcrun strip -x "$x/PearlWidget" "$a/Frameworks/Reach.dylib" 2>/dev/null || true
     cp Widget/Info.plist "$x/Info.plist"
@@ -59,7 +59,7 @@ echo "Pearl.ipa: $(du -k build/Pearl.ipa | cut -f1) KB, program $(du -k build/Pa
 
 if [ "${1:-}" = "--simulator" ]; then
     t="$(uname -m)-apple-ios15.0-simulator"
-    app iphonesimulator "$t" build/sim Pearl com.yrs.music "-DDEMO -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements" $all Widget/Look.swift Tests/Demo.swift
+    app iphonesimulator "$t" build/sim Pearl com.yrs.music "-DDEMO -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements" $all Widget/Card.swift Tests/Demo.swift
     widget iphonesimulator "$t" build/sim
     sign build/sim/Pearl.app Widget/Widget.entitlements
     # an empty app, to measure what iOS itself costs every app with a screen
