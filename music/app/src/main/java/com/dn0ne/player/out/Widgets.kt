@@ -69,7 +69,7 @@ object Widgets {
             val face = if (now == null || late.isEmpty()) null else face(ctx, now, wide(ctx, late))
             for ((id, plan) in plans) runCatching {
                 val picture = now?.let { made[key(it, plan)] } ?: painter.widget(face ?: painter.nobody(), plan)
-                m.updateAppWidget(id, views(ctx, painter, now, picture, plan, id))
+                m.updateAppWidget(id, views(ctx, now, picture, plan, id))
             }
         }
     }
@@ -108,19 +108,18 @@ object Widgets {
         return Plan((if (w > 0) w else 364f).coerceAtLeast(180f), (if (h > 0) h else if (big) 476f else 164f).coerceAtLeast(64f))
     }
 
-    internal fun views(ctx: Context, painter: Painter, now: Now?, picture: Bitmap, plan: Plan, id: Int = 0): RemoteViews {
+    internal fun views(ctx: Context, now: Now?, picture: Bitmap, plan: Plan, id: Int = 0): RemoteViews {
         val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
         v.setImageViewBitmap(R.id.card_picture, picture)
         v.setOnClickPendingIntent(android.R.id.background, open(ctx))
         v.setContentDescription(android.R.id.background, if (now == null) "Pearl" else "${now.name}, ${now.who}")
-        if (plan.wide) {
-            v.setViewVisibility(R.id.card_next, if (plan.next && now != null) View.VISIBLE else View.GONE)
-            v.setImageViewBitmap(R.id.card_next, painter.word("Next"))
-            v.setOnClickPendingIntent(R.id.card_next, press(ctx, Press.Next))
-        }
         v.setViewVisibility(R.id.card_track, if (now != null) View.VISIBLE else View.GONE)
-        v.setOnClickPendingIntent(R.id.card_play, if (now != null) press(ctx, Press.Play) else open(ctx))
-        if (now != null) { tint(v, now.accent); state(ctx, v, now, plan, id) }
+        v.setOnClickPendingIntent(R.id.card_button, if (now != null) press(ctx, Press.Play) else open(ctx))
+        if (now != null) {
+            // everything is told anew, so the button starts at rest
+            shapes.remove(id)
+            tint(v, now.accent); state(ctx, v, now, plan, id)
+        }
         return v
     }
 
@@ -152,8 +151,7 @@ object Widgets {
     fun step(ctx: Context) = if (Build.VERSION.SDK_INT >= 31 && pace(ctx) > 0f) GLIDE * 500L else 1_000L
 
     private fun state(ctx: Context, v: RemoteViews, now: Now, plan: Plan, id: Int) {
-        v.setImageViewResource(R.id.card_play, if (now.playing) R.drawable.card_pause else R.drawable.card_play)
-        v.setContentDescription(R.id.card_play, ctx.getString(if (now.playing) R.string.pause else R.string.play))
+        button(ctx, v, now.playing, id)
         line(ctx, v, now, plan, id)
     }
 
@@ -162,6 +160,39 @@ object Widgets {
         for ((id, plan) in plans(ctx, ids)) {
             val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
             line(ctx, v, now, plan, id)
+            runCatching { m.partiallyUpdateAppWidget(id, v) }
+        }
+    }
+
+    private class Shape(val playing: Boolean, val still: Boolean)
+    private val shapes = ConcurrentHashMap<Int, Shape>()
+
+    /**
+     * Pause and play lean into each other, as in the app. The two that move do so once, the moment they come into view;
+     * [settle] then puts the still one back, so nothing moves again when you only come back to the home screen.
+     */
+    private fun button(ctx: Context, v: RemoteViews, playing: Boolean, id: Int, settle: Boolean = false) {
+        val before = shapes[id]
+        val still = settle || before == null || before.playing == playing && before.still || pace(ctx) <= 0f
+        // in the middle of its move it is left alone
+        if (!settle && before != null && before.playing == playing && !before.still) return
+        shapes[id] = Shape(playing, still)
+        v.setImageViewResource(R.id.card_play, if (playing) R.drawable.card_pause else R.drawable.card_play)
+        v.setViewVisibility(R.id.card_play, if (still) View.VISIBLE else View.INVISIBLE)
+        v.setViewVisibility(R.id.card_to_pause, if (!still && playing) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.card_to_play, if (!still && !playing) View.VISIBLE else View.GONE)
+        v.setContentDescription(R.id.card_button, ctx.getString(if (playing) R.string.pause else R.string.play))
+    }
+
+    /** True while a button still has to be put to rest. */
+    fun moving(ids: IntArray) = ids.any { shapes[it]?.still == false }
+
+    fun settle(ctx: Context, ids: IntArray) {
+        val m = AppWidgetManager.getInstance(ctx) ?: return
+        for ((id, plan) in plans(ctx, ids)) {
+            val s = shapes[id]?.takeIf { !it.still } ?: continue
+            val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
+            button(ctx, v, s.playing, id, settle = true)
             runCatching { m.partiallyUpdateAppWidget(id, v) }
         }
     }

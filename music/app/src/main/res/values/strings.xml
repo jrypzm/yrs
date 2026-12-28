@@ -5,7 +5,6 @@
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="lists_not_moved">Your old hearts are safe but not moved yet, because update 1.0.22 was skipped</string>
-    <string name="next">Next song</string>
     <string name="widget_big">Pearl, big</string>
     <string name="widget_wide">Pearl, wide</string>
     <string name="widget_big_about">The song that is playing, with a large cover</string>

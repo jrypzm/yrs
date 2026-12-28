@@ -95,8 +95,17 @@ class ServiceTest {
         assertEquals(1, cards.size); assertTrue(cards[0].extras.getString(android.app.Notification.EXTRA_TEMPLATE)!!.endsWith("MediaStyle"))
         assertEquals(null, cards[0].bigContentView)
 
-        val at = player.currentMediaItemIndex
-        service.onStartCommand(intent(Press.Next), 0, 2); assertEquals((at + 1) % 3, player.currentMediaItemIndex)
+        // locked: no music card for Samsung to show, only a sign nobody sees; open again: the card is back
+        val keys = shadowOf(ctx.getSystemService(android.app.KeyguardManager::class.java))
+        fun card() = shadowOf(service).lastForegroundNotification?.extras?.getString(android.app.Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true
+        fun screen(action: String) { ctx.sendBroadcast(Intent(action)); pass(300) }
+        until("ready") { player.playbackState != Player.STATE_IDLE }
+        keys.setKeyguardLocked(true); screen(Intent.ACTION_SCREEN_ON)
+        assertTrue(service.front.quiet()); assertFalse(card())
+        // pressed on the lock screen, still none
+        service.onStartCommand(intent(Press.Play), 0, 3); pass(300); assertFalse(card())
+        keys.setKeyguardLocked(false); screen(Intent.ACTION_USER_PRESENT); assertFalse(service.front.quiet())
+        Settings(ctx).phonePlayerWhenLocked = true; keys.setKeyguardLocked(true); assertFalse("asked for", service.front.quiet())
         c.destroy()
         assertEquals(null, PlaybackService.running)
         assertFalse("the note says paused", Now.kept(ctx)!!.playing)

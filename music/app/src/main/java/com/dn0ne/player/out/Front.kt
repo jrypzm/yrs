@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 
 class Front(
     private val ctx: Context, private val player: Player, private val library: TrackRepository,
-    private val settings: Settings,
+    private val settings: Settings, private val repost: () -> Unit,
 ) {
     private val scope: CoroutineScope = MainScope()
     private val hand = Handler(Looper.getMainLooper())
@@ -52,12 +52,17 @@ class Front(
     private fun locked() = !power.isInteractive || keys.isKeyguardLocked
 
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) = step()
+        override fun onReceive(c: Context, i: Intent) { swap(); if (i.action != Intent.ACTION_SCREEN_OFF) step() }
     }
+
+    /** Locked, with only Pearl's own widget wanted there: the phone's player has to go for that long. */
+    fun quiet() = !settings.phonePlayerWhenLocked && locked()
+    private var wasQuiet = false
+    private fun swap() { val q = quiet(); if (q != wasQuiet) { wasQuiet = q; repost() } }
 
     fun start() {
         ContextCompat.registerReceiver(ctx, screen, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch { combine(settings.cleanNames, settings.useAlbumArtColor) { clean, _ -> Names.clean = clean }.collect { known = ""; shown = ""; accents.clear(); Widgets.forget(); follow() } }
         scope.launch { library.changes().collect { tracks = emptyMap() } }
@@ -130,11 +135,14 @@ class Front(
         val ids = Widgets.ids(ctx)
         if (ids.isNotEmpty()) {
             if (same) Widgets.touch(ctx, n, ids)
+            if (Widgets.moving(ids)) { hand.removeCallbacks(rest); hand.postDelayed(rest, 700) }
             if (shown != key(n)) { shown = key(n); scope.launch(Dispatchers.IO) { Widgets.draw(ctx, now, ids) } }
         }
         hand.removeCallbacks(walk)
         if (n.playing) hand.postDelayed(walk, Widgets.step(ctx))
     }
+
+    private val rest = Runnable { Widgets.settle(ctx, Widgets.ids(ctx)) }
 
     private val walk = object : Runnable { override fun run() { step(); if (now?.playing == true) hand.postDelayed(this, Widgets.step(ctx)) } }
 

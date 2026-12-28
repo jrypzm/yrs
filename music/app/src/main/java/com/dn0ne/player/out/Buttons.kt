@@ -9,7 +9,7 @@ import com.dn0ne.player.PlaybackService
 import kotlinx.coroutines.flow.first
 import org.koin.core.component.get
 
-enum class Press { Play, Next }
+enum class Press { Play }
 
 private const val PRESS = "app.years.music.press."
 

@@ -333,6 +333,7 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
     val extra by s.extraScanFolders.collectAsState()
     val clean by s.cleanNames.collectAsState()
     var restart by remember { mutableStateOf(s.jumpToBeginning) }
+    var bar by remember { mutableStateOf(s.phonePlayerWhenLocked) }
     var short by remember { mutableStateOf(s.ignoreShortTracks) }
     val names = listOfNotNull(if (music) "Music" else null) + extra.map { it.substringAfterLast('/') }
     val folders = when {
@@ -350,6 +351,7 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
                 SetRow("Previous starts the song again", "After the first three seconds", if (restart) "On" else "Off", restart) {
                     restart = !restart; s.jumpToBeginning = restart
                 }
+                SetRow("Phone's player on the lock screen", "Off leaves only Pearl's widget there", if (bar) "On" else "Off", bar) { bar = !bar; s.phonePlayerWhenLocked = bar }
                 SetRow("Colour from the cover", "One tone from the artwork", if (cover) "On" else "Off", cover) { s.updateUseAlbumArtColor(!cover) }
                 SetRow("Clean song names", "Only on screen. Files never change", if (clean) "On" else "Off", clean) { s.updateCleanNames(!clean) }
                 Txt(

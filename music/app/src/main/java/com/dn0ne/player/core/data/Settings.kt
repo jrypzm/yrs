@@ -291,6 +291,11 @@ class Settings(context: Context) {
             }
         }
 
+    /** Samsung's Now Bar and the like. Off, because Pearl's widget can sit there, and two players for one song are one too many. */
+    var phonePlayerWhenLocked: Boolean
+        get() = sharedPreferences.getBoolean("phone-player-when-locked", false)
+        set(value) { sharedPreferences.edit().putBoolean("phone-player-when-locked", value).apply() }
+
     var jumpToBeginning: Boolean
         get() = sharedPreferences.getBoolean(jumpToBeginningKey, true)
         set(value) {

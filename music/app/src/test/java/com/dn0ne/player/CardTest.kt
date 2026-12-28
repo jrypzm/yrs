@@ -56,7 +56,7 @@ class CardTest {
     }
 
     private fun widget(file: String, w: Float, h: Float, s: Pair<Now, Face>?) =
-        Plan(w, h).let { p -> draw(Widgets.views(ctx, painter, s?.first, painter.widget(s?.second ?: painter.nobody(), p), p).apply(ctx, FrameLayout(ctx)), w, h, file) }
+        Plan(w, h).let { p -> draw(Widgets.views(ctx, s?.first, painter.widget(s?.second ?: painter.nobody(), p), p).apply(ctx, FrameLayout(ctx)), w, h, file) }
 
     @Test fun widgets() {
         widget("W1-big", 364f, 476f, song("sunset")); widget("W2-wide", 364f, 164f, song("sunset"))
@@ -71,7 +71,7 @@ class CardTest {
     /** The piece of line that grows by itself: starts where the line ends, as fast as the song, and stops with it. */
     @Test fun glide() {
         val p = Plan(364f, 476f); val (now, face) = song("ocean")
-        val v = Widgets.views(ctx, painter, now.copy(position = 62_000, at = android.os.SystemClock.elapsedRealtime()), painter.widget(face, p), p).apply(ctx, FrameLayout(ctx))
+        val v = Widgets.views(ctx, now.copy(position = 62_000, at = android.os.SystemClock.elapsedRealtime()), painter.widget(face, p), p).apply(ctx, FrameLayout(ctx))
         draw(v, 364f, 476f, "W11-glide")
         val on = listOf(R.id.card_glide_a, R.id.card_glide_b).map { v.findViewById<ProgressBar>(it) }.single { it.visibility == View.VISIBLE }
         val line = v.findViewById<ProgressBar>(R.id.card_line); val track = v.findViewById<View>(R.id.card_track)
@@ -80,12 +80,31 @@ class CardTest {
         assertTrue(on.indeterminateDrawable is android.graphics.drawable.Animatable)
         assertEquals("on the line, not beside it", line.top + line.height / 2, on.top + on.height / 2)
         // the next piece is always the other one, and takes over where the song is by then
-        Widgets.views(ctx, painter, now.copy(position = 67_000, at = android.os.SystemClock.elapsedRealtime()), painter.widget(face, p), p).reapply(ctx, v)
+        Widgets.views(ctx, now.copy(position = 67_000, at = android.os.SystemClock.elapsedRealtime()), painter.widget(face, p), p).reapply(ctx, v)
         draw(v, 364f, 476f, "W12-glide-on")
         val then = listOf(R.id.card_glide_a, R.id.card_glide_b).map { v.findViewById<ProgressBar>(it) }.single { it.visibility == View.VISIBLE }
         assertTrue(then !== on); assertEquals(line.progress, then.left); assertEquals(67f / 187f, then.left.toFloat() / track.width, 0.004f)
-        val still = Widgets.views(ctx, painter, now.copy(playing = false), painter.widget(face, p), p).apply(ctx, FrameLayout(ctx))
+        val still = Widgets.views(ctx, now.copy(playing = false), painter.widget(face, p), p).apply(ctx, FrameLayout(ctx))
         assertEquals(View.GONE, still.findViewById<View>(R.id.card_glide_a).visibility); assertEquals(View.GONE, still.findViewById<View>(R.id.card_glide_b).visibility)
+    }
+
+    /** Pause to play and back: the moving one is there once, then the still one again, all in the same place. */
+    @Test fun button() {
+        val p = Plan(364f, 164f); val (now, face) = song("ocean"); val pic = painter.widget(face, p)
+        val v = Widgets.views(ctx, now, pic, p, 7).apply(ctx, FrameLayout(ctx))
+        fun seen() = listOf(R.id.card_play, R.id.card_to_play, R.id.card_to_pause).filter { v.findViewById<View>(it).visibility == View.VISIBLE }
+        assertEquals(listOf(R.id.card_play), seen()); assertTrue(!Widgets.moving(intArrayOf(7)))
+        fun step(playing: Boolean, settle: Boolean = false) = android.widget.RemoteViews(ctx.packageName, R.layout.card_wide).also { r ->
+            Widgets::class.java.declaredMethods.first { it.name == "button" }.apply { isAccessible = true }.invoke(Widgets, ctx, r, playing, 7, settle); r.reapply(ctx, v)
+        }
+        step(false); assertEquals(listOf(R.id.card_to_play), seen()); assertTrue(Widgets.moving(intArrayOf(7)))
+        step(false); assertEquals("told twice, moves once", listOf(R.id.card_to_play), seen())
+        step(false, true); assertEquals(listOf(R.id.card_play), seen()); assertTrue(!Widgets.moving(intArrayOf(7)))
+        step(true); assertEquals(listOf(R.id.card_to_pause), seen()); step(false); assertEquals(listOf(R.id.card_to_play), seen())
+        draw(v, 364f, 164f, "W13-button")
+        val a = v.findViewById<View>(R.id.card_play); val b = v.findViewById<ProgressBar>(R.id.card_to_play)
+        assertEquals(listOf(a.left, a.top, a.width, a.height), listOf(b.left, b.top, b.width, b.height))
+        assertTrue(b.indeterminateDrawable is android.graphics.drawable.Animatable)
     }
 
     @Test fun presses() {

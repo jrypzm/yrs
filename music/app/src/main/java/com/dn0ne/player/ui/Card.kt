@@ -12,8 +12,6 @@ import android.graphics.Shader
 import android.text.TextPaint
 import androidx.core.content.res.ResourcesCompat
 import com.dn0ne.player.R
-import kotlin.math.ceil
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -34,9 +32,7 @@ class Plan(val w: Float, val h: Float) {
     val m = if (wide) 22f else 24f
     /** How much of the height the cover takes before it is gone. */
     val high = if (wide) h * 0.67f else min(w, h * 0.77f)
-    /** The word Next needs a widget that is not too narrow. */
-    val next = wide && w >= 280f
-    val room = w - m - if (!wide) 66f else if (next) 110f else 58f
+    val room = w - m - if (wide) 58f else 66f
     val line = w - 2 * m
 }
 
@@ -103,14 +99,6 @@ class Painter(private val ctx: Context) {
             ResourcesCompat.getDrawable(ctx.resources, R.mipmap.ic_launcher_foreground, null)?.run { setBounds(130, 130, 350, 350); draw(this@apply) }
         }
         return Face("Pearl", "Choose a song", b)
-    }
-
-    /** The word that is a button. */
-    fun word(s: String): Bitmap {
-        val p = paint(15.5f * dp, false, WHITE)
-        val b = Bitmap.createBitmap(max(1, ceil(p.measureText(s) + dp).toInt()), (20f * dp).roundToInt(), Bitmap.Config.ARGB_8888)
-        Canvas(b).drawText(s, 0f, 15f * dp, p)
-        return b
     }
 
     companion object {

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -21,6 +22,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.MediaStyleNotificationHelper
@@ -32,6 +35,7 @@ import com.dn0ne.player.out.Front
 import com.dn0ne.player.out.Press
 import com.dn0ne.player.out.open
 import com.dn0ne.player.out.pressed
+import com.google.common.collect.ImmutableList
 import org.koin.android.ext.android.get
 import java.lang.Exception
 
@@ -106,10 +110,10 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(pendingIntent)
             .build()
 
-        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_shell) })
+        setMediaNotificationProvider(Card(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_shell) }))
         // 1.0.20 had a notification of its own; its channel goes with it
         getSystemService(NotificationManager::class.java).deleteNotificationChannel("playing")
-        front = Front(this, player, get(), get())
+        front = Front(this, player, get(), get()) { mediaSession?.let { onUpdateNotification(it, false) } }
         front.start()
         running = this
     }
@@ -141,15 +145,29 @@ class PlaybackService : MediaSessionService() {
                 if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
                 player.play()
             }
-            Press.Next -> if (player.hasNextMediaItem()) player.seekToNextMediaItem()
-            else -> Unit
         }
         saveMoment()
+    }
+
+    /** The phone's music card, unless the phone is locked and only Pearl's widget is wanted there. */
+    @OptIn(UnstableApi::class)
+    private inner class Card(private val usual: MediaNotification.Provider) : MediaNotification.Provider {
+        override fun createNotification(s: MediaSession, b: ImmutableList<CommandButton>, a: MediaNotification.ActionFactory, c: MediaNotification.Provider.Callback) =
+            if (front.quiet()) MediaNotification(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, hidden()) else usual.createNotification(s, b, a, c)
+        override fun handleCustomCommand(s: MediaSession, action: String, extras: Bundle) = usual.handleCustomCommand(s, action, extras)
+    }
+
+    /** Playing needs a sign to Android, but not one that anybody sees: it is no music card, and Pearl may not post others. */
+    private fun hidden(): Notification {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("quiet", getString(R.string.app_name), NotificationManager.IMPORTANCE_MIN))
+        return NotificationCompat.Builder(this, "quiet").setSmallIcon(R.drawable.ic_shell).setContentTitle(getString(R.string.app_name))
+            .setContentIntent(open(this)).setVisibility(NotificationCompat.VISIBILITY_SECRET).setPriority(NotificationCompat.PRIORITY_MIN).setShowWhen(false).build()
     }
 
     /** The phone's own music card, for the moment before the player draws it itself. */
     @OptIn(UnstableApi::class)
     private fun awake(): Notification {
+        if (front.quiet()) return hidden()
         val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(channel, getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID), NotificationManager.IMPORTANCE_LOW)
