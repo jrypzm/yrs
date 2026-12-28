@@ -13,6 +13,7 @@ enum Front {
             if last != nil || anyway { last = nil; turn += 1; Shelf.write(nil); reload() }
             return
         }
+        _ = screen
         let now = Date(), key = mark(t.artKey + "|" + t.name + "|" + t.who)
         if !anyway, let l = last, l.key == key, l.playing == playing, abs(l.moment(now) - at) < 1.2 { return }
         var s = Show(name: t.name, who: t.who, key: key, red: 1, green: 1, blue: 1, secs: secs, at: at, stamp: now, playing: playing)
@@ -20,7 +21,9 @@ enum Front {
         turn += 1
         let mine = turn
         Art.accent(t) { c in
-            c.getRed(&s.red, &s.green, &s.blue)
+            var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
+            c.getRed(&r, green: &g, blue: &b, alpha: &a)
+            s.red = Double(r); s.green = Double(g); s.blue = Double(b)
             let show = s
             work.async {
                 draw(t, key, Shelf.Size.allCases.filter(Shelf.wanted))
@@ -38,6 +41,7 @@ enum Front {
     /// The app goes to the back: maybe someone adds a widget now, so this song's pictures are made ready, once.
     static func rest(_ t: Track?) {
         guard Shelf.folder != nil, let t = t else { return }
+        _ = screen
         let key = mark(t.artKey + "|" + t.name + "|" + t.who)
         var task = UIBackgroundTaskIdentifier.invalid
         task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task); task = .invalid }
@@ -63,9 +67,11 @@ enum Front {
 
     // ---------- the pictures ----------
 
+    /// Asked for once, on the main thread, before any drawing starts.
+    private static let screen = (size: UIScreen.main.bounds.size, scale: UIScreen.main.scale)
     /// How large widgets are on this phone, in points: Apple's own list, by the screen.
     static func room(_ s: Shelf.Size) -> CGSize {
-        let b = UIScreen.main.bounds, tall = Int(max(b.width, b.height))
+        let tall = Int(max(screen.size.width, screen.size.height))
         let (small, wide, high): (CGFloat, CGFloat, CGFloat) = [568: (141, 292, 311), 667: (148, 321, 324), 736: (157, 348, 357), 812: (155, 329, 345), 844: (158, 338, 354), 852: (158, 338, 354), 896: (169, 360, 379), 926: (170, 364, 382), 932: (170, 364, 382)][tall] ?? (158, 338, 354)
         switch s { case .small: return CGSize(width: small, height: small); case .medium: return CGSize(width: wide, height: small); case .large: return CGSize(width: wide, height: high) }
     }
@@ -73,7 +79,7 @@ enum Front {
     private static func draw(_ t: Track, _ key: String, _ sizes: [Shelf.Size]) {
         let need = sizes.filter { s in Shelf.picture(key, s).map { !FileManager.default.fileExists(atPath: $0.path) } ?? false }
         guard !need.isEmpty else { return }
-        let k = min(UIScreen.main.scale, 2)                     // three dots a point would only cost memory
+        let k = min(screen.scale, 2)                     // three dots a point would only cost memory
         guard let c = Art.square(t, px: need.map { room($0).width }.max()! * k).image.cgImage else { return }
         for s in need {
             autoreleasepool {
