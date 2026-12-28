@@ -4,12 +4,13 @@
 set -eu
 cd "$(dirname "$0")/build"
 trap 'mkdir -p crashes; cp ~/Library/Logs/DiagnosticReports/Pearl* crashes/ 2>/dev/null || true' EXIT
-RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
+[ -f old-runtime ] && RT=$(cat old-runtime) || RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
 UDID=""
 for DT in $(xcrun simctl list devicetypes -j | python3 -c "
 import json,sys
 ids=[x['identifier'] for x in json.load(sys.stdin)['devicetypes'] if '.iPhone-' in x['identifier']]
-se=[i for i in ids if 'iPhone-SE' in i]
+se=[i for i in ids if 'iPhone-SE' in i or i.endswith('iPhone-6s')]
+se.sort(key=lambda i: i.endswith('iPhone-6s') and '$RT'.endswith('iOS-15-5'))
 print(' '.join(list(reversed(se)) + [i for i in reversed(ids) if i not in se]))"); do
     if UDID=$(xcrun simctl create pearl "$DT" "$RT" 2>/dev/null); then echo "runtime $RT, device $DT"; break; fi
 done

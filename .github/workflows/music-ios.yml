@@ -10,18 +10,21 @@ on:
       mac:
         description: "Which Mac to use"
         default: "macos-latest"
+      old:
+        description: "yes: test on iOS 15.5 and an iPhone 6s"
+        default: "no"
 
 permissions:
   contents: write
 
 concurrency:
-  group: music-ios-${{ github.ref }}-${{ inputs.mac }}
+  group: music-ios-${{ github.ref }}-${{ inputs.mac }}-${{ inputs.old }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ${{ inputs.mac || 'macos-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.old == 'yes' && 75 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
@@ -33,6 +36,9 @@ jobs:
         run: |
           set -o pipefail
           sh music-ios/build.sh --simulator 2>&1 | tee music-ios/build.log
+      - name: iOS 15.5, the last kind an iPhone 6s runs
+        if: inputs.old == 'yes'
+        run: sh music-ios/old.sh
       - name: Check it on a simulated iPhone, photograph every screen, measure it
         shell: bash
         run: |
