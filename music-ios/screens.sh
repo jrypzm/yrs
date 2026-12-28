@@ -82,8 +82,8 @@ for v in app both; do
     find "${D%/Containers/*}/Containers" -path "*/front/*" -type f -delete 2>/dev/null || true
     xcrun simctl install "$UDID" sim-$v/Pearl.app; sleep 3
     home $v medium small
-    { echo "== $v: every place"; find "${D%/Data/Application/*}" "${D%/Containers/*}/Documents" -path "*/front/*" 2>/dev/null | xargs ls -ld; } >> widget.txt 2>&1 || true
-    { echo "== $v: log"; xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'eventMessage CONTAINS "pearl places" OR (process == "chronod" AND (eventMessage CONTAINS "gtatracker" OR eventMessage CONTAINS "reloadAll" OR eventMessage CONTAINS "com.yrs.music"))' 2>/dev/null | cut -c1-420 | head -120; } >> widget.txt || true
+    { echo "== $v: every place"; find "${D%/Data/Application/*}" "${D%/Containers/*}/Documents" -path "*/front/*" -exec ls -ld {} + 2>/dev/null; } >> widget.txt 2>&1 || true
+    { echo "== $v: log"; xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'eventMessage CONTAINS "pearl places"' 2>/dev/null | cut -c1-420 | tail -12; xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate '(process == "chronod" AND (eventMessage CONTAINS "gtatracker" OR eventMessage CONTAINS "reloadAll" OR eventMessage CONTAINS "com.yrs.music"))' 2>/dev/null | cut -c1-420 | grep -i "reload\|gtatracker" | tail -30; } >> widget.txt || true
 done
 xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 xcrun simctl install "$UDID" sim/Pearl.app; sleep 3
