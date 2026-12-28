@@ -149,7 +149,7 @@ enum Demo {
         func pictures() -> [String] { (Shelf.folder.flatMap { try? fm.contentsOfDirectory(atPath: $0.path) } ?? []).filter { $0.hasSuffix(".jpg") }.sorted() }
         func photo(_ n: String, _ s: Shelf.Size, _ w: Show?, _ i: UIImage?) {
             let r = Front.room(s), h = UIHostingController(rootView: Front_(show: w, size: s, picture: i, now: Date()).frame(width: r.width, height: r.height).clipShape(RoundedRectangle(cornerRadius: 20)))
-            h.view.frame = CGRect(origin: .zero, size: r); h.view.backgroundColor = .darkGray
+            h.view.frame = CGRect(origin: CGPoint(x: 0, y: 100), size: r); h.view.backgroundColor = .darkGray
             root.view.window!.addSubview(h.view); h.view.layoutIfNeeded()
             let f = UIGraphicsImageRendererFormat(); f.scale = 2; f.preferredRange = .standard
             let d = UIGraphicsImageRenderer(size: r, format: f).image { _ in h.view.drawHierarchy(in: h.view.bounds, afterScreenUpdates: true) }.pngData()

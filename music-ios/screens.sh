@@ -61,14 +61,19 @@ xcrun simctl spawn "$UDID" pluginkit -m -v -i com.yrs.music.widget > widget.txt 
 ls "$SB" >> widget.txt 2>&1 || true
 for f in IconState.plist DesiredIconState.plist; do [ -f "$SB/$f" ] && { echo "== $f"; plutil -p "$SB/$f"; } >> widget.txt; done || true
 xcrun simctl launch "$UDID" com.yrs.music -play >/dev/null; sleep 6
-python3 ../Tests/home.py "$SB" >> widget.txt 2>&1 || true
-xcrun simctl spawn "$UDID" launchctl kickstart -k user/foreground/com.apple.SpringBoard >> widget.txt 2>&1 || xcrun simctl spawn "$UDID" launchctl stop com.apple.SpringBoard >> widget.txt 2>&1 || true
-sleep 12; xcrun simctl launch "$UDID" com.yrs.music -play >> widget.txt 2>&1 || true; sleep 5
-xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; sleep 1; xcrun simctl terminate "$UDID" com.apple.Preferences || true
-for i in 1 2 3; do sleep 8; xcrun simctl io "$UDID" screenshot home$i.png 2>/dev/null || true; done
+home() {   # name sizes : these widgets on the first page, and photos of it
+    n="$1"; shift
+    python3 ../Tests/home.py "$SB" "$@" >> widget.txt 2>&1 || true
+    xcrun simctl spawn "$UDID" launchctl kickstart -k user/foreground/com.apple.SpringBoard >> widget.txt 2>&1 || xcrun simctl spawn "$UDID" launchctl stop com.apple.SpringBoard >> widget.txt 2>&1 || true
+    sleep 12; xcrun simctl launch "$UDID" com.yrs.music -play >> widget.txt 2>&1 || true; sleep 5
+    xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; sleep 1; xcrun simctl terminate "$UDID" com.apple.Preferences || true
+    for i in 1 2 3; do sleep 8; xcrun simctl io "$UDID" screenshot home-$n$i.png 2>/dev/null || true; done
+}
+home large medium large
 { echo "== the widget's program"; W=$(pgrep -f PearlWidget.appex/PearlWidget | head -n 1); [ -n "$W" ] && footprint "$W" 2>/dev/null | grep phys_footprint; } >> widget.txt 2>&1 || true
 G=$(xcrun simctl get_app_container "$UDID" com.yrs.music group.com.yrs.music 2>/dev/null || true); [ -n "$G" ] && { echo "== shared: $G"; ls -la "$G/front"; } >> widget.txt 2>&1 || true
-xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process CONTAINS "PearlWidget" OR (process == "chronod" AND eventMessage CONTAINS "com.yrs.music")' 2>/dev/null | tail -80 >> widget.txt || true
+xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process CONTAINS "PearlWidget" OR (process == "chronod" AND eventMessage CONTAINS "com.yrs.music")' 2>/dev/null | grep -v taskservice | tail -120 >> widget.txt || true
+home small small medium small
 xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 
 # a real start and a real player, with the status bar
