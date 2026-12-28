@@ -1,5 +1,8 @@
 package com.dn0ne.player
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -13,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -20,14 +24,17 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaStyleNotificationHelper
 import com.dn0ne.player.app.data.SavedPlayerState
 import com.dn0ne.player.app.domain.playback.PlaybackMode
 import com.dn0ne.player.app.domain.track.mediaItemOf
 import com.dn0ne.player.core.data.Settings
 import com.dn0ne.player.out.Front
 import com.dn0ne.player.out.Press
+import com.dn0ne.player.out.open
 import com.dn0ne.player.out.pressed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -298,8 +305,10 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(pendingIntent)
             .build()
 
-        front = Front(this, player, get(), get(), get()) { mediaSession?.let { onUpdateNotification(it, false) } }
-        setMediaNotificationProvider(front.notice)
+        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_shell) })
+        // 1.0.20 had a notification of its own; its channel goes with it
+        getSystemService(NotificationManager::class.java).deleteNotificationChannel("playing")
+        front = Front(this, player, get(), get(), get())
         front.start()
         running = this
     }
@@ -310,12 +319,12 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** A button outside the app. Pearl may not have been running: then the last list is put back first. */
+    @OptIn(UnstableApi::class)
     private fun act(press: Press) {
         val player = mediaSession?.player ?: return
         // Android gives a woken service a few seconds to show itself, whatever comes of the press
         if (!player.isPlaying) runCatching {
-            val (id, notification) = front.notice.first()
-            ServiceCompat.startForeground(this, id, notification, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+            ServiceCompat.startForeground(this, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, awake(), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
             handler.removeCallbacks(rest); handler.postDelayed(rest, 4_000L)
         }.onFailure { Log.w("PlaybackService", "Could not come forward", it) }
         if (player.mediaItemCount == 0) {
@@ -326,16 +335,26 @@ class PlaybackService : MediaSessionService() {
             player.repeatMode = if (last.rest != null) Player.REPEAT_MODE_ALL else when (saved.playbackMode) { PlaybackMode.RepeatOne -> Player.REPEAT_MODE_ONE; PlaybackMode.Repeat -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }
         }
         when (press) {
-            Press.Play -> if (player.isPlaying) player.pause() else {
+            Press.Play -> if (player.playWhenReady && (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)) player.pause() else {
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
                 player.play()
             }
             Press.Next -> if (player.hasNextMediaItem()) player.seekToNextMediaItem()
-            Press.Back -> if (get<Settings>().jumpToBeginning && player.currentPosition >= 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem()
             else -> Unit
         }
         saveMoment()
+    }
+
+    /** The phone's own music card, for the moment before the player draws it itself. */
+    @OptIn(UnstableApi::class)
+    private fun awake(): Notification {
+        val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(channel, getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID), NotificationManager.IMPORTANCE_LOW)
+        )
+        return NotificationCompat.Builder(this, channel).setSmallIcon(R.drawable.ic_shell).setContentTitle(front.now?.name ?: getString(R.string.app_name)).setContentText(front.now?.who)
+            .setContentIntent(open(this)).setStyle(MediaStyleNotificationHelper.MediaStyle(mediaSession!!)).build()
     }
 
     /** Nothing came of it: step back again. */
@@ -344,14 +363,6 @@ class PlaybackService : MediaSessionService() {
         if (player.playWhenReady && player.playbackState != Player.STATE_IDLE) return@Runnable
         ServiceCompat.stopForeground(this, if (player.playbackState == Player.STATE_IDLE) ServiceCompat.STOP_FOREGROUND_REMOVE else ServiceCompat.STOP_FOREGROUND_DETACH)
         if (player.playbackState == Player.STATE_IDLE) stopSelf()
-    }
-
-    /** Off, everything, this song: the word Repeat on the notification and the widgets. */
-    fun nextMode() {
-        val player = mediaSession?.player ?: return
-        val now = when (player.repeatMode) { Player.REPEAT_MODE_ONE -> PlaybackMode.RepeatOne; Player.REPEAT_MODE_ALL -> PlaybackMode.Repeat; else -> PlaybackMode.Off }
-        saved.playbackMode = now.next
-        player.repeatMode = when (now.next) { PlaybackMode.RepeatOne -> Player.REPEAT_MODE_ONE; PlaybackMode.Repeat -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

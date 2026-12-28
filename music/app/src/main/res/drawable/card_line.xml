@@ -2,13 +2,13 @@
 <!-- the player's line: a rail, and what has been played -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background" android:gravity="center_vertical|fill_horizontal" android:height="2.5dp">
-        <shape><solid android:color="#33FFFFFF" /><corners android:radius="1.25dp" /></shape>
+        <shape><solid android:color="#33FFFFFF" /></shape>
     </item>
     <item android:id="@android:id/progress">
         <clip android:clipOrientation="horizontal" android:gravity="start">
             <layer-list>
                 <item android:gravity="center_vertical|fill_horizontal" android:height="2.5dp">
-                    <shape><solid android:color="#FFFFFFFF" /><corners android:radius="1.25dp" /></shape>
+                    <shape><solid android:color="#FFFFFFFF" /></shape>
                 </item>
             </layer-list>
         </clip>

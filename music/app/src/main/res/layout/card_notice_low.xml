@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@+id/card_root" android:layout_width="match_parent" android:layout_height="48dp" android:background="@drawable/card_notice_low" android:clipToOutline="true" android:layoutDirection="ltr" tools:targetApi="31">
-  <ImageView android:id="@+id/card_cover" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="5dp" android:layout_marginTop="5dp" android:scaleType="fitXY" android:importantForAccessibility="no" />
-  <ImageView android:id="@+id/card_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:layout_marginLeft="54dp" android:scaleType="matrix" android:importantForAccessibility="no" />
-    <ImageView android:id="@+id/card_play" android:layout_width="44dp" android:layout_height="48dp" android:layout_gravity="top|right" android:paddingLeft="14.98dp" android:paddingRight="13dp" android:paddingTop="14.4dp" android:paddingBottom="14.4dp" android:scaleType="fitCenter" android:src="@drawable/card_play" android:contentDescription="@string/play" />
-</FrameLayout>

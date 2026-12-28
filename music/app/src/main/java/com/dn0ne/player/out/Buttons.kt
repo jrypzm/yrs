@@ -1,4 +1,4 @@
-// Pearl outside the app. What happens when a button on a widget or on the notification is pressed.
+// Pearl outside the app. What happens when a button on a widget is pressed.
 package com.dn0ne.player.out
 
 import android.app.PendingIntent
@@ -7,10 +7,8 @@ import android.content.Context
 import android.content.Intent
 import com.dn0ne.player.MainActivity
 import com.dn0ne.player.PlaybackService
-import com.dn0ne.player.app.data.SavedPlayerState
 import com.dn0ne.player.app.data.repository.PlaylistRepository
 import com.dn0ne.player.app.data.repository.TrackRepository
-import com.dn0ne.player.app.domain.playback.PlaybackMode
 import com.dn0ne.player.app.domain.track.Playlist
 import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.app.presentation.LOVED
@@ -21,7 +19,7 @@ import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 
-enum class Press { Play, Next, Back, Love, Repeat }
+enum class Press { Play, Next, Love }
 
 private const val PRESS = "app.years.music.press."
 
@@ -32,8 +30,8 @@ internal fun pressed(intent: Intent?): Press? =
 internal fun press(ctx: Context, what: Press): PendingIntent {
     val how = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     return when (what) {
-        Press.Play, Press.Next, Press.Back -> PendingIntent.getForegroundService(ctx, 0, Intent(ctx, PlaybackService::class.java).setAction(PRESS + what.name), how)
-        Press.Love, Press.Repeat -> PendingIntent.getBroadcast(ctx, 0, Intent(ctx, Buttons::class.java).setAction(PRESS + what.name), how)
+        Press.Play, Press.Next -> PendingIntent.getForegroundService(ctx, 0, Intent(ctx, PlaybackService::class.java).setAction(PRESS + what.name), how)
+        Press.Love -> PendingIntent.getBroadcast(ctx, 0, Intent(ctx, Buttons::class.java).setAction(PRESS + what.name), how)
     }
 }
 
@@ -53,26 +51,19 @@ suspend fun PlaylistRepository.toggleLoved(track: Track, all: List<Playlist>) {
 
 class Buttons : BroadcastReceiver(), KoinComponent {
     override fun onReceive(context: Context, intent: Intent) {
-        val what = pressed(intent) ?: return
-        val service = PlaybackService.running
-        if (what == Press.Repeat && service != null) { service.nextMode(); return }
+        if (pressed(intent) != Press.Love) return
+        val front = PlaybackService.running?.front
+        val now = front?.now ?: Now.kept(context) ?: return
+        // the heart answers the finger; the list is written after
+        val after = now.copy(loved = !now.loved)
+        if (front != null) front.love(after.loved) else { Now.keep(context, after); Widgets.touch(context, after) }
         val hold = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val now = service?.front?.now ?: Now.kept(context) ?: return@launch
-                val after = if (what == Press.Repeat) {
-                    val saved = get<SavedPlayerState>()
-                    saved.playbackMode = saved.playbackMode.next
-                    now.copy(mode = saved.playbackMode)
-                } else {
-                    val lists = get<PlaylistRepository>()
-                    val track = get<TrackRepository>().getTracks().firstOrNull { it.uri.toString() == now.song } ?: return@launch
-                    val all = lists.getPlaylists().first()
-                    lists.toggleLoved(track, all)
-                    now.copy(loved = all.firstOrNull { it.name == LOVED }?.trackList?.any { it.uri == track.uri } != true)
-                }
-                // a running player hears of the change by itself
-                if (service == null) { Now.keep(context, after); Widgets.draw(context, after) }
+                val lists = get<PlaylistRepository>()
+                val track = get<TrackRepository>().getTracks().firstOrNull { it.uri.toString() == now.song } ?: return@launch
+                val all = lists.getPlaylists().first()
+                if (after.loved != (all.firstOrNull { it.name == LOVED }?.trackList?.any { it.uri == track.uri } == true)) lists.toggleLoved(track, all)
             } finally {
                 hold.finish()
             }

@@ -1,4 +1,4 @@
-// Pearl outside the app. The two widgets: the whole player with a large cover, and the song with its buttons beside it.
+// Pearl outside the app. The two widgets: the cover from edge to edge, going out of focus into black, one tall and one low.
 package com.dn0ne.player.out
 
 import android.appwidget.AppWidgetManager
@@ -7,16 +7,19 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.dn0ne.player.PlaybackService
 import com.dn0ne.player.R
-import com.dn0ne.player.app.domain.playback.PlaybackMode
-import com.dn0ne.player.ui.Face
 import com.dn0ne.player.ui.Painter
 import com.dn0ne.player.ui.Plan
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,88 +44,140 @@ abstract class PearlWidget : AppWidgetProvider() {
 
 object Widgets {
     private val one = Mutex()
+    /** Pictures made before they are needed: the next song's, for every widget there is. */
+    @Volatile private var ready = emptyMap<String, Bitmap>()
+    private fun key(now: Now, p: Plan) = "${now.look}|${p.w}x${p.h}"
 
     fun ids(ctx: Context): IntArray {
         val m = AppWidgetManager.getInstance(ctx) ?: return IntArray(0)
         return listOf(BigWidget::class.java, WideWidget::class.java).flatMap { m.getAppWidgetIds(ComponentName(ctx, it)).toList() }.toIntArray()
     }
 
-    /** Everything new: another song, another size, another word. */
+    private fun plans(ctx: Context, ids: IntArray): Map<Int, Plan> {
+        val m = AppWidgetManager.getInstance(ctx) ?: return emptyMap()
+        return ids.toList().associateWith { plan(ctx, m.getAppWidgetOptions(it), m.getAppWidgetInfo(it)?.provider?.className == BigWidget::class.java.name) }
+    }
+
+    /** Everything new: another song, or another size. */
     suspend fun draw(ctx: Context, now: Now?, ids: IntArray = ids(ctx)) {
         if (ids.isEmpty()) return
         val m = AppWidgetManager.getInstance(ctx) ?: return
         one.withLock {
-            val painter = Painter(ctx); val dp = ctx.resources.displayMetrics.density
-            val plans = ids.toList().associateWith { plan(ctx, m.getAppWidgetOptions(it), m.getAppWidgetInfo(it)?.provider?.className == BigWidget::class.java.name) }
+            val painter = Painter(ctx); val plans = plans(ctx, ids); val made = ready
+            val late = plans.values.filter { now != null && key(now, it) !in made }
             // one good look at the cover serves them all
-            val face = if (now == null) null else face(ctx, now, plans.values.maxOf { (it.cover * dp).roundToInt() })
-            for ((id, plan) in plans) runCatching { m.updateAppWidget(id, views(ctx, painter, now, face, plan)) }
+            val face = if (now == null || late.isEmpty()) null else face(ctx, now, wide(ctx, late))
+            for ((id, plan) in plans) runCatching {
+                val picture = now?.let { made[key(it, plan)] } ?: painter.widget(face ?: painter.nobody(), plan)
+                m.updateAppWidget(id, views(ctx, painter, now, picture, plan, id))
+            }
         }
     }
 
-    /** The same song, and only something small about it: playing or not, loved or not, how far. */
-    fun touch(ctx: Context, now: Now, ids: IntArray) {
-        val m = AppWidgetManager.getInstance(ctx) ?: return
-        val v = RemoteViews(ctx.packageName, R.layout.card_wide)     // both layouts call the same things by the same names
-        state(ctx, v, now)
-        runCatching { m.partiallyUpdateAppWidget(ids, v) }
+    private fun wide(ctx: Context, plans: Collection<Plan>) = (plans.maxOf { it.w } * ctx.resources.displayMetrics.density * 1.2f).roundToInt()
+
+    /** The song that comes after this one, so that it is there the moment it starts. */
+    suspend fun prepare(ctx: Context, next: Now) {
+        val plans = plans(ctx, ids(ctx)).values.distinctBy { key(next, it) }
+        if (plans.isEmpty()) { ready = emptyMap(); return }
+        if (plans.all { key(next, it) in ready }) return
+        val face = face(ctx, next, wide(ctx, plans)); val painter = Painter(ctx)
+        ready = plans.associate { key(next, it) to painter.widget(face, it) }
     }
 
-    fun move(ctx: Context, now: Now, ids: IntArray) {
+    fun forget() { ready = emptyMap() }
+
+    /** The same song, and only something small about it: playing or not, loved or not, how far. Costs next to nothing. */
+    fun touch(ctx: Context, now: Now, ids: IntArray = ids(ctx)) {
         val m = AppWidgetManager.getInstance(ctx) ?: return
-        val v = RemoteViews(ctx.packageName, R.layout.card_wide)
-        v.setProgressBar(R.id.card_line, 1000, now.thousandths(), false)
-        runCatching { m.partiallyUpdateAppWidget(ids, v) }
+        for ((id, plan) in plans(ctx, ids)) {
+            val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
+            state(ctx, v, now, plan, id)
+            runCatching { m.partiallyUpdateAppWidget(id, v) }
+        }
     }
 
     private fun plan(ctx: Context, o: Bundle, big: Boolean): Plan {
         val upright = ctx.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
-        val w = o.getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
-        val h = o.getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-        return Plan((if (w > 0) w else 364).toFloat().coerceAtLeast(180f), (if (h > 0) h else if (big) 476 else 164).toFloat().coerceAtLeast(64f))
+        // newer phones say exactly how large it is; older ones only between what
+        @Suppress("DEPRECATION")
+        val exact = if (Build.VERSION.SDK_INT < 31) null else o.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            ?.filter { it.width > 0 && it.height > 0 }?.let { l -> if (upright) l.maxByOrNull { it.height } else l.maxByOrNull { it.width } }
+        val w = exact?.width ?: o.getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH).toFloat()
+        val h = exact?.height ?: o.getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).toFloat()
+        return Plan((if (w > 0) w else 364f).coerceAtLeast(180f), (if (h > 0) h else if (big) 476f else 164f).coerceAtLeast(64f))
     }
 
-    internal fun views(ctx: Context, painter: Painter, now: Now?, face: Face?, plan: Plan): RemoteViews {
-        val dp = ctx.resources.displayMetrics.density
+    internal fun views(ctx: Context, painter: Painter, now: Now?, picture: Bitmap, plan: Plan, id: Int = 0): RemoteViews {
         val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
-        v.setImageViewBitmap(R.id.card_picture, painter.widget(face ?: painter.nobody(), plan))
+        v.setImageViewBitmap(R.id.card_picture, picture)
         v.setOnClickPendingIntent(android.R.id.background, open(ctx))
         v.setContentDescription(android.R.id.background, if (now == null) "Pearl" else "${now.name}, ${now.who}")
-        fun px(d: Float) = (d * dp).roundToInt()
-        v.setViewPadding(R.id.card_area, px(plan.left), if (plan.wide) px(plan.y) else 0, px(plan.w - plan.right), if (plan.wide) px(plan.y) else 0)
         if (plan.wide) {
-            v.setViewPadding(R.id.card_line_box, 0, 0, 0, px(if (plan.words) 42f else 0f))
-            v.setViewVisibility(R.id.card_words, if (plan.words && now != null) View.VISIBLE else View.GONE)
-            v.setImageViewBitmap(R.id.card_next, painter.word("Next", Painter.WHITE))
-            if (now != null) {
-                v.setImageViewBitmap(R.id.card_repeat, painter.word(word(now.mode), if (now.mode == PlaybackMode.Off) Painter.OFF else now.accent))
-                v.setContentDescription(R.id.card_repeat, said(now.mode))
-            }
+            v.setViewVisibility(R.id.card_next, if (plan.next && now != null) View.VISIBLE else View.GONE)
+            v.setImageViewBitmap(R.id.card_next, painter.word("Next"))
             v.setOnClickPendingIntent(R.id.card_next, press(ctx, Press.Next))
-            v.setOnClickPendingIntent(R.id.card_repeat, press(ctx, Press.Repeat))
         }
-        val small = if (now != null && (!plan.wide || plan.words)) View.VISIBLE else View.GONE
-        v.setViewVisibility(R.id.card_love, small)
-        v.setViewVisibility(R.id.card_line, if (now != null) View.VISIBLE else View.INVISIBLE)
+        v.setViewVisibility(R.id.card_love, if (now != null) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.card_track, if (now != null) View.VISIBLE else View.GONE)
         v.setOnClickPendingIntent(R.id.card_love, press(ctx, Press.Love))
         v.setOnClickPendingIntent(R.id.card_play, if (now != null) press(ctx, Press.Play) else open(ctx))
-        if (now != null) { state(ctx, v, now); tint(v, now.accent) }
+        if (now != null) { tint(v, now.accent); state(ctx, v, now, plan, id) }
         return v
     }
-}
 
-internal fun word(mode: PlaybackMode) = if (mode == PlaybackMode.RepeatOne) "Repeat one" else "Repeat"
-internal fun said(mode: PlaybackMode) = word(mode) + if (mode == PlaybackMode.Off) ", off" else ", on"
+    private val turns = ConcurrentHashMap<Int, Boolean>()
 
-internal fun state(ctx: Context, v: RemoteViews, now: Now) {
-    v.setImageViewResource(R.id.card_play, if (now.playing) R.drawable.card_pause else R.drawable.card_play)
-    v.setContentDescription(R.id.card_play, ctx.getString(if (now.playing) R.string.pause else R.string.play))
-    v.setImageViewResource(R.id.card_love, if (now.loved) R.drawable.card_loved else R.drawable.card_heart)
-    v.setContentDescription(R.id.card_love, ctx.getString(if (now.loved) R.string.unlove else R.string.love))
-    v.setProgressBar(R.id.card_line, 1000, now.thousandths(), false)
-}
+    /**
+     * The line. A widget can't be drawn sixty times a second from here, so from where the song is now a second piece of line
+     * grows on by itself, at the song's own speed, for [GLIDE] seconds. Before that is over the next call starts the next piece,
+     * always on the other of two, because a piece only starts anew when it comes into view.
+     */
+    private fun line(ctx: Context, v: RemoteViews, now: Now, plan: Plan, id: Int) {
+        val dp = ctx.resources.displayMetrics.density; val whole = plan.line * dp
+        val done = (now.part() * whole).roundToInt()
+        v.setProgressBar(R.id.card_line, whole.roundToInt(), done, false)
+        if (Build.VERSION.SDK_INT < 31) return
+        val pace = pace(ctx)
+        if (!now.playing || pace <= 0f || now.duration <= 0) { v.setViewVisibility(R.id.card_glide_a, View.GONE); v.setViewVisibility(R.id.card_glide_b, View.GONE); return }
+        val turn = turns[id] != true; turns[id] = turn
+        val a = if (turn) R.id.card_glide_a else R.id.card_glide_b; val b = if (turn) R.id.card_glide_b else R.id.card_glide_a
+        v.setViewLayoutMargin(a, RemoteViews.MARGIN_LEFT, done.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+        v.setViewLayoutWidth(a, (whole * GLIDE * 1000f * pace / now.duration).coerceAtLeast(1f), TypedValue.COMPLEX_UNIT_PX)
+        v.setViewVisibility(a, View.VISIBLE); v.setViewVisibility(b, View.GONE)
+    }
 
-/** The line in the song's colour. Before Android 12 a widget could not be told one, and it stays white. */
-internal fun tint(v: RemoteViews, color: Int) {
-    if (Build.VERSION.SDK_INT >= 31) v.setColorStateList(R.id.card_line, "setProgressTintList", ColorStateList.valueOf(color))
+    /** Some people let every animation on their phone run faster or slower, or not at all. */
+    private fun pace(ctx: Context) = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+
+    /** How often the line has to be told where it is. */
+    fun step(ctx: Context) = if (Build.VERSION.SDK_INT >= 31 && pace(ctx) > 0f) GLIDE * 500L else 1_000L
+
+    private fun state(ctx: Context, v: RemoteViews, now: Now, plan: Plan, id: Int) {
+        v.setImageViewResource(R.id.card_play, if (now.playing) R.drawable.card_pause else R.drawable.card_play)
+        v.setContentDescription(R.id.card_play, ctx.getString(if (now.playing) R.string.pause else R.string.play))
+        v.setImageViewResource(R.id.card_love, if (now.loved) R.drawable.card_loved else R.drawable.card_heart)
+        v.setContentDescription(R.id.card_love, ctx.getString(if (now.loved) R.string.unlove else R.string.love))
+        line(ctx, v, now, plan, id)
+    }
+
+    fun move(ctx: Context, now: Now, ids: IntArray) {
+        val m = AppWidgetManager.getInstance(ctx) ?: return
+        for ((id, plan) in plans(ctx, ids)) {
+            val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
+            line(ctx, v, now, plan, id)
+            runCatching { m.partiallyUpdateAppWidget(id, v) }
+        }
+    }
+
+    /** The line in the song's colour. Before Android 12 a widget could not be told one, and it stays white. */
+    private fun tint(v: RemoteViews, color: Int) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val c = ColorStateList.valueOf(color)
+        v.setColorStateList(R.id.card_line, "setProgressTintList", c)
+        for (g in listOf(R.id.card_glide_a, R.id.card_glide_b)) v.setColorStateList(g, "setIndeterminateTintList", c)
+    }
+
+    /** Seconds; the same as in card_glide.xml. */
+    private const val GLIDE = 10
 }

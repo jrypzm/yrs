@@ -48,7 +48,6 @@ import com.dn0ne.player.ui.Welcome
 import com.dn0ne.player.ui.WelcomeUi
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.androidx.viewmodel.ext.android.getViewModel
@@ -93,15 +92,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        // Pearl's own notification needs a yes. Asked once; with a no the phone's usual music card stays.
-        val tell = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-        fun askToTell() {
-            val notes = getSharedPreferences("asked", MODE_PRIVATE)
-            if (Build.VERSION.SDK_INT < 33 || notes.getBoolean("notifications", false) || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-            notes.edit().putBoolean("notifications", true).apply()
-            tell.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        if (ready) lifecycleScope.launch { delay(2_200); askToTell() }        // after the lily
         val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             uri ?: return@registerForActivityResult
             val path = pathOf(uri)
@@ -144,7 +134,6 @@ class MainActivity : ComponentActivity() {
                         setup.isComplete = true
                         ready = true
                         vm.rereadLibrary()
-                        askToTell()
                         lifecycleScope.launch { scanner.refreshMedia(showMessages = false); vm.rereadLibrary() }
                     }
                 }

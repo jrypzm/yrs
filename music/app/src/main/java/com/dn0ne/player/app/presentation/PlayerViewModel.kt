@@ -288,14 +288,6 @@ class PlayerViewModel(
             if (!changing) follow()
         }
 
-        // the word Repeat was pressed outside the app, on the notification or a widget
-        override fun onRepeatModeChanged(repeatMode: Int) {
-            val mode = when (repeatMode) { Player.REPEAT_MODE_ONE -> PlaybackMode.RepeatOne; Player.REPEAT_MODE_ALL -> PlaybackMode.Repeat; else -> PlaybackMode.Off }
-            if (changing || mode == _playbackState.value.playbackMode || mode != savedPlayerState.playbackMode) return
-            if (_playbackState.value.queue.loops && mode != PlaybackMode.Repeat) loopUpNext(false)
-            _playbackState.update { it.copy(playbackMode = mode) }
-        }
-
         // the service steps over the file; this only says why the song changed
         override fun onPlayerError(error: PlaybackException) {
             viewModelScope.launch { SnackbarController.sendEvent(SnackbarEvent(message = R.string.song_cannot_be_played)) }

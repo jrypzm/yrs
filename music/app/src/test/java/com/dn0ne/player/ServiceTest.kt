@@ -1,7 +1,6 @@
 package com.dn0ne.player
 
 import android.app.Application
-import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -20,7 +19,6 @@ import com.dn0ne.player.app.domain.track.mediaItemOf
 import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.core.data.Settings
 import com.dn0ne.player.out.Buttons
-import com.dn0ne.player.out.Notice
 import com.dn0ne.player.out.Now
 import com.dn0ne.player.out.Press
 import com.dn0ne.player.out.press
@@ -91,19 +89,12 @@ class ServiceTest {
         assertNotNull("comes forward", shadowOf(service).lastForegroundNotification)
         until("follows the player") { service.front.now?.song == songs[1].uri.toString() }
         val now = service.front.now!!
-        assertEquals("Song 2", now.name); assertEquals(PlaybackMode.Repeat, now.mode); assertFalse(now.loved)
+        assertEquals("Song 2", now.name); assertFalse(now.loved)
 
-        // the word Repeat: this song, off, everything
-        for (m in listOf(PlaybackMode.RepeatOne, PlaybackMode.Off, PlaybackMode.Repeat)) {
-            Buttons().onReceive(ctx, intent(Press.Repeat)); until("mode $m") { service.front.now!!.mode == m }
-            assertEquals(m, saved.playbackMode); assertEquals(m, service.front.now!!.mode)
-        }
-        // open: Pearl's card. Locked: the phone's own. Without leave to post: also the phone's own.
-        until("a card") { service.front.notice.own() }
-        val keys = shadowOf(ctx.getSystemService(KeyguardManager::class.java))
-        keys.setKeyguardLocked(true); assertFalse(service.front.notice.own())
-        keys.setKeyguardLocked(false); assertTrue(service.front.notice.own())
-        notes.setNotificationsEnabled(false); assertFalse(service.front.notice.own()); notes.setNotificationsEnabled(true)
+        // one card only, and it is the phone's own music card
+        val cards = notes.allNotifications
+        assertEquals(1, cards.size); assertTrue(cards[0].extras.getString(android.app.Notification.EXTRA_TEMPLATE)!!.endsWith("MediaStyle"))
+        assertEquals(null, cards[0].bigContentView)
 
         val at = player.currentMediaItemIndex
         service.onStartCommand(intent(Press.Next), 0, 2); assertEquals((at + 1) % 3, player.currentMediaItemIndex)
@@ -113,16 +104,13 @@ class ServiceTest {
     }
 
     @Test fun heartWithoutPlayer() {
-        Now.keep(ctx, Now.of(songs[0], 0, false, false, PlaybackMode.Off, 0))
+        Now.keep(ctx, Now.of(songs[0], 0, false, false, 0))
         val i = intent(Press.Love)
         for (on in listOf(true, false)) {
             ctx.registerReceiver(Buttons(), android.content.IntentFilter(i.action), Context.RECEIVER_NOT_EXPORTED).let { }
             ctx.sendBroadcast(Intent(i.action).setPackage(ctx.packageName)); until("loved $on") { Now.kept(ctx)!!.loved == on }
-            assertEquals(on, songs[0].uri in loved()); assertEquals(on, Now.kept(ctx)!!.loved)
+            until("written") { on == (songs[0].uri in loved()) }; assertEquals(on, Now.kept(ctx)!!.loved)
             shadowOf(ctx).registeredReceivers.map { it.broadcastReceiver }.filterIsInstance<Buttons>().forEach { ctx.unregisterReceiver(it) }
         }
-        val r = intent(Press.Repeat); Buttons().let { b -> ctx.registerReceiver(b, android.content.IntentFilter(r.action), Context.RECEIVER_NOT_EXPORTED) }
-        ctx.sendBroadcast(Intent(r.action).setPackage(ctx.packageName)); until("repeat") { saved.playbackMode != PlaybackMode.Repeat }
-        assertEquals(PlaybackMode.RepeatOne, saved.playbackMode)
     }
 }

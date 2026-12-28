@@ -5,14 +5,11 @@
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="next">Next song</string>
-    <string name="back">Previous song</string>
-    <string name="repeat">Repeat</string>
     <string name="love">Love</string>
     <string name="unlove">Remove from Loved</string>
-    <string name="now_playing">Now playing</string>
     <string name="widget_big">Pearl, big</string>
     <string name="widget_wide">Pearl, wide</string>
-    <string name="widget_big_about">The whole player, with a large cover</string>
+    <string name="widget_big_about">The song that is playing, with a large cover</string>
     <string name="widget_wide_about">The song that is playing, with its buttons</string>
     <string name="artists">Artists</string>
     <string name="copy_error">Copy error</string>
