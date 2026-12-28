@@ -2,7 +2,7 @@
 import SwiftUI
 import WidgetKit
 
-struct Moment: TimelineEntry { let date: Date, show: Show?, size: Shelf.Size, picture: UIImage? }
+struct Moment: TimelineEntry { let date: Date, show: Show?, size: Shelf.Size, picture: UIImage?; var met = true }
 
 struct Source: TimelineProvider {
     private func size(_ c: Context) -> Shelf.Size { c.family == .systemSmall ? .small : c.family == .systemMedium ? .medium : .large }
@@ -19,21 +19,24 @@ struct Source: TimelineProvider {
         completion(p == nil ? placeholder(in: c) : Moment(date: Date(), show: w, size: s, picture: p))
     }
     func getTimeline(in c: Context, completion: @escaping (Timeline<Moment>) -> Void) {
-        let s = size(c), fresh = !Shelf.wanted(s)
-        if fresh { Shelf.want(s) }
+        let s = size(c)
+        Shelf.want(s)
         let (w, p) = now(s), date = Date()
         // Pearl may be playing right now; if so it draws what is missing and calls again
-        if w != nil, p == nil { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Shelf.knock), nil, nil, true) }
+        if w == nil || p == nil { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Shelf.knock), nil, nil, true) }
         // each of these is kept by iOS as a picture, so the larger the widget the fewer
+        // Pearl calls when something changes. Should a call ever get lost, the widget looks for itself: when the song is over, or now and then
+        let met = Shelf.met, left = w.map { $0.secs - $0.moment(date) } ?? 0
+        let next = date.addingTimeInterval(w?.playing == true && p != nil ? max(left, 60) + 3 : w == nil || p == nil ? 600 : 1800)
         let most = s == .small ? 1 : s == .medium ? 14 : 8
-        completion(Timeline(entries: (w?.beats(date, most: most) ?? [date]).map { Moment(date: $0, show: w, size: s, picture: p) }, policy: .never))
+        completion(Timeline(entries: (w?.beats(date, most: most) ?? [date]).map { Moment(date: $0, show: w, size: s, picture: p, met: met) }, policy: .after(next)))
     }
 }
 
 struct Face: View {
     let m: Moment
     var body: some View {
-        let f = Front_(show: m.show, size: m.size, picture: m.picture, now: m.date)
+        let f = Front_(show: m.show, size: m.size, picture: m.picture, now: m.date, met: m.met)
         // from iOS 17 a widget has to say which part of it is the background
         if #available(iOSApplicationExtension 17.0, *) { f.containerBackground(for: .widget) { Color.black } } else { f }
     }

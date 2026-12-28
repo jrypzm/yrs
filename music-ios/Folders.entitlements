@@ -3,6 +3,7 @@
 <!-- TrollStore keeps these: they let Pearl read music in other apps' folders. Other installers drop them, and Add still works. -->
 <plist version="1.0">
 <dict>
+	<key>application-identifier</key><string>com.yrs.music</string>
 	<key>com.apple.private.security.no-sandbox</key><true/>
 	<key>platform-application</key><true/>
 	<key>com.apple.private.security.storage.AppDataContainers</key><true/>

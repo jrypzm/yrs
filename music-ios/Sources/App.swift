@@ -46,7 +46,7 @@ final class App: UIResponder, UIApplicationDelegate {
         if away { root.lily(fresh: false) }
         away = false
         root.wake()
-        Player.shared.front()
+        Front.wake { Player.shared.front() }
         if Settings.lookOnOpen { Library.shared.scan() }
     }
     func applicationDidReceiveMemoryWarning(_ a: UIApplication) { Art.forget() }

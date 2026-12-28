@@ -24,12 +24,12 @@ app() {   # sdk target dir name id flags sources...
     cp Icons/*.png Pictures/*.png Fonts/*.ttf NOTICE "$a/"
     printf 'APPL????' > "$a/PkgInfo"
 }
-widget() {   # sdk target dir : the widgets, inside the app, and the little door to them
-    sdk="$1"; target="$2"; a="$3/Pearl.app"; x="$a/PlugIns/PearlWidget.appex"; ents=""
+widget() {   # sdk target dir rights : the widgets, inside the app, and the little door to them
+    sdk="$1"; target="$2"; rights="$4"; a="$3/Pearl.app"; x="$a/PlugIns/PearlWidget.appex"; ents=""
     mkdir -p "$x" "$a/Frameworks"
     # the simulator reads its rights from inside the program, not from the signature
-    [ "$sdk" = iphonesimulator ] && ents="-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements"
-    xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -application-extension -module-name PearlWidget $ents -Xlinker -e -Xlinker _NSExtensionMain \
+    [ "$sdk" = iphonesimulator ] && ents="-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker $rights"
+    xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -application-extension -module-name PearlWidget -DWIDGET $ents -Xlinker -e -Xlinker _NSExtensionMain \
         Widget/Card.swift Widget/Widgets.swift Sources/Core/Show.swift Sources/System/Shelf.swift -o "$x/PearlWidget"
     xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -module-name Reach -emit-library Reach/Reach.swift -Xlinker -install_name -Xlinker @rpath/Reach.dylib -o "$a/Frameworks/Reach.dylib"
     xcrun strip -x "$x/PearlWidget" "$a/Frameworks/Reach.dylib" 2>/dev/null || true
@@ -39,18 +39,18 @@ widget() {   # sdk target dir : the widgets, inside the app, and the little door
     plutil -convert binary1 "$x/Info.plist"
     cp Widget/*.jpg Fonts/inter_medium.ttf Fonts/interdisplay_bold.ttf "$x/"
 }
-sign() {   # app rights : from the inside out
+sign() {   # app rights widget-rights : from the inside out
     codesign -f -s - --timestamp=none "$1/Frameworks/Reach.dylib"
-    codesign -f -s - --timestamp=none --entitlements Widget/Widget.entitlements "$1/PlugIns/PearlWidget.appex"
+    codesign -f -s - --timestamp=none --entitlements "$3" "$1/PlugIns/PearlWidget.appex"
     codesign -f -s - --timestamp=none --entitlements "$2" "$1"
 }
 all="Sources/App.swift Sources/Core/*.swift Sources/System/*.swift Sources/UI/*.swift"
 
 app iphoneos arm64-apple-ios15.0 build/Payload Pearl com.yrs.music "" $all
-widget iphoneos arm64-apple-ios15.0 build/Payload
-sign build/Payload/Pearl.app Widget/Widget.entitlements
+widget iphoneos arm64-apple-ios15.0 build/Payload Widget/Widget.entitlements
+sign build/Payload/Pearl.app Widget/Widget.entitlements Widget/Widget.entitlements
 (cd build && zip -qry Pearl-plain.ipa Payload)
-sign build/Payload/Pearl.app Folders.entitlements
+sign build/Payload/Pearl.app Folders.entitlements Widget/Troll.entitlements
 (cd build && zip -qry Pearl.ipa Payload)
 codesign -d --entitlements - build/Payload/Pearl.app 2>&1 | tail -24
 codesign -d --entitlements - build/Payload/Pearl.app/PlugIns/PearlWidget.appex 2>&1 | tail -12
@@ -60,8 +60,14 @@ echo "Pearl.ipa: $(du -k build/Pearl.ipa | cut -f1) KB, program $(du -k build/Pa
 if [ "${1:-}" = "--simulator" ]; then
     t="$(uname -m)-apple-ios15.0-simulator"
     app iphonesimulator "$t" build/sim Pearl com.yrs.music "-DDEMO -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements" $all Widget/Card.swift Tests/Demo.swift
-    widget iphonesimulator "$t" build/sim
-    sign build/sim/Pearl.app Widget/Widget.entitlements
+    # first a copy whose widget can't reach the shared folder, as it goes with TrollStore; then the right one
+    widget iphonesimulator "$t" build/sim Widget/None.entitlements
+    sign build/sim/Pearl.app Widget/Widget.entitlements Widget/None.entitlements
+    mkdir -p build/sim-apart; cp -R build/sim/Pearl.app build/sim-apart/
+    plutil -replace DTPlatformName -string iphonesimulator build/sim/Pearl.app/Info.plist
+    rm -rf build/sim/Pearl.app/PlugIns
+    widget iphonesimulator "$t" build/sim Widget/Widget.entitlements
+    sign build/sim/Pearl.app Widget/Widget.entitlements Widget/Widget.entitlements
     # an empty app, to measure what iOS itself costs every app with a screen
     app iphonesimulator "$t" build/sim empty com.yrs.empty "" Baseline/Empty.swift
     plutil -replace CFBundleDisplayName -string empty build/sim/empty.app/Info.plist

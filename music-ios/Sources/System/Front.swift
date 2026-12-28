@@ -8,7 +8,7 @@ enum Front {
 
     /// Called with every change of the song, and quick to see that nothing did change.
     static func tell(_ t: Track?, at: Double, secs: Double, playing: Bool, anyway: Bool = false) {
-        guard Shelf.folder != nil else { return }
+        guard !Shelf.folders.isEmpty else { return }
         guard let t = t else {
             if last != nil || anyway { last = nil; turn += 1; job?.cancel(); Shelf.write(nil); reload() }
             return
@@ -42,9 +42,14 @@ enum Front {
         }
     }
 
+    /// The app is in front: look where the widgets live now, and tell them that Pearl is here.
+    static func wake(_ then: @escaping () -> Void) {
+        work.async { Shelf.again(); Shelf.here(); DispatchQueue.main.async(execute: then) }
+    }
+
     /// The app goes to the back: maybe someone adds a widget now, so this song's pictures are made ready, once.
     static func rest(_ t: Track?) {
-        guard Shelf.folder != nil, let t = t else { return }
+        guard !Shelf.folders.isEmpty, let t = t else { return }
         _ = screen
         let key = mark(t.artKey + "|" + t.name + "|" + t.who)
         var task = UIBackgroundTaskIdentifier.invalid
@@ -81,14 +86,14 @@ enum Front {
     }
 
     private static func draw(_ t: Track, _ key: String, _ sizes: [Shelf.Size], _ stop: () -> Bool = { false }) {
-        let need = sizes.filter { s in Shelf.picture(key, s).map { !FileManager.default.fileExists(atPath: $0.path) } ?? false }
+        let need = sizes.filter { !Shelf.has(key, $0) }
         guard !need.isEmpty, !stop() else { return }
         let k = min(screen.scale, 2)                     // three dots a point would only cost memory
         guard let c = Art.square(t, px: need.map { room($0).width }.max()! * k).image.cgImage else { return }
         for s in need where !stop() {
             autoreleasepool {
-                guard let u = Shelf.picture(key, s), let i = picture(c, s, k), let d = UIImage(cgImage: i).jpegData(compressionQuality: 0.94) else { return }
-                try? d.write(to: u, options: .atomic)
+                guard let i = picture(c, s, k), let d = UIImage(cgImage: i).jpegData(compressionQuality: 0.94) else { return }
+                Shelf.put(d, key, s)
             }
         }
     }
@@ -108,7 +113,10 @@ enum Front {
 
     /// Old songs' pictures go; the one before this stays a while, in case someone goes back.
     private static func tidy(_ key: String) {
-        guard let f = Shelf.folder, let all = try? FileManager.default.contentsOfDirectory(at: f, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        for f in Shelf.folders { tidy(key, f) }
+    }
+    private static func tidy(_ key: String, _ f: URL) {
+        guard let all = try? FileManager.default.contentsOfDirectory(at: f, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         let old = all.filter { $0.pathExtension == "jpg" && !$0.lastPathComponent.contains(key) }
             .sorted { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) }
         for u in old.dropFirst(6) { try? FileManager.default.removeItem(at: u) }
@@ -119,7 +127,7 @@ enum Front {
     private static var call: (@convention(c) () -> Void)?
     /// Apple's widget code is opened only when there is a widget: it would cost every phone memory otherwise.
     private static func reload() {
-        guard Shelf.Size.allCases.contains(where: Shelf.wanted) else { return }
+        guard knocked || Shelf.Size.allCases.contains(where: Shelf.wanted) else { return }
         if call == nil, let p = Bundle.main.privateFrameworksPath, let h = dlopen(p + "/Reach.dylib", RTLD_NOW), let f = dlsym(h, "pearl_reload") {
             call = unsafeBitCast(f, to: (@convention(c) () -> Void).self)
         }
@@ -131,8 +139,15 @@ enum Front {
 
     /// A widget that was just put on the home screen has no picture yet, and says so.
     static func listen(_ go: @escaping () -> Void) {
-        heard = go
+        heard = {
+            let now = Date()
+            guard now.timeIntervalSince(answered) > 5 else { return }       // two that call each other must not go on for ever
+            answered = now
+            knocked = true
+            Shelf.again()
+            go()
+        }
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in DispatchQueue.main.async { Front.heard?() } }, Shelf.knock, nil, .deliverImmediately)
     }
-    private static var heard: (() -> Void)?
+    private static var heard: (() -> Void)?, knocked = false, answered = Date.distantPast
 }

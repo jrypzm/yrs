@@ -4,12 +4,13 @@ import UIKit
 
 struct Front_: View {
     let show: Show?, size: Shelf.Size, picture: UIImage?, now: Date
+    var met = true                                             // has Pearl been here at all?
 
     private var tint: Color { show.map { Color(.sRGB, red: $0.red, green: $0.green, blue: $0.blue, opacity: 1) } ?? .white }
     private func words(_ name: CGFloat, _ who: CGFloat, _ gap: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: gap) {
             Text(show?.name ?? "Pearl").font(.custom("InterDisplay-Bold", fixedSize: name)).kerning(-0.026 * name).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.78)
-            Text(show?.who ?? "Choose a song").font(.custom("Inter-Medium", fixedSize: who)).foregroundColor(.white.opacity(0.7)).lineLimit(1)
+            Text(show?.who ?? (met ? "Choose a song" : "Open Pearl once")).font(.custom("Inter-Medium", fixedSize: who)).foregroundColor(.white.opacity(0.7)).lineLimit(1)
         }
     }
     private var line: some View {

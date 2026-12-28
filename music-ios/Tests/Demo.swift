@@ -146,7 +146,7 @@ enum Demo {
     /// The app's half of the widgets, and what they look like. The widgets on a real home screen are photographed from outside.
     private static func widgets() {
         let p = Player.shared, l = Library.shared, fm = FileManager.default
-        func pictures() -> [String] { (Shelf.folder.flatMap { try? fm.contentsOfDirectory(atPath: $0.path) } ?? []).filter { $0.hasSuffix(".jpg") }.sorted() }
+        func pictures() -> [String] { (Shelf.folders.first.flatMap { try? fm.contentsOfDirectory(atPath: $0.path) } ?? []).filter { $0.hasSuffix(".jpg") }.sorted() }
         func photo(_ n: String, _ s: Shelf.Size, _ w: Show?, _ i: UIImage?) {
             let r = Front.room(s), h = UIHostingController(rootView: Front_(show: w, size: s, picture: i, now: Date()).frame(width: r.width, height: r.height).clipShape(RoundedRectangle(cornerRadius: 20)))
             h.view.frame = CGRect(origin: CGPoint(x: 0, y: 100), size: r); h.view.backgroundColor = .darkGray
@@ -156,7 +156,7 @@ enum Demo {
             try? d?.write(to: out.appendingPathComponent(n + "-" + s.rawValue + ".png")); h.view.removeFromSuperview()
         }
         do_(0.2) {
-            eq(true, Shelf.folder != nil, "the shared folder"); if let f = Shelf.folder { try? fm.removeItem(at: f); try? fm.createDirectory(at: f, withIntermediateDirectories: true) }
+            eq(true, Shelf.folders.first != nil, "the shared folder"); for f in Shelf.folders { try? fm.removeItem(at: f); try? fm.createDirectory(at: f, withIntermediateDirectories: true) }
         }
         do_(1.5) { p.play(song("Lantern Hours"), from: l.tracks) }
         do_(0.2) { eq("Lantern Hours", Shelf.read()?.name, "the note"); eq([], pictures(), "nothing is drawn for widgets nobody has"); for s in Shelf.Size.allCases { Shelf.want(s) }; eq(true, Front.reaches, "the door opens") }
@@ -187,11 +187,11 @@ enum Demo {
         }
         // a widget put on the home screen now: it knocks, and is answered
         do_(2.5) {
-            for n in pictures() { try? fm.removeItem(at: Shelf.folder!.appendingPathComponent(n)) }
+            for f in Shelf.folders { for n in pictures() { try? fm.removeItem(at: f.appendingPathComponent(n)) } }
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Shelf.knock), nil, nil, true)
         }
         do_(0.2) { eq(3, pictures().count, "a knock is answered"); Front.quit(at: 7); eq(false, Shelf.read()!.playing, "closed means paused"); eq(7, Int(Shelf.read()!.at), "where it was") }
-        do_ { try? fm.removeItem(at: Shelf.folder!); try? fm.createDirectory(at: Shelf.folder!, withIntermediateDirectories: true) }
+        do_ { for f in Shelf.folders { try? fm.removeItem(at: f); try? fm.createDirectory(at: f, withIntermediateDirectories: true) } }
     }
 
     private static func checks() {
