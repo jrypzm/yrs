@@ -3,13 +3,17 @@ package com.dn0ne.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.audiofx.Equalizer
+import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -19,7 +23,12 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.dn0ne.player.app.data.SavedPlayerState
+import com.dn0ne.player.app.domain.playback.PlaybackMode
+import com.dn0ne.player.app.domain.track.mediaItemOf
 import com.dn0ne.player.core.data.Settings
+import com.dn0ne.player.out.Front
+import com.dn0ne.player.out.Press
+import com.dn0ne.player.out.pressed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -212,6 +221,8 @@ class PlaybackService : MediaSessionService() {
     private val saved = get<SavedPlayerState>()
     private val handler = Handler(Looper.getMainLooper())
     private var broken = 0
+    lateinit var front: Front
+        private set
 
     /** Remember the moment now and then, so even a sudden stop loses only seconds. */
     private val keep = object : Runnable {
@@ -227,6 +238,7 @@ class PlaybackService : MediaSessionService() {
         saved.saveMoment(uri, player.currentPosition)
     }
 
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
 
@@ -285,6 +297,61 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(pendingIntent)
             .build()
+
+        front = Front(this, player, get(), get(), get()) { mediaSession?.let { onUpdateNotification(it, false) } }
+        setMediaNotificationProvider(front.notice)
+        front.start()
+        running = this
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        pressed(intent)?.let { act(it) }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** A button outside the app. Pearl may not have been running: then the last list is put back first. */
+    private fun act(press: Press) {
+        val player = mediaSession?.player ?: return
+        // Android gives a woken service a few seconds to show itself, whatever comes of the press
+        if (!player.isPlaying) runCatching {
+            val (id, notification) = front.notice.first()
+            ServiceCompat.startForeground(this, id, notification, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+            handler.removeCallbacks(rest); handler.postDelayed(rest, 4_000L)
+        }.onFailure { Log.w("PlaybackService", "Could not come forward", it) }
+        if (player.mediaItemCount == 0) {
+            val last = saved.read() ?: return
+            val at = last.at.takeIf { last.uris.getOrNull(it) == last.current } ?: last.uris.indexOf(last.current).coerceAtLeast(0)
+            if (last.uris.isEmpty()) return
+            player.setMediaItems(last.uris.map { mediaItemOf(Uri.parse(it)) }, at, if (last.uris[at] == last.current) last.position else 0L)
+            player.repeatMode = if (last.rest != null) Player.REPEAT_MODE_ALL else when (saved.playbackMode) { PlaybackMode.RepeatOne -> Player.REPEAT_MODE_ONE; PlaybackMode.Repeat -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }
+        }
+        when (press) {
+            Press.Play -> if (player.isPlaying) player.pause() else {
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                player.play()
+            }
+            Press.Next -> if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+            Press.Back -> if (get<Settings>().jumpToBeginning && player.currentPosition >= 3000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem()
+            else -> Unit
+        }
+        saveMoment()
+    }
+
+    /** Nothing came of it: step back again. */
+    private val rest = Runnable {
+        val player = mediaSession?.player ?: return@Runnable
+        if (player.playWhenReady && player.playbackState != Player.STATE_IDLE) return@Runnable
+        ServiceCompat.stopForeground(this, if (player.playbackState == Player.STATE_IDLE) ServiceCompat.STOP_FOREGROUND_REMOVE else ServiceCompat.STOP_FOREGROUND_DETACH)
+        if (player.playbackState == Player.STATE_IDLE) stopSelf()
+    }
+
+    /** Off, everything, this song: the word Repeat on the notification and the widgets. */
+    fun nextMode() {
+        val player = mediaSession?.player ?: return
+        val now = when (player.repeatMode) { Player.REPEAT_MODE_ONE -> PlaybackMode.RepeatOne; Player.REPEAT_MODE_ALL -> PlaybackMode.Repeat; else -> PlaybackMode.Off }
+        saved.playbackMode = now.next
+        player.repeatMode = when (now.next) { PlaybackMode.RepeatOne -> Player.REPEAT_MODE_ONE; PlaybackMode.Repeat -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -300,8 +367,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        running = null
         saveMoment()
-        handler.removeCallbacks(keep)
+        handler.removeCallbacksAndMessages(null)
+        front.stop()
         equalizerController.releaseEqualizer()
         mediaSession?.run {
             player.release()
@@ -314,8 +383,11 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
 
-    private companion object {
-        const val KEEP_MS = 10_000L
-        const val MAX_BROKEN = 5
+    companion object {
+        /** The player, while there is one. */
+        @Volatile var running: PlaybackService? = null
+            private set
+        private const val KEEP_MS = 10_000L
+        private const val MAX_BROKEN = 5
     }
 }

@@ -2,6 +2,7 @@
 package com.dn0ne.player
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -31,10 +32,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import coil3.ImageLoader
-import coil3.SingletonImageLoader
-import coil3.memory.MemoryCache
-import coil3.request.crossfade
 import com.dn0ne.player.app.data.repository.TrackRepository
 import com.dn0ne.player.app.presentation.PlayerViewModel
 import com.dn0ne.player.core.data.MusicScanner
@@ -51,6 +48,7 @@ import com.dn0ne.player.ui.Welcome
 import com.dn0ne.player.ui.WelcomeUi
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.androidx.viewmodel.ext.android.getViewModel
@@ -70,13 +68,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-
-        SingletonImageLoader.setSafe {
-            ImageLoader.Builder(applicationContext)
-                .crossfade(220)
-                .memoryCache { MemoryCache.Builder().maxSizePercent(applicationContext, 0.25).build() }
-                .build()
-        }
 
         val vm = getViewModel<PlayerViewModel>()
         if (vm.player == null) {
@@ -102,6 +93,15 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        // Pearl's own notification needs a yes. Asked once; with a no the phone's usual music card stays.
+        val tell = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        fun askToTell() {
+            val notes = getSharedPreferences("asked", MODE_PRIVATE)
+            if (Build.VERSION.SDK_INT < 33 || notes.getBoolean("notifications", false) || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+            notes.edit().putBoolean("notifications", true).apply()
+            tell.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (ready) lifecycleScope.launch { delay(2_200); askToTell() }        // after the lily
         val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             uri ?: return@registerForActivityResult
             val path = pathOf(uri)
@@ -121,6 +121,8 @@ class MainActivity : ComponentActivity() {
             override fun pickPlaylist() { runCatching { pickList.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl")) } }
             override fun pace(pace: Pace) = setPace(pace)
             override fun full(mode: Full) = setFull(mode)
+            override fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+            override fun unlock() = getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this@MainActivity, null)
             override fun askForMusic() { if (hasMusicAccess()) granted = true else ask.launch(musicPermission) }
         }
         val find: suspend () -> Map<String, Int> = { get<TrackRepository>().getFoldersWithAudio() }
@@ -142,6 +144,7 @@ class MainActivity : ComponentActivity() {
                         setup.isComplete = true
                         ready = true
                         vm.rereadLibrary()
+                        askToTell()
                         lifecycleScope.launch { scanner.refreshMedia(showMessages = false); vm.rereadLibrary() }
                     }
                 }
@@ -204,6 +207,8 @@ class MainActivity : ComponentActivity() {
 
     private fun setFull(mode: Full) {
         full = mode
+        // Focus stays when the phone is locked: it is the lock screen then. Nothing else of the app does.
+        if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(mode == Full.Focus)
         requestedOrientation = when (mode) {
             Full.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             Full.Focus -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT

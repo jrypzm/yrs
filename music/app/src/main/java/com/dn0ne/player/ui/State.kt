@@ -54,6 +54,9 @@ interface Outside {
     fun pace(pace: Pace) {}
     /** The song alone on the screen, with none of the phone's own signs around it. */
     fun full(mode: Full) {}
+    /** Is the phone locked, with the song shown over its lock screen? */
+    fun locked(): Boolean = false
+    fun unlock() {}
 }
 
 class Ui(

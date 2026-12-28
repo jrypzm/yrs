@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the picture holds everything that does not change during a song; only the buttons and the line are real. See Plan in Card.kt -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/card_widget" android:clipToOutline="true" android:layoutDirection="ltr" tools:targetApi="31">
+  <ImageView android:id="@+id/card_picture" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no" />
+  <FrameLayout android:id="@+id/card_area" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ProgressBar android:id="@+id/card_line" style="@android:style/Widget.Material.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="16dp" android:layout_gravity="bottom" android:layout_marginBottom="19dp" android:minHeight="0dp" android:maxHeight="16dp" android:padding="0dp" android:progressDrawable="@drawable/card_line" android:max="1000" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/card_play" android:layout_width="42dp" android:layout_height="56dp" android:layout_gravity="bottom|right" android:layout_marginBottom="65dp" android:paddingLeft="14.83dp" android:paddingTop="11.71dp" android:paddingBottom="11.71dp" android:scaleType="fitCenter" android:src="@drawable/card_play" android:contentDescription="@string/play" />
+    <ImageView android:id="@+id/card_love" android:layout_width="42dp" android:layout_height="56dp" android:layout_gravity="bottom|right" android:layout_marginBottom="65dp" android:layout_marginRight="35dp" android:paddingLeft="10.7dp" android:paddingRight="10.7dp" android:paddingTop="18.2dp" android:paddingBottom="18.2dp" android:scaleType="fitCenter" android:src="@drawable/card_heart" android:contentDescription="@string/love" />
+  </FrameLayout>
+</FrameLayout>

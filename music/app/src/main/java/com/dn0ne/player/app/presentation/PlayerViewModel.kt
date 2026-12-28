@@ -39,6 +39,7 @@ import com.dn0ne.player.app.presentation.components.trackinfo.ManualInfoEditShee
 import com.dn0ne.player.app.presentation.components.trackinfo.TrackInfoSheetState
 import com.dn0ne.player.core.data.MusicScanner
 import com.dn0ne.player.core.data.Settings
+import com.dn0ne.player.out.toggleLoved
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -285,6 +286,14 @@ class PlayerViewModel(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (!changing) follow()
+        }
+
+        // the word Repeat was pressed outside the app, on the notification or a widget
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            val mode = when (repeatMode) { Player.REPEAT_MODE_ONE -> PlaybackMode.RepeatOne; Player.REPEAT_MODE_ALL -> PlaybackMode.Repeat; else -> PlaybackMode.Off }
+            if (changing || mode == _playbackState.value.playbackMode || mode != savedPlayerState.playbackMode) return
+            if (_playbackState.value.queue.loops && mode != PlaybackMode.Repeat) loopUpNext(false)
+            _playbackState.update { it.copy(playbackMode = mode) }
         }
 
         // the service steps over the file; this only says why the song changed
@@ -1063,17 +1072,8 @@ class PlayerViewModel(
         }
     }
 
-    /** Loved is an ordinary playlist with a reserved name, so it travels with the rest. */
     fun toggleLoved(track: Track, all: List<Playlist>) {
-        viewModelScope.launch {
-            val loved = all.firstOrNull { it.name == LOVED }
-            when {
-                loved == null -> playlistRepository.insertPlaylist(Playlist(name = LOVED, trackList = listOf(track)))
-                loved.trackList.any { it.uri == track.uri } ->
-                    playlistRepository.updatePlaylistTrackList(loved, loved.trackList.filter { it.uri != track.uri })
-                else -> playlistRepository.updatePlaylistTrackList(loved, listOf(track) + loved.trackList)
-            }
-        }
+        viewModelScope.launch { playlistRepository.toggleLoved(track, all) }
     }
 
     /** Play a list from the top. */

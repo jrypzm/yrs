@@ -89,6 +89,30 @@ class FocusTest : Screens() {
         rule.onAllNodesWithTag("focus").assertCountEquals(0)
     }
 
+    /** Over the lock screen: the time in the dark part, the heart beside the pause, and a swipe up to open the phone. */
+    @Test fun locked() {
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        val art = cover("sunset")
+        val all = tracks().filter { it.artist == "Mara Vell" }.map { it.copy(coverArtUri = art) }
+        val (vm, _) = model(all)
+        var shut = true; var opened = 0
+        val out = object : Outside by outside { override fun locked() = shut; override fun unlock() { opened++ } }
+        rule.setContent { MusicApp(vm, Pins(rule.activity.applicationContext), out) { emptyMap() } }
+        settle(2500)
+        rule.runOnUiThread { vm.player = ExoPlayer.Builder(rule.activity).setUsePlatformDiagnostics(false).build() }
+        settle(800)
+        rule.runOnUiThread { vm.onEvent(PlayerScreenEvent.OnTrackClick(all.first(), Playlist(null, all))) }
+        settle(1500)
+        rule.onNodeWithContentDescription("More").performClick(); settle(900)
+        rule.onNodeWithText("Focus mode").performClick(); settle(6000); shot("K1-locked")
+        rule.onNodeWithContentDescription("Remove from Loved").performClick(); settle(600)
+        rule.onNodeWithContentDescription("Love").assertExists()
+        rule.onNodeWithTag("focus").performTouchInput { down(Offset(width * .5f, height * .7f)); repeat(8) { moveBy(Offset(0f, -90f), 8) }; up() }
+        settle(600); assertEquals(1, opened)
+        rule.onAllNodesWithTag("focus").assertCountEquals(1)
+    }
+
     /** The glow while playing and paused, on a shorter phone, on the iPhone's shape, and for a song without a cover. */
     @Test fun light() {
         rule.mainClock.autoAdvance = false

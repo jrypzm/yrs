@@ -17,7 +17,7 @@ private fun ease(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * k
 private fun mirror(i: Int, n: Int): Int { val p = Math.floorMod(i, 2 * n); return if (p < n) p else 2 * n - 1 - p }
 
 /** Four neighbours and their say, for a place between dots. [soft] rounds everything off, otherwise edges stay crisp. */
-private class Taps(val count: Int, val from: Int, soft: Boolean, at: (Int) -> Float) {
+internal class Taps(val count: Int, val from: Int, soft: Boolean, at: (Int) -> Float) {
     val i = IntArray(count * 4); val k = FloatArray(count * 4)
     init {
         for (o in 0 until count) {

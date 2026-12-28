@@ -2,7 +2,12 @@
 // focus on its way down and ends as a glow of its own colours that sinks into black.
 package com.dn0ne.player.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -30,12 +35,14 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -52,13 +59,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.SingletonImageLoader
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -67,6 +80,7 @@ import com.dn0ne.player.R
 import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.app.presentation.PlayerScreenEvent
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -106,7 +120,9 @@ fun Focus(ui: Ui, position: State<Long>) {
         ui.say(if (loved) "Removed from Loved" else "Added to Loved")
     }
     BackHandler { leave() }
-    DisposableEffect(state.isPlaying) { view.keepScreenOn = state.isPlaying; onDispose { view.keepScreenOn = false } }
+    val locked = rememberLocked(ui)
+    // over the lock screen the phone goes dark as it always does
+    DisposableEffect(state.isPlaying, locked) { view.keepScreenOn = state.isPlaying && !locked; onDispose { view.keepScreenOn = false } }
 
     // down leaves, sideways skips
     val pull = remember { Animatable(0f) }
@@ -121,6 +137,7 @@ fun Focus(ui: Ui, position: State<Long>) {
     BoxWithConstraints(
         Modifier.fillMaxSize().testTag("focus").background(Ink.Black)
             .draggable(drag, Orientation.Vertical, onDragStopped = { v ->
+                if (locked && pull.value == 0f && v < -900f) ui.outside.unlock()
                 if (pull.value > 80f * px || v > 900f) leave() else pull.animateTo(0f, spring(0.85f, 420f))
             })
             .pointerInput(Unit) {
@@ -164,7 +181,8 @@ fun Focus(ui: Ui, position: State<Long>) {
                 val left = 24f * px; val right = w - 24f * px; val half = MARK / 2f * px
                 val times = hh - 80f * px; val line = times - (18.6f + 9.8f * font) * px
                 val artist = line - 50f * px; val name = artist - (11f + 19f * font) * px
-                val room = right - left - 48f * px
+                val room = right - left - (if (locked) 104f else 48f) * px
+                if (locked) Clock(min(w, (hh * 0.62f).roundToInt()).toFloat(), name - 36f * font * px, w / 2f)
                 val measurer = rememberTextMeasurer()
                 AnimatedContent(
                     track, Modifier.fillMaxSize(), contentKey = { it.uri }, label = "words",
@@ -195,10 +213,50 @@ fun Focus(ui: Ui, position: State<Long>) {
                     state.isPlaying, 76.dp, (38f - MARK / 2f).dp, Modifier.middle(right - half, (name + artist) / 2f - 11f * px),
                     onNext = ::next, onPrevious = ::previous,
                 ) { toggle() }
+                if (locked) Box(
+                    Modifier.middle(right - 58f * px, (name + artist) / 2f - 11f * px).size(56.dp)
+                        .semantics { contentDescription = if (loved) "Remove from Loved" else "Love"; role = Role.Button }.press(shrink = true) { love() },
+                    Alignment.Center,
+                ) { Glyph(if (loved) Glyph.HeartFull else Glyph.Heart, Ink.White, Modifier.graphicsLayer { scaleX = 1.25f; scaleY = 1.25f }) }
                 Timeline(position, track.duration.toLong(), left, right, line, times, Type.time.copy(color = Soft)) { ui.vm.onEvent(PlayerScreenEvent.OnSeekTo(it)) }
             }
         }
         Toast(ui, 14.dp)
+    }
+}
+
+/** Asked again whenever the screen comes back, and when the phone is opened under it. */
+@Composable
+private fun rememberLocked(ui: Ui): Boolean {
+    var locked by remember { mutableStateOf(ui.outside.locked()) }
+    val ctx = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val look = LifecycleEventObserver { _, _ -> locked = ui.outside.locked() }
+        val opened = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { locked = ui.outside.locked() } }
+        owner.lifecycle.addObserver(look)
+        ContextCompat.registerReceiver(ctx, opened, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { owner.lifecycle.removeObserver(look); ctx.unregisterReceiver(opened) }
+    }
+    return locked
+}
+
+/** The time, in the dark between the cover and the name, where it can be read whatever the cover is. */
+@Composable
+private fun Clock(from: Float, to: Float, x: Float) {
+    val ctx = LocalContext.current
+    val px = LocalDensity.current.density
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(60_000 - now % 60_000 + 20) } }
+    val room = (to - from) / px
+    if (room < 90f) return
+    val size = min(96f, room * 0.42f)
+    val time = remember(now / 60_000) { DateFormat.format(if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm", now).toString() }
+    val day = remember(now / 60_000) { DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM"), now).toString() }
+    val base = from + (room / 2f + size * 0.36f - 17f) * px
+    with(LocalDensity.current) {
+        Txt(time, Type.word.copy(fontSize = size.dp.toSp(), letterSpacing = (-0.02).em, fontFeatureSettings = "'kern' 0", color = Ink.White), Modifier.spot(x, base, 0.5f), maxLines = 1)
+        Txt(day, Type.artist.copy(fontSize = 16.5.dp.toSp(), color = Ink.White), Modifier.spot(x, base + 32f * px, 0.5f), maxLines = 1)
     }
 }
 
