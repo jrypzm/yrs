@@ -3,7 +3,6 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlinx.serialization)
-    alias(libs.plugins.realm)
 }
 
 // one universal APK, like the other yrs. apps
@@ -36,7 +35,7 @@ android {
             }
         } else {
             ndk {
-                // phones only: the emulator builds of Realm double the download for nothing
+                // phones only
                 abiFilters.addAll(abiFilterList.ifEmpty { listOf("arm64-v8a", "armeabi-v7a") })
             }
         }
@@ -152,6 +151,5 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil)
     implementation(libs.jaudiotagger)
-    implementation(libs.realm.library.base)
     implementation(libs.reorderable)
 }

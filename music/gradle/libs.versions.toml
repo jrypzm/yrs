@@ -13,7 +13,6 @@ koinBom = "4.0.0"
 kotlinxSerializationPlugin = "2.0.21"
 kotlinxSerializationJson = "1.7.3"
 coil = "3.0.1"
-realm = "2.3.0"
 reorderable = "2.4.2"
 splashScreen = "1.0.1"
 jaudiotagger = "3.0.1"
@@ -41,7 +40,6 @@ koin-bom = { group = "io.insert-koin", name = "koin-bom", version.ref = "koinBom
 koin-androidx-compose = { group = "io.insert-koin", name = "koin-androidx-compose" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 coil = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
-realm-library-base = { group = "io.realm.kotlin", name = "library-base", version.ref = "realm" }
 reorderable = { group = "sh.calvin.reorderable", name = "reorderable", version.ref = "reorderable" }
 jaudiotagger = { group = "net.jthink", name = "jaudiotagger", version.ref = "jaudiotagger" }
 
@@ -50,4 +48,3 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinx-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlinxSerializationPlugin" }
-realm = { id = "io.realm.kotlin", version.ref = "realm" }

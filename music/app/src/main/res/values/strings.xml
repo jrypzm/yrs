@@ -4,7 +4,7 @@
     <string name="app_name" translatable="false">Pearl</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
-    <string name="lists_moved">Hearts and playlists are moved. You can install the next update</string>
+    <string name="lists_not_moved">Your old hearts are safe but not moved yet, because update 1.0.22 was skipped</string>
     <string name="next">Next song</string>
     <string name="widget_big">Pearl, big</string>
     <string name="widget_wide">Pearl, wide</string>
