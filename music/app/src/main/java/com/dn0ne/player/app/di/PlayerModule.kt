@@ -1,76 +1,32 @@
 package com.dn0ne.player.app.di
 
-import com.dn0ne.player.app.data.remote.OfflineMetadataProvider
-
-import com.dn0ne.player.EqualizerController
-import com.dn0ne.player.app.data.MetadataWriter
-import com.dn0ne.player.app.data.MetadataWriterImpl
+import com.dn0ne.player.R
 import com.dn0ne.player.app.data.SavedPlayerState
-import com.dn0ne.player.app.data.remote.metadata.MetadataProvider
-import com.dn0ne.player.app.data.repository.LyricsJson
-import com.dn0ne.player.app.data.repository.PlaylistJson
+import com.dn0ne.player.app.data.repository.FilePlaylistRepository
 import com.dn0ne.player.app.data.repository.PlaylistRepository
-import com.dn0ne.player.app.data.repository.RealmPlaylistRepository
 import com.dn0ne.player.app.data.repository.TrackRepository
 import com.dn0ne.player.app.data.repository.TrackRepositoryImpl
+import com.dn0ne.player.app.data.repository.oldPlaylists
 import com.dn0ne.player.app.presentation.PlayerViewModel
-import io.realm.kotlin.Realm
-import io.realm.kotlin.RealmConfiguration
+import com.dn0ne.player.app.presentation.components.snackbar.SnackbarController
+import com.dn0ne.player.app.presentation.components.snackbar.SnackbarEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val playerModule = module {
-
-    single<TrackRepository> {
-        TrackRepositoryImpl(
-            context = androidContext(),
-            settings = get()
-        )
-    }
-
-    single<SavedPlayerState> {
-        SavedPlayerState(
-            context = androidContext()
-        )
-    }
-
-    single<MetadataProvider> { OfflineMetadataProvider() }
-
-    single<MetadataWriter> {
-        MetadataWriterImpl(context = androidContext())
-    }
-
-    single<Realm> {
-        val configuration = RealmConfiguration.create(
-            schema = setOf(LyricsJson::class, PlaylistJson::class)
-        )
-
-        Realm.open(configuration)
-    }
-
+    single<TrackRepository> { TrackRepositoryImpl(context = androidContext(), settings = get()) }
+    single<SavedPlayerState> { SavedPlayerState(context = androidContext()) }
     single<PlaylistRepository> {
-        RealmPlaylistRepository(
-            realm = get()
-        )
+        val ctx = androidContext()
+        FilePlaylistRepository(ctx.filesDir, { oldPlaylists(ctx) }) {
+            CoroutineScope(Dispatchers.Main).launch { SnackbarController.sendEvent(SnackbarEvent(R.string.lists_moved)) }
+        }
     }
-
-    single<EqualizerController> {
-        EqualizerController(
-            context = androidContext()
-        )
-    }
-
     viewModel<PlayerViewModel> {
-        PlayerViewModel(
-            savedPlayerState = get(),
-            trackRepository = get(),
-            metadataProvider = get(),
-            playlistRepository = get(),
-            unsupportedArtworkEditFormats = get<MetadataWriter>().unsupportedArtworkEditFormats,
-            settings = get(),
-            musicScanner = get(),
-            equalizerController = get()
-        )
+        PlayerViewModel(savedPlayerState = get(), trackRepository = get(), playlistRepository = get(), settings = get(), musicScanner = get())
     }
 }

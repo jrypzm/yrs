@@ -20,6 +20,8 @@ android {
         applicationId = "app.years.music"
         minSdk = 26
         targetSdk = 35
+        // the app speaks English only; its libraries brought eighty more languages
+        resourceConfigurations += "en"
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
         versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
 
@@ -78,7 +80,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             isCrunchPngs = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -1,45 +1,32 @@
 package com.dn0ne.player.app.presentation
 
 import android.net.Uri
-import android.util.Log
 import androidx.compose.ui.util.fastFilter
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.fastForEach
-import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import com.dn0ne.player.EqualizerController
 import com.dn0ne.player.R
 import com.dn0ne.player.app.data.SavedPlayerState
 import com.dn0ne.player.app.data.SavedQueue
-import com.dn0ne.player.app.data.remote.metadata.MetadataProvider
 import com.dn0ne.player.app.data.repository.PlaylistRepository
 import com.dn0ne.player.app.data.repository.TrackRepository
-import com.dn0ne.player.app.domain.metadata.Metadata
 import com.dn0ne.player.app.domain.playback.Entry
 import com.dn0ne.player.app.domain.playback.PlaybackMode
 import com.dn0ne.player.app.domain.playback.Queue
-import com.dn0ne.player.app.domain.result.DataError
-import com.dn0ne.player.app.domain.result.Result
 import com.dn0ne.player.app.domain.sort.sortedBy
 import com.dn0ne.player.app.domain.track.Playlist
 import com.dn0ne.player.app.domain.track.Track
-import com.dn0ne.player.app.domain.track.format
 import com.dn0ne.player.app.presentation.PlayerScreenEvent.*
 import com.dn0ne.player.app.presentation.components.playback.PlaybackState
-import com.dn0ne.player.app.presentation.components.settings.SettingsSheetState
 import com.dn0ne.player.app.presentation.components.snackbar.SnackbarController
 import com.dn0ne.player.app.presentation.components.snackbar.SnackbarEvent
-import com.dn0ne.player.app.presentation.components.trackinfo.ChangesSheetState
-import com.dn0ne.player.app.presentation.components.trackinfo.InfoSearchSheetState
-import com.dn0ne.player.app.presentation.components.trackinfo.ManualInfoEditSheetState
-import com.dn0ne.player.app.presentation.components.trackinfo.TrackInfoSheetState
 import com.dn0ne.player.core.data.MusicScanner
 import com.dn0ne.player.core.data.Settings
-import com.dn0ne.player.out.toggleLoved
+import com.dn0ne.player.app.data.repository.toggleLoved
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -49,7 +36,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -65,30 +51,14 @@ const val LOVED = "Loved"
 class PlayerViewModel(
     private val savedPlayerState: SavedPlayerState,
     private val trackRepository: TrackRepository,
-    private val metadataProvider: MetadataProvider,
     private val playlistRepository: PlaylistRepository,
-    private val unsupportedArtworkEditFormats: List<String>,
     val settings: Settings,
     private val musicScanner: MusicScanner,
-    private val equalizerController: EqualizerController
 ) : ViewModel() {
     var player: Player? = null
 
     // declared first: the library loop started in init waits on it
     private val _reread = Channel<Unit>(Channel.CONFLATED)
-
-    private val _settingsSheetState = MutableStateFlow(
-        SettingsSheetState(
-            settings = settings,
-            musicScanner = musicScanner,
-            equalizerController = equalizerController
-        )
-    )
-    val settingsSheetState = _settingsSheetState.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = _settingsSheetState.value
-    )
 
     private val _trackSort = MutableStateFlow(settings.trackSort)
     val trackSort = _trackSort.stateIn(
@@ -102,20 +72,6 @@ class PlayerViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = _trackSortOrder.value
-    )
-
-    private val _playlistSort = MutableStateFlow(settings.playlistSort)
-    val playlistSort = _playlistSort.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = _playlistSort.value
-    )
-
-    private val _playlistSortOrder = MutableStateFlow(settings.playlistSortOrder)
-    val playlistSortOrder = _playlistSortOrder.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = _playlistSortOrder.value
     )
 
     private val _trackList = MutableStateFlow(emptyList<Track>())
@@ -137,54 +93,10 @@ class PlayerViewModel(
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = emptyList()
     )
-    val artistPlaylists = _trackList.map {
-        it.groupBy { it.artist }.entries.map {
-            Playlist(
-                name = it.key,
-                trackList = it.value
-            )
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = emptyList()
-    )
-    val genrePlaylists = _trackList.map {
-        it.groupBy { it.genre }.entries.map {
-            Playlist(
-                name = it.key,
-                trackList = it.value
-            )
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = emptyList()
-    )
-    val folderPlaylists = _trackList.map {
-        it.groupBy { it.data.substringBeforeLast('/') }.entries.map {
-            Playlist(
-                name = it.key.substringAfterLast('/'),
-                trackList = it.value
-            )
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = emptyList()
-    )
-
     val playlists = playlistRepository.getPlaylists().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = emptyList()
-    )
-
-    private val _selectedPlaylist = MutableStateFlow<Playlist?>(null)
-    val selectedPlaylist = _selectedPlaylist.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = null
     )
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -196,39 +108,6 @@ class PlayerViewModel(
         )
 
     private var positionUpdateJob: Job? = null
-
-    private val _infoSearchSheetState = MutableStateFlow(InfoSearchSheetState())
-    private val _changesSheetState = MutableStateFlow(ChangesSheetState())
-    private val _manualInfoEditSheetState = MutableStateFlow(ManualInfoEditSheetState())
-    private val _trackInfoSheetState = MutableStateFlow(
-        TrackInfoSheetState(
-            showRisksOfMetadataEditingDialog = !settings.areRisksOfMetadataEditingAccepted
-        )
-    )
-    val trackInfoSheetState = combine(
-        _trackInfoSheetState,
-        _infoSearchSheetState,
-        _changesSheetState,
-        _manualInfoEditSheetState
-    ) { trackInfoSheetState,
-        infoSearchSheetState,
-        changesSheetState,
-        manualInfoEditSheetState ->
-
-        trackInfoSheetState.copy(
-            infoSearchSheetState = infoSearchSheetState,
-            changesSheetState = changesSheetState,
-            manualInfoEditSheetState = manualInfoEditSheetState,
-        )
-    }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = TrackInfoSheetState()
-        )
-
-    private val _pendingMetadata = Channel<Pair<Track, Metadata>>()
-    val pendingMetadata = _pendingMetadata.receiveAsFlow()
 
     private val _pendingTrackUris = Channel<Uri>()
 
@@ -563,293 +442,6 @@ class PlayerViewModel(
                 }
             }
 
-            OnResetPlayback -> {
-                player?.clearMediaItems()
-                _playbackState.update {
-                    PlaybackState(
-                        playbackMode = it.playbackMode
-                    )
-                }
-
-                saveQueue()
-            }
-
-            OnPlaybackModeClick -> setPlaybackMode(_playbackState.value.playbackMode.next)
-
-            is OnViewTrackInfoClick -> {
-                _trackInfoSheetState.update {
-                    it.copy(
-                        isShown = true,
-                        track = event.track,
-                        isCoverArtEditable = event.track.format !in unsupportedArtworkEditFormats
-                    )
-                }
-
-                _manualInfoEditSheetState.update {
-                    it.copy(
-                        pickedCoverArtBytes = null
-                    )
-                }
-            }
-
-            is OnGoToAlbumClick -> {
-                _selectedPlaylist.update {
-                    albumPlaylists.value.fastFirstOrNull {
-                        it.name == event.track.album
-                    }
-                }
-            }
-
-            is OnGoToArtistClick -> {
-                _selectedPlaylist.update {
-                    artistPlaylists.value.fastFirstOrNull {
-                        it.name == event.track.artist
-                    }
-                }
-            }
-
-            OnCloseTrackInfoSheetClick -> {
-                _trackInfoSheetState.update {
-                    it.copy(
-                        isShown = false
-                    )
-                }
-            }
-
-            OnAcceptingRisksOfMetadataEditing -> {
-                settings.areRisksOfMetadataEditingAccepted = true
-                _trackInfoSheetState.update {
-                    it.copy(
-                        showRisksOfMetadataEditingDialog = false
-                    )
-                }
-            }
-
-            OnMatchDurationWhenSearchMetadataClick -> {
-                settings.matchDurationWhenSearchMetadata = !settings.matchDurationWhenSearchMetadata
-            }
-
-            is OnSearchInfo -> {
-                viewModelScope.launch {
-                    _infoSearchSheetState.update {
-                        it.copy(
-                            isLoading = true
-                        )
-                    }
-
-                    val result = metadataProvider.searchMetadata(
-                        query = event.query,
-                        trackDuration = _trackInfoSheetState.value.track?.duration?.toLong()
-                            ?: return@launch
-                    )
-                    when (result) {
-                        is Result.Error -> {
-                            when (result.error) {
-                                DataError.Network.BadRequest -> {
-                                    SnackbarController.sendEvent(
-                                        SnackbarEvent(
-                                            message = R.string.query_was_corrupted
-                                        )
-                                    )
-                                    Log.d("Metadata Search", "${result.error} - ${event.query}")
-                                }
-
-                                DataError.Network.InternalServerError -> {
-                                    SnackbarController.sendEvent(
-                                        SnackbarEvent(
-                                            message = R.string.musicbrainz_server_error
-                                        )
-                                    )
-                                }
-
-                                DataError.Network.ServiceUnavailable -> {
-                                    SnackbarController.sendEvent(
-                                        SnackbarEvent(
-                                            message = R.string.musicbrainz_is_unavailable
-                                        )
-                                    )
-                                }
-
-                                DataError.Network.ParseError -> {
-                                    SnackbarController.sendEvent(
-                                        SnackbarEvent(
-                                            message = R.string.failed_to_parse_response
-                                        )
-                                    )
-                                    Log.d("Metadata Search", "${result.error} - ${event.query}")
-                                }
-
-                                DataError.Network.NoInternet -> {
-                                    SnackbarController.sendEvent(
-                                        SnackbarEvent(
-                                            message = R.string.no_internet
-                                        )
-                                    )
-                                }
-
-                                else -> {
-                                    SnackbarController.sendEvent(
-                                        SnackbarEvent(
-                                            message = R.string.unknown_error_occurred
-                                        )
-                                    )
-                                    Log.d("Metadata Search", "${result.error} - ${event.query}")
-                                }
-                            }
-                        }
-
-                        is Result.Success -> {
-                            _infoSearchSheetState.update {
-                                it.copy(
-                                    searchResults = result.data
-                                )
-                            }
-                        }
-                    }
-
-                    _infoSearchSheetState.update {
-                        it.copy(
-                            isLoading = false
-                        )
-                    }
-                }
-            }
-
-            is OnMetadataSearchResultPick -> {
-                viewModelScope.launch {
-                    if (_trackInfoSheetState.value.isCoverArtEditable) {
-                        _changesSheetState.update {
-                            it.copy(
-                                isLoadingArt = true
-                            )
-                        }
-                        val result = metadataProvider.getCoverArtBytes(event.searchResult)
-                        var coverArtBytes: ByteArray? = null
-                        when (result) {
-                            is Result.Success -> {
-                                coverArtBytes = result.data
-                                _changesSheetState.update {
-                                    it.copy(
-                                        isLoadingArt = false,
-                                        metadata = it.metadata.copy(
-                                            coverArtBytes = coverArtBytes
-                                        )
-                                    )
-                                }
-                            }
-
-                            is Result.Error -> {
-                                when (result.error) {
-                                    DataError.Network.BadRequest -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.failed_to_load_cover_art_album_id_corrupted,
-                                            )
-                                        )
-                                    }
-
-                                    DataError.Network.NotFound -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.cover_art_not_found
-                                            )
-                                        )
-                                    }
-
-                                    DataError.Network.ServiceUnavailable -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.cover_art_archive_is_unavailable
-                                            )
-                                        )
-                                    }
-
-                                    DataError.Network.NoInternet -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.no_internet
-                                            )
-                                        )
-                                    }
-
-                                    DataError.Network.RequestTimeout -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.failed_to_load_cover_art_request_timeout
-                                            )
-                                        )
-                                    }
-
-                                    else -> {
-                                        SnackbarController.sendEvent(
-                                            SnackbarEvent(
-                                                message = R.string.unknown_error_occurred
-                                            )
-                                        )
-                                    }
-                                }
-                                _changesSheetState.update {
-                                    it.copy(
-                                        isLoadingArt = false
-                                    )
-                                }
-                                return@launch
-                            }
-                        }
-                    }
-                }
-
-                _changesSheetState.update {
-                    it.copy(
-                        metadata = Metadata(
-                            title = event.searchResult.title,
-                            album = event.searchResult.album,
-                            artist = event.searchResult.artist,
-                            albumArtist = event.searchResult.albumArtist,
-                            genre = event.searchResult.genres?.joinToString(" / "),
-                            year = event.searchResult.year,
-                            trackNumber = event.searchResult.trackNumber
-                        ),
-                        isArtFromGallery = false
-                    )
-                }
-            }
-
-            is OnOverwriteMetadataClick -> {
-                _manualInfoEditSheetState.update {
-                    it.copy(
-                        pickedCoverArtBytes = null
-                    )
-                }
-                viewModelScope.launch {
-                    _trackInfoSheetState.value.track?.let { track ->
-                        _pendingMetadata.send(track to event.metadata)
-                    }
-                }
-            }
-
-            OnRestoreCoverArtClick -> {
-                _manualInfoEditSheetState.update {
-                    it.copy(
-                        pickedCoverArtBytes = null
-                    )
-                }
-            }
-
-            is OnConfirmMetadataEditClick -> {
-                _changesSheetState.update {
-                    it.copy(
-                        metadata = event.metadata,
-                        isArtFromGallery = event.metadata.coverArtBytes != null
-                    )
-                }
-            }
-
-            is OnPlaylistSelection -> {
-                _selectedPlaylist.update {
-                    event.playlist
-                }
-            }
 
             is OnTrackSortChange -> {
                 event.sort?.let { sort ->
@@ -872,31 +464,6 @@ class PlayerViewModel(
                         order = _trackSortOrder.value
                     )
                 }
-
-                _selectedPlaylist.update {
-                    it?.copy(
-                        trackList = it.trackList.sortedBy(
-                            sort = _trackSort.value,
-                            order = _trackSortOrder.value
-                        )
-                    )
-                }
-            }
-
-            is OnPlaylistSortChange -> {
-                event.sort?.let { sort ->
-                    settings.playlistSort = sort
-                    _playlistSort.update {
-                        sort
-                    }
-                }
-
-                event.order?.let { order ->
-                    settings.playlistSortOrder = order
-                    _playlistSortOrder.update {
-                        order
-                    }
-                }
             }
 
             is OnCreatePlaylistClick -> {
@@ -918,12 +485,6 @@ class PlayerViewModel(
                         playlist = event.playlist,
                         name = event.name
                     )
-
-                    _selectedPlaylist.update {
-                        it?.copy(
-                            name = event.name
-                        )
-                    }
                 }
             }
 
@@ -932,8 +493,6 @@ class PlayerViewModel(
                     playlistRepository.deletePlaylist(
                         playlist = event.playlist
                     )
-
-                    _selectedPlaylist.update { null }
                 }
             }
 
@@ -966,12 +525,6 @@ class PlayerViewModel(
                         playlist = event.playlist,
                         trackList = newTrackList
                     )
-
-                    _selectedPlaylist.update {
-                        it?.copy(
-                            trackList = newTrackList
-                        )
-                    }
                 }
             }
 
@@ -983,36 +536,6 @@ class PlayerViewModel(
                             trackList = event.trackList
                         )
                     }
-
-                    _selectedPlaylist.update {
-                        it?.copy(
-                            trackList = event.trackList
-                        )
-                    }
-                }
-            }
-
-            OnSettingsClick -> {
-                _settingsSheetState.update {
-                    it.copy(
-                        isShown = true
-                    )
-                }
-            }
-
-            OnCloseSettingsClick -> {
-                _settingsSheetState.update {
-                    it.copy(
-                        isShown = false
-                    )
-                }
-            }
-
-            OnScanFoldersClick -> {
-                _settingsSheetState.update {
-                    it.copy(
-                        foldersWithAudio = trackRepository.getFoldersWithAudio().keys
-                    )
                 }
             }
 
@@ -1022,14 +545,6 @@ class PlayerViewModel(
     fun playTrackFromUri(uri: Uri) {
         viewModelScope.launch {
             _pendingTrackUris.send(uri)
-        }
-    }
-
-    fun setPickedCoverArtBytes(bytes: ByteArray) {
-        _manualInfoEditSheetState.update {
-            it.copy(
-                pickedCoverArtBytes = bytes
-            )
         }
     }
 

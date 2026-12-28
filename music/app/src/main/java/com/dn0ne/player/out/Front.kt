@@ -13,10 +13,8 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
-import com.dn0ne.player.app.data.repository.PlaylistRepository
 import com.dn0ne.player.app.data.repository.TrackRepository
 import com.dn0ne.player.app.domain.track.Track
-import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.core.data.Settings
 import com.dn0ne.player.ui.Names
 import com.dn0ne.player.ui.pick
@@ -34,7 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class Front(
-    private val ctx: Context, private val player: Player, private val library: TrackRepository, private val lists: PlaylistRepository,
+    private val ctx: Context, private val player: Player, private val library: TrackRepository,
     private val settings: Settings,
 ) {
     private val scope: CoroutineScope = MainScope()
@@ -45,7 +43,6 @@ class Front(
         private set
 
     private var tracks: Map<String, Track> = emptyMap()
-    private var loved: Set<String> = emptySet()
     private var known = ""                                          // the song whose colour has been found
     private var shown = ""                                          // what the widgets' pictures were made for
     private var job: Job? = null
@@ -62,7 +59,6 @@ class Front(
         ContextCompat.registerReceiver(ctx, screen, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
-        scope.launch { lists.getPlaylists().collect { all -> loved = all.firstOrNull { it.name == LOVED }?.trackList?.mapTo(HashSet()) { it.uri.toString() }.orEmpty(); follow() } }
         scope.launch { combine(settings.cleanNames, settings.useAlbumArtColor) { clean, _ -> Names.clean = clean }.collect { known = ""; shown = ""; accents.clear(); Widgets.forget(); follow() } }
         scope.launch { library.changes().collect { tracks = emptyMap() } }
         // if Pearl was stopped in the middle of a song, the widgets may still say it plays
@@ -86,33 +82,27 @@ class Front(
     /** Already so while the song is still being opened: the button answers the finger. */
     private fun playing() = player.playWhenReady && (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
 
-    private fun Now.live(id: String) = copy(playing = playing(), loved = id in this@Front.loved, position = player.currentPosition, at = SystemClock.elapsedRealtime())
-
-    fun love(on: Boolean) {
-        val n = now ?: return
-        loved = if (on) loved + n.song else loved - n.song
-        show(n.copy(loved = on))
-    }
+    private fun Now.live() = copy(playing = playing(), position = player.currentPosition, at = SystemClock.elapsedRealtime())
 
     /** Reads the player; what costs time is done aside, and only for a new song. */
     private fun follow() {
         val id = player.currentMediaItem?.mediaId ?: return
         val before = now
-        if (before?.song == id) show(before.live(id))
+        if (before?.song == id) show(before.live())
         if (known == id) return
         job?.cancel()
         job = scope.launch {
             val fresh = read(id) ?: return@launch
             if (player.currentMediaItem?.mediaId != id) return@launch
             known = id
-            show(fresh.live(id))
+            show(fresh.live())
             ahead()
         }
     }
 
     private suspend fun read(id: String): Now? = withContext(Dispatchers.IO) {
         if (id !in tracks) tracks = library.getTracks().associateBy { it.uri.toString() }
-        val plain = Now.of(tracks[id] ?: return@withContext null, PLAIN, false, false, 0L)
+        val plain = Now.of(tracks[id] ?: return@withContext null, PLAIN, false, 0L)
         val accent = if (!settings.useAlbumArtColor.value) PLAIN else accents.getOrPut(id) { face(ctx, plain, 128).cover?.let { pick(square(it, 64)).toArgb() } ?: PLAIN }
         plain.copy(accent = accent)
     }

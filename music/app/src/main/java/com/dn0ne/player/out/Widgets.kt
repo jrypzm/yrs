@@ -87,7 +87,7 @@ object Widgets {
 
     fun forget() { ready = emptyMap() }
 
-    /** The same song, and only something small about it: playing or not, loved or not, how far. Costs next to nothing. */
+    /** The same song, and only something small about it: playing or not, how far. Costs next to nothing. */
     fun touch(ctx: Context, now: Now, ids: IntArray = ids(ctx)) {
         val m = AppWidgetManager.getInstance(ctx) ?: return
         for ((id, plan) in plans(ctx, ids)) {
@@ -118,9 +118,7 @@ object Widgets {
             v.setImageViewBitmap(R.id.card_next, painter.word("Next"))
             v.setOnClickPendingIntent(R.id.card_next, press(ctx, Press.Next))
         }
-        v.setViewVisibility(R.id.card_love, if (now != null) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.card_track, if (now != null) View.VISIBLE else View.GONE)
-        v.setOnClickPendingIntent(R.id.card_love, press(ctx, Press.Love))
         v.setOnClickPendingIntent(R.id.card_play, if (now != null) press(ctx, Press.Play) else open(ctx))
         if (now != null) { tint(v, now.accent); state(ctx, v, now, plan, id) }
         return v
@@ -156,8 +154,6 @@ object Widgets {
     private fun state(ctx: Context, v: RemoteViews, now: Now, plan: Plan, id: Int) {
         v.setImageViewResource(R.id.card_play, if (now.playing) R.drawable.card_pause else R.drawable.card_play)
         v.setContentDescription(R.id.card_play, ctx.getString(if (now.playing) R.string.pause else R.string.play))
-        v.setImageViewResource(R.id.card_love, if (now.loved) R.drawable.card_loved else R.drawable.card_heart)
-        v.setContentDescription(R.id.card_love, ctx.getString(if (now.loved) R.string.unlove else R.string.love))
         line(ctx, v, now, plan, id)
     }
 

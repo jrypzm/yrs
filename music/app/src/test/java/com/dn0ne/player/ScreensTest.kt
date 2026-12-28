@@ -24,7 +24,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertCountEquals
 import androidx.media3.exoplayer.ExoPlayer
 import com.dn0ne.player.app.data.SavedPlayerState
-import com.dn0ne.player.app.data.remote.OfflineMetadataProvider
 import com.dn0ne.player.app.data.repository.PlaylistRepository
 import com.dn0ne.player.app.data.repository.TrackRepository
 import com.dn0ne.player.app.domain.track.Playlist
@@ -123,10 +122,9 @@ abstract class Screens {
         val f = Fakes(all)
         val settings = Settings(ctx)
         val vm = PlayerViewModel(
-            savedPlayerState = SavedPlayerState(ctx), trackRepository = f, metadataProvider = OfflineMetadataProvider(),
+            savedPlayerState = SavedPlayerState(ctx), trackRepository = f,
             playlistRepository = f,
-            unsupportedArtworkEditFormats = emptyList(), settings = settings, musicScanner = MusicScanner(ctx, settings),
-            equalizerController = EqualizerController(ctx),
+            settings = settings, musicScanner = MusicScanner(ctx, settings),
         )
         return vm to f
     }

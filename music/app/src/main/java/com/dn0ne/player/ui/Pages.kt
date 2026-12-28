@@ -353,7 +353,7 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
                 SetRow("Colour from the cover", "One tone from the artwork", if (cover) "On" else "Off", cover) { s.updateUseAlbumArtColor(!cover) }
                 SetRow("Clean song names", "Only on screen. Files never change", if (clean) "On" else "Off", clean) { s.updateCleanNames(!clean) }
                 Txt(
-                    "Pearl has no internet permission.\nBased on Lotus by dn0ne · GPL-3.0",
+                    "Pearl has no internet permission.",
                     Type.small, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp),
                 )
             }

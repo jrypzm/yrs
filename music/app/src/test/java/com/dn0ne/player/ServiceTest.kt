@@ -18,7 +18,6 @@ import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.app.domain.track.mediaItemOf
 import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.core.data.Settings
-import com.dn0ne.player.out.Buttons
 import com.dn0ne.player.out.Now
 import com.dn0ne.player.out.Press
 import com.dn0ne.player.out.press
@@ -66,7 +65,7 @@ class ServiceTest {
     private val notes get() = shadowOf(ctx.getSystemService(NotificationManager::class.java))
 
     @Before fun begin() {
-        startKoin { modules(module { single<TrackRepository> { library }; single<PlaylistRepository> { lists }; single { saved }; single { Settings(ctx) }; single { EqualizerController(ctx) } }) }
+        startKoin { modules(module { single<TrackRepository> { library }; single<PlaylistRepository> { lists }; single { saved }; single { Settings(ctx) } }) }
         saved.saveQueue(Queue(songs.map { Entry(it, false) }, 1, null)); saved.saveMoment(songs[1].uri.toString(), 42_000); saved.playbackMode = PlaybackMode.Repeat
     }
     @After fun end() = stopKoin()
@@ -89,7 +88,7 @@ class ServiceTest {
         assertNotNull("comes forward", shadowOf(service).lastForegroundNotification)
         until("follows the player") { service.front.now?.song == songs[1].uri.toString() }
         val now = service.front.now!!
-        assertEquals("Song 2", now.name); assertFalse(now.loved)
+        assertEquals("Song 2", now.name)
 
         // one card only, and it is the phone's own music card
         val cards = notes.allNotifications
@@ -101,16 +100,5 @@ class ServiceTest {
         c.destroy()
         assertEquals(null, PlaybackService.running)
         assertFalse("the note says paused", Now.kept(ctx)!!.playing)
-    }
-
-    @Test fun heartWithoutPlayer() {
-        Now.keep(ctx, Now.of(songs[0], 0, false, false, 0))
-        val i = intent(Press.Love)
-        for (on in listOf(true, false)) {
-            ctx.registerReceiver(Buttons(), android.content.IntentFilter(i.action), Context.RECEIVER_NOT_EXPORTED).let { }
-            ctx.sendBroadcast(Intent(i.action).setPackage(ctx.packageName)); until("loved $on") { Now.kept(ctx)!!.loved == on }
-            until("written") { on == (songs[0].uri in loved()) }; assertEquals(on, Now.kept(ctx)!!.loved)
-            shadowOf(ctx).registeredReceivers.map { it.broadcastReceiver }.filterIsInstance<Buttons>().forEach { ctx.unregisterReceiver(it) }
-        }
     }
 }

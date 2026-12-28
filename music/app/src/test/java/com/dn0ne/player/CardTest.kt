@@ -42,7 +42,7 @@ class CardTest {
     private fun art(n: String): Bitmap = BitmapFactory.decodeStream(javaClass.getResourceAsStream("/covers/$n.jpg"))
     private fun song(n: String, name: String = "Lantern Hours", playing: Boolean = true, cover: Bitmap? = art(n)): Pair<Now, Face> {
         val a = cover?.let { pick(square(it, 64)).toArgb() } ?: 0xFFF2A27A.toInt()
-        return Now("content://media/external/audio/media/1", name, "Mara Vell", "", 1, 187_000, a, playing, playing, 62_000) to Face(name, "Mara Vell", cover)
+        return Now("content://media/external/audio/media/1", name, "Mara Vell", "", 1, 187_000, a, playing, 62_000) to Face(name, "Mara Vell", cover)
     }
 
     private fun draw(v: View, w: Float, h: Float?, file: String): Bitmap {
@@ -92,7 +92,6 @@ class CardTest {
         for (p in Press.entries) {
             val i = shadowOf(press(ctx, p)).savedIntent
             assertEquals(p, pressed(i))
-            assertEquals(p == Press.Love, shadowOf(press(ctx, p)).isBroadcast)
         }
         assertEquals(null, pressed(android.content.Intent("something.else")))
     }

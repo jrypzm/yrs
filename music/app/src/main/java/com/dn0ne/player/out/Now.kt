@@ -19,7 +19,7 @@ import kotlin.math.max
 
 data class Now(
     val song: String, val name: String, val who: String, val album: String, val changed: Long, val duration: Long,
-    val accent: Int, val playing: Boolean, val loved: Boolean,
+    val accent: Int, val playing: Boolean,
     val position: Long, val at: Long = SystemClock.elapsedRealtime(),
 ) {
     val art get() = SongArt(Uri.parse(song), Uri.parse(album), changed)
@@ -33,21 +33,21 @@ data class Now(
     companion object {
         private const val NOTE = "now-playing"
 
-        fun of(t: Track, accent: Int, playing: Boolean, loved: Boolean, position: Long) =
-            Now(t.uri.toString(), t.name, t.who, t.coverArtUri.toString(), t.dateModified, t.duration.toLong(), accent, playing, loved, position)
+        fun of(t: Track, accent: Int, playing: Boolean, position: Long) =
+            Now(t.uri.toString(), t.name, t.who, t.coverArtUri.toString(), t.dateModified, t.duration.toLong(), accent, playing, position)
 
         fun keep(ctx: Context, now: Now) {
             ctx.getSharedPreferences(NOTE, Context.MODE_PRIVATE).edit()
                 .putString("song", now.song).putString("name", now.name).putString("who", now.who).putString("album", now.album)
                 .putLong("changed", now.changed).putLong("duration", now.duration).putInt("accent", now.accent)
-                .putBoolean("loved", now.loved).putLong("position", now.moment()).apply()
+                .putLong("position", now.moment()).apply()
         }
 
         /** The last song. Nothing plays while only this note is left. */
         fun kept(ctx: Context): Now? = ctx.getSharedPreferences(NOTE, Context.MODE_PRIVATE).run {
             Now(
                 getString("song", null) ?: return null, getString("name", null).orEmpty(), getString("who", null).orEmpty(), getString("album", null).orEmpty(),
-                getLong("changed", 0L), getLong("duration", 0L), getInt("accent", 0xFFF2A27A.toInt()), false, getBoolean("loved", false),
+                getLong("changed", 0L), getLong("duration", 0L), getInt("accent", 0xFFF2A27A.toInt()), false,
                 getLong("position", 0L),
             )
         }

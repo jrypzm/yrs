@@ -36,7 +36,7 @@ class Plan(val w: Float, val h: Float) {
     val high = if (wide) h * 0.67f else min(w, h * 0.77f)
     /** The word Next needs a widget that is not too narrow. */
     val next = wide && w >= 280f
-    val room = w - m - if (!wide) 107f else if (next) 146f else 88f
+    val room = w - m - if (!wide) 66f else if (next) 110f else 58f
     val line = w - 2 * m
 }
 
