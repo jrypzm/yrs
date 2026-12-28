@@ -4,13 +4,13 @@ import UIKit
 
 enum Front {
     private static let work = DispatchQueue(label: "pearl.front", qos: .utility)
-    private static var last: Show?, turn = 0                  // main thread only
+    private static var last: Show?, turn = 0, job: Progress?      // main thread only; a Progress may be stopped from any thread
 
     /// Called with every change of the song, and quick to see that nothing did change.
     static func tell(_ t: Track?, at: Double, secs: Double, playing: Bool, anyway: Bool = false) {
         guard Shelf.folder != nil else { return }
         guard let t = t else {
-            if last != nil || anyway { last = nil; turn += 1; Shelf.write(nil); reload() }
+            if last != nil || anyway { last = nil; turn += 1; job?.cancel(); Shelf.write(nil); reload() }
             return
         }
         _ = screen
@@ -20,13 +20,17 @@ enum Front {
         last = s
         turn += 1
         let mine = turn
+        job?.cancel()                                          // songs that were skipped are not drawn
         Art.accent(t) { c in
             var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
             c.getRed(&r, green: &g, blue: &b, alpha: &a)
             s.red = Double(r); s.green = Double(g); s.blue = Double(b)
+            guard mine == turn else { return }
             let show = s
+            let mark = Progress(totalUnitCount: 1)
+            job = mark
             work.async {
-                draw(t, key, Shelf.Size.allCases.filter(Shelf.wanted))
+                draw(t, key, Shelf.Size.allCases.filter(Shelf.wanted)) { mark.isCancelled }
                 // the name and its picture always change together, and only the newest song counts
                 DispatchQueue.main.async {
                     guard mine == turn else { return }
@@ -76,12 +80,12 @@ enum Front {
         switch s { case .small: return CGSize(width: small, height: small); case .medium: return CGSize(width: wide, height: small); case .large: return CGSize(width: wide, height: high) }
     }
 
-    private static func draw(_ t: Track, _ key: String, _ sizes: [Shelf.Size]) {
+    private static func draw(_ t: Track, _ key: String, _ sizes: [Shelf.Size], _ stop: () -> Bool = { false }) {
         let need = sizes.filter { s in Shelf.picture(key, s).map { !FileManager.default.fileExists(atPath: $0.path) } ?? false }
-        guard !need.isEmpty else { return }
+        guard !need.isEmpty, !stop() else { return }
         let k = min(screen.scale, 2)                     // three dots a point would only cost memory
         guard let c = Art.square(t, px: need.map { room($0).width }.max()! * k).image.cgImage else { return }
-        for s in need {
+        for s in need where !stop() {
             autoreleasepool {
                 guard let u = Shelf.picture(key, s), let i = picture(c, s, k), let d = UIImage(cgImage: i).jpegData(compressionQuality: 0.94) else { return }
                 try? d.write(to: u, options: .atomic)

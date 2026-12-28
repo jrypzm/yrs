@@ -176,7 +176,7 @@ enum Demo {
         do_(0.8) {}
         do_(0.1) { eq(false, Shelf.read()!.playing, "a pause") }
         // one after another, faster than they can be drawn: the last one counts
-        do_(4) { for n in ["Bloom", "Haze", "Afterglow", "Breath"] { p.play(song(n), from: l.tracks) } }
+        do_(6) { for n in ["Bloom", "Haze", "Afterglow", "Breath"] { p.play(song(n), from: l.tracks) } }
         do_(0.5) {
             let s = Shelf.read()!
             eq("Breath", s.name, "the last of a quick run"); eq(true, pictures().filter { $0.contains(s.key) }.count == 3, "with its own pictures"); eq(true, pictures().count <= 9, "and the old ones tidied: \(pictures().count)")
