@@ -47,6 +47,9 @@ enum Shelf {
             try? fm.createDirectory(at: d, withIntermediateDirectories: true)
             if fm.isReadableFile(atPath: d.path), seen.insert(d.resolvingSymlinksInPath().path).inserted { out.append(d) }
         }
+        #if TRACE
+        NSLog("pearl places %@ | home %@", out.map { $0.path }.joined(separator: " "), NSHomeDirectory())
+        #endif
         return out
     }
 

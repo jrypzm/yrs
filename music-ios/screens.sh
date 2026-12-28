@@ -75,11 +75,16 @@ home large large small
 G=$(xcrun simctl get_app_container "$UDID" com.yrs.music group.com.yrs.music 2>/dev/null || true); [ -n "$G" ] && { echo "== shared: $G"; ls -la "$G/front"; } >> widget.txt 2>&1 || true
 xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process CONTAINS "PearlWidget" OR (process == "chronod" AND eventMessage CONTAINS "com.yrs.music")' 2>/dev/null | grep -v taskservice | tail -120 >> widget.txt || true
 home small medium small
-# the same with a widget that is kept away from the shared folder: its song must come the other way
-xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
-xcrun simctl install "$UDID" sim-apart/Pearl.app; sleep 3
-home apart medium small
-C=$(ls -d "${D%/Data/Application/*}"/Data/PluginKitPlugin/*/Documents/front 2>/dev/null || true); { echo "== the widget's own places"; [ -n "$C" ] && echo "$C" | while read -r x; do ls -la "$x"; done; } >> widget.txt 2>&1 || true
+# the same with TrollStore's mix-ups
+for v in app both; do
+    xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
+    # no song from before: what is shown must have come this way
+    find "${D%/Containers/*}/Containers" -path "*/front/*" -type f -delete 2>/dev/null || true
+    xcrun simctl install "$UDID" sim-$v/Pearl.app; sleep 3
+    home $v medium small
+    { echo "== $v: every place"; find "${D%/Data/Application/*}" "${D%/Containers/*}/Documents" -path "*/front/*" 2>/dev/null | xargs ls -ld; } >> widget.txt 2>&1 || true
+    { echo "== $v: log"; xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'eventMessage CONTAINS "pearl places" OR (process == "chronod" AND (eventMessage CONTAINS "gtatracker" OR eventMessage CONTAINS "reloadAll" OR eventMessage CONTAINS "com.yrs.music"))' 2>/dev/null | cut -c1-420 | head -120; } >> widget.txt || true
+done
 xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 xcrun simctl install "$UDID" sim/Pearl.app; sleep 3
 xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true

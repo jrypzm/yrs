@@ -14,6 +14,7 @@ final class App: UIResponder, UIApplicationDelegate {
         w.rootViewController = root
         w.makeKeyAndVisible()
         window = w
+        Front.wake { Player.shared.front() }
         #if DEMO
         if Demo.start(root) { return true }
         #endif

@@ -159,7 +159,19 @@ enum Demo {
             eq(true, Shelf.folders.first != nil, "the shared folder"); for f in Shelf.folders { try? fm.removeItem(at: f); try? fm.createDirectory(at: f, withIntermediateDirectories: true) }
         }
         do_(1.5) { p.play(song("Lantern Hours"), from: l.tracks) }
-        do_(0.2) { eq("Lantern Hours", Shelf.read()?.name, "the note"); eq([], pictures(), "nothing is drawn for widgets nobody has"); for s in Shelf.Size.allCases { Shelf.want(s) }; eq(true, Front.reaches, "the door opens") }
+        do_(0.2) { eq("Lantern Hours", Shelf.read()?.name, "the note"); eq([], pictures(), "nothing is drawn for widgets nobody has"); for s in Shelf.Size.allCases { Shelf.want(s) }; eq(true, Front.reaches, "the door opens")
+            // what iOS itself has for asking a widget to look again
+            var s = ""
+            for n in ["CHSTimelineController", "CHSWidgetExtensionProvider", "CHSChronoServicesConnection", "CHSWidgetCenterConnection"] {
+                for (k, sign) in [(NSClassFromString(n), "-"), (NSClassFromString(n).flatMap { object_getClass($0) }, "+")] {
+                    var c: UInt32 = 0
+                    guard let k = k, let m = class_copyMethodList(k, &c) else { continue }
+                    for i in 0..<Int(c) { s += "\(sign)[\(n) \(NSStringFromSelector(method_getName(m[i])))] \(method_getTypeEncoding(m[i]).map { String(cString: $0) } ?? "")\n" }
+                    free(m)
+                }
+            }
+            try? s.write(to: out.appendingPathComponent("chrono.txt"), atomically: true, encoding: .utf8)
+        }
         do_(2.5) { p.play(song("Salt"), from: l.tracks) }
         do_(0.5) {
             let s = Shelf.read()!
