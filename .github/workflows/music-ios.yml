@@ -50,6 +50,7 @@ jobs:
             music-ios/build/shots
             music-ios/build/checks
             music-ios/build/wide
+            music-ios/build/widgets
             music-ios/build/crashes
             music-ios/build.log
       # the public download changes only from the main branch, never from a test branch

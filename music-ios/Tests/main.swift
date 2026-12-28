@@ -76,6 +76,27 @@ for (w, high, h) in [(750, 750, 1334), (900, 620, 1000)] {
     for y in high..<h { for x in 1..<w { for c in 0..<3 where abs(dot(x, y, c) - dot(x - 1, y, c)) > 3 { steps += 1 } } }
     eq(0, steps, "smooth")
 }
+// the widgets' picture: the cover at the top, black where the names are, even for a white cover
+let white = [UInt8](repeating: 255, count: 40_000 * 4)
+for (w, h, wide, name) in [(642, 296, true, 185), (642, 648, false, 480), (296, 296, false, 222)] {
+    let g = Glow.card(white, 200, w: w, h: h, wide: wide)
+    func row(_ y: Int) -> Int { Int(g[(y * w + w / 2) * 4]) }
+    eq(true, row(h / 10) >= 253, "bright at the top"); eq(true, row(name) < 110, "dark behind the name: \(row(name))"); eq(0, row(h - 1), "black at the end")
+    var up = 0; for y in (h / 10)..<h where row(y) > row(y - 1) + 3 { up += 1 }; eq(0, up, "never brighter on the way down")
+}
+// the note for the widgets
+let began = Date(timeIntervalSince1970: 1_000_000), on = Show(name: "a", who: "b", key: "k", red: 1, green: 0, blue: 0, secs: 200, at: 50, stamp: began, playing: true)
+eq(80, on.moment(began.addingTimeInterval(30))); eq(200, on.moment(began.addingTimeInterval(9999))); eq(0.4, on.part(began.addingTimeInterval(30)))
+let beats = on.beats(began, most: 14); eq(14, beats.count); eq(began, beats[0]); eq(true, beats.last! < began.addingTimeInterval(150))
+eq(1, on.beats(began.addingTimeInterval(148), most: 14).count, "nearly over"); eq(1, on.beats(began, most: 1).count); eq(5, on.beats(began.addingTimeInterval(130), most: 14).count, "never faster than every four seconds")
+var off = on; off.playing = false; eq(50, off.moment(began.addingTimeInterval(500))); eq(1, off.beats(began, most: 14).count)
+eq(on, try! JSONDecoder().decode(Show.self, from: JSONEncoder().encode(on)))
+var endless = on; endless.secs = 0; eq(0, endless.part(began))
+
+if CommandLine.arguments.count == 7 {      // raw cover, its side, width, height, "wide" or not, where to put it
+    let a = CommandLine.arguments, d = [UInt8](try! Data(contentsOf: URL(fileURLWithPath: a[1])))
+    try! Data(Glow.card(d, Int(a[2])!, w: Int(a[3])!, h: Int(a[4])!, wide: a[5] == "wide")).write(to: URL(fileURLWithPath: a[6])); exit(0)
+}
 if CommandLine.arguments.count == 6 {      // raw cover, its side, width, height, where to put it: for comparing with Android
     let a = CommandLine.arguments, d = [UInt8](try! Data(contentsOf: URL(fileURLWithPath: a[1]))), w = Int(a[3])!, h = Int(a[4])!
     let t = Date(); let o = Glow.melt(d, Int(a[2])!, w: w, high: min(w, Int((Double(h) * 0.62).rounded())), h: h)

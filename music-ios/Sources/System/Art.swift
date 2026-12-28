@@ -116,14 +116,17 @@ enum Art {
     /// The large one for the player: always a square, always something to show.
     static func big(_ t: Track, px: CGFloat, then: @escaping (UIImage, Bool) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            var i = file(t, px: px), real = i != nil
-            if let c = i?.cgImage, c.width != c.height {
-                let s = min(c.width, c.height)
-                i = c.cropping(to: CGRect(x: (c.width - s) / 2, y: (c.height - s) / 2, width: s, height: s)).map { UIImage(cgImage: $0) }
-            }
-            if i == nil { i = letter(t, side: px / 2, radius: 0); real = false }
-            DispatchQueue.main.async { then(i!, real) }
+            let (i, real) = square(t, px: px)
+            DispatchQueue.main.async { then(i, real) }
         }
+    }
+    static func square(_ t: Track, px: CGFloat) -> (image: UIImage, real: Bool) {
+        var i = file(t, px: px)
+        if let c = i?.cgImage, c.width != c.height {
+            let s = min(c.width, c.height)
+            i = c.cropping(to: CGRect(x: (c.width - s) / 2, y: (c.height - s) / 2, width: s, height: s)).map { UIImage(cgImage: $0) }
+        }
+        return i.map { ($0, true) } ?? (letter(t, side: px / 2, radius: 0), false)
     }
 
     // ---------- one colour ----------

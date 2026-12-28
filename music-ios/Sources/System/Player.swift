@@ -37,7 +37,8 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         nc.addObserver(self, selector: #selector(routed(_:)), name: AVAudioSession.routeChangeNotification, object: s)
         nc.addObserver(self, selector: #selector(reset), name: AVAudioSession.mediaServicesWereResetNotification, object: s)
         nc.addObserver(self, selector: #selector(keep), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        nc.addObserver(self, selector: #selector(keep), name: UIApplication.willTerminateNotification, object: nil)
+        nc.addObserver(self, selector: #selector(leave), name: UIApplication.willTerminateNotification, object: nil)
+        Front.listen { [weak self] in self?.front() }
         remote()
         // the same queue, the same song, the same moment; the file is opened only when play is pressed
         if let n = try? String(contentsOf: file, encoding: .utf8), let q = Queue(note: n, Library.shared.byId) {
@@ -263,6 +264,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     }
 
     private func nowPlaying() {
+        Front.tell(current, at: position, secs: duration, playing: isPlaying)
         let c = MPNowPlayingInfoCenter.default()
         guard let t = current else { c.nowPlayingInfo = nil; coverFor = ""; return }
         var i: [String: Any] = [
@@ -298,6 +300,10 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         saving = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
     }
+
+    /// The widgets, from scratch: one was added, or the app has just come back.
+    func front() { Front.tell(current, at: position, secs: duration, playing: isPlaying, anyway: true) }
+    @objc private func leave() { keep(); Front.quit(at: position) }
 
     /// The moment is written every half a minute too, so even a sudden stop loses only seconds.
     @objc private func keep() {

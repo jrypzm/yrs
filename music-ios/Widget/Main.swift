@@ -1,0 +1,57 @@
+// Pearl. The widgets themselves: small, medium and large. They only ever read what the app has left for them.
+import SwiftUI
+import WidgetKit
+
+struct Moment: TimelineEntry { let date: Date, show: Show?, size: Shelf.Size, picture: UIImage? }
+
+struct Source: TimelineProvider {
+    private func size(_ c: Context) -> Shelf.Size { c.family == .systemSmall ? .small : c.family == .systemMedium ? .medium : .large }
+    private func nobody(_ s: Shelf.Size) -> UIImage? { Bundle.main.path(forResource: "none-" + s.rawValue, ofType: "jpg").flatMap(UIImage.init(contentsOfFile:)) }
+
+    private func now(_ s: Shelf.Size) -> (Show?, UIImage?) {
+        guard let w = Shelf.read() else { return (nil, nobody(s)) }
+        return (w, Shelf.picture(w.key, s).flatMap { UIImage(contentsOfFile: $0.path) })
+    }
+
+    func placeholder(in c: Context) -> Moment { Moment(date: Date(), show: nil, size: size(c), picture: nobody(size(c))) }
+    func getSnapshot(in c: Context, completion: @escaping (Moment) -> Void) {
+        let s = size(c), (w, p) = now(s)
+        completion(p == nil ? placeholder(in: c) : Moment(date: Date(), show: w, size: s, picture: p))
+    }
+    func getTimeline(in c: Context, completion: @escaping (Timeline<Moment>) -> Void) {
+        let s = size(c), fresh = !Shelf.wanted(s)
+        if fresh { Shelf.want(s) }
+        let (w, p) = now(s), date = Date()
+        // Pearl may be playing right now; if so it draws what is missing and calls again
+        if w != nil, p == nil { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Shelf.knock), nil, nil, true) }
+        // each of these is kept by iOS as a picture, so the larger the widget the fewer
+        let most = s == .small ? 1 : s == .medium ? 14 : 8
+        completion(Timeline(entries: (w?.beats(date, most: most) ?? [date]).map { Moment(date: $0, show: w, size: s, picture: p) }, policy: .never))
+    }
+}
+
+struct Face: View {
+    let m: Moment
+    var body: some View {
+        let f = Front_(show: m.show, size: m.size, picture: m.picture, now: m.date)
+        // from iOS 17 a widget has to say which part of it is the background
+        if #available(iOSApplicationExtension 17.0, *) { f.containerBackground(for: .widget) { Color.black } } else { f }
+    }
+}
+
+extension WidgetConfiguration {
+    /// The cover goes to the very edge; from iOS 17 that has to be asked for.
+    func edge() -> some WidgetConfiguration {
+        if #available(iOSApplicationExtension 17.0, *) { return contentMarginsDisabled() } else { return self }
+    }
+}
+
+@main struct PearlWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "pearl", provider: Source()) { Face(m: $0) }
+            .configurationDisplayName("Pearl")
+            .description("The song that is playing.")
+            .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+            .edge()
+    }
+}

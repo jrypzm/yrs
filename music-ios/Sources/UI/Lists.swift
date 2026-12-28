@@ -627,7 +627,7 @@ final class SettingsPage: RowsPage {
             flip("Previous starts the song again", "After the first three seconds", Settings.restart) { Settings.restart.toggle() },
             flip("Colour from the cover", "One tone from the artwork", Settings.colour) { [unowned root] in Settings.colour.toggle(); root.tint() },
             flip("Clean song names", "Only on screen. Files never change", Settings.clean) { Settings.clean.toggle() },
-            Word(.small, "Pearl never goes online.\nBased on Lotus by dn0ne · GPL-3.0", lines: 0),
+            Word(.small, "Pearl never goes online.", lines: 0),
         ]
     }
     override func arrived() { fill() }

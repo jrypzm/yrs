@@ -31,6 +31,7 @@ final class App: UIResponder, UIApplicationDelegate {
         away = true
         root.sleep()
         Art.forget()
+        Front.rest(Player.shared.current)
         // the lily opens the app when you come back to it, not when the screen was only off
         errand = a.beginBackgroundTask { [weak self] in self?.finish() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
@@ -45,6 +46,7 @@ final class App: UIResponder, UIApplicationDelegate {
         if away { root.lily(fresh: false) }
         away = false
         root.wake()
+        Player.shared.front()
         if Settings.lookOnOpen { Library.shared.scan() }
     }
     func applicationDidReceiveMemoryWarning(_ a: UIApplication) { Art.forget() }

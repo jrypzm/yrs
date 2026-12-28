@@ -47,6 +47,27 @@ enum Glow {
         return out
     }
 
+    /// A widget's picture: the same glow, but black sooner, because the names need the lower part and must be readable on any cover.
+    static func card(_ cover: [UInt8], _ s: Int, w: Int, h: Int, wide: Bool) -> [UInt8] {
+        let H = Float(h), high = min(w, Int((H * (wide ? 0.67 : 0.77)).rounded()))
+        var out = melt(cover, s, w: w, high: high, h: h)
+        let from = H * (wide ? 0.30 : 0.34), to = H * (wide ? 0.82 : 0.76), most: Float = wide ? 0.86 : 0.74
+        var seed: UInt32 = 2463534242
+        out.withUnsafeMutableBufferPointer { o in
+            for y in 0..<h {
+                let t = min(max((Float(y) - from) / (to - from), 0), 1), m = 1 - most * t * t * (3 - 2 * t)
+                if m >= 1 { continue }
+                for x in 0..<w { let p = (y * w + x) * 4; for c in 0..<3 {
+                    // a die for every dot, so that no step can be seen in the dark
+                    seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5
+                    o[p + c] = UInt8(min(Float(o[p + c]) * m + Float(seed & 255) / 256, 255))
+                } }
+            }
+            for x in 0..<w { let p = ((h - 1) * w + x) * 4; o[p] = 0; o[p + 1] = 0; o[p + 2] = 0 }
+        }
+        return out
+    }
+
     /// `cover` is a square, s by s, four bytes a dot, shown `w` wide and `high` tall at the top of a screen w by h.
     static func melt(_ cover: [UInt8], _ s: Int, w: Int, high: Int, h: Int) -> [UInt8] {
         let cut = (1 - Float(high) / Float(w)) / 2, tall = 1 - 2 * cut        // a very wide screen shows the middle of it

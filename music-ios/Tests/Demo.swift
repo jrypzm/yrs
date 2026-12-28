@@ -1,6 +1,7 @@
 // Only in the simulator copy used for testing: plays through the app, checks it and photographs every screen.
 #if DEMO
 import AVFAudio
+import SwiftUI
 import UIKit
 
 enum Demo {
@@ -11,12 +12,12 @@ enum Demo {
     static func start(_ r: Root) -> Bool {
         let a = ProcessInfo.processInfo.arguments
         root = r
-        guard a.contains("-shots") || a.contains("-checks") || a.contains("-wide") || a.contains("-play") || a.contains("-player") || a.contains("-focus") else { return false }
+        guard a.contains("-shots") || a.contains("-checks") || a.contains("-wide") || a.contains("-widgets") || a.contains("-play") || a.contains("-player") || a.contains("-focus") else { return false }
         quick = true
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         r.view.subviews.filter { $0 is Lily }.forEach { $0.removeFromSuperview() }
         Library.shared.scan {
-            if a.contains("-shots") { shots() } else if a.contains("-wide") { wide() } else if a.contains("-checks") { checks() } else {
+            if a.contains("-shots") { shots() } else if a.contains("-wide") { wide() } else if a.contains("-widgets") { widgets() } else if a.contains("-checks") { checks() } else {
                 let l = Library.shared.tracks
                 Player.shared.play(l.first { $0.title == "Lantern Hours" } ?? l[0], from: l)
                 if a.contains("-player") { r.deck.go(1) }
@@ -140,6 +141,57 @@ enum Demo {
         do_(1.5) { Settings.folders.remove(there + "/LocalSend") }
         do_(0.5) { eq(0, l.tracks.filter { $0.id.hasPrefix(there) }.count, "off means gone"); eq(false, p.current?.id.hasPrefix(there) ?? false, "and the music moves on") }
         do_ { Settings.folders = [Places.own] }
+    }
+
+    /// The app's half of the widgets, and what they look like. The widgets on a real home screen are photographed from outside.
+    private static func widgets() {
+        let p = Player.shared, l = Library.shared, fm = FileManager.default
+        func pictures() -> [String] { (Shelf.folder.flatMap { try? fm.contentsOfDirectory(atPath: $0.path) } ?? []).filter { $0.hasSuffix(".jpg") }.sorted() }
+        func photo(_ n: String, _ s: Shelf.Size, _ w: Show?, _ i: UIImage?) {
+            let r = Front.room(s), h = UIHostingController(rootView: Front_(show: w, size: s, picture: i, now: Date()).frame(width: r.width, height: r.height).clipShape(RoundedRectangle(cornerRadius: 20)))
+            h.view.frame = CGRect(origin: .zero, size: r); h.view.backgroundColor = .darkGray
+            root.view.window!.addSubview(h.view); h.view.layoutIfNeeded()
+            let f = UIGraphicsImageRendererFormat(); f.scale = 2; f.preferredRange = .standard
+            let d = UIGraphicsImageRenderer(size: r, format: f).image { _ in h.view.drawHierarchy(in: h.view.bounds, afterScreenUpdates: true) }.pngData()
+            try? d?.write(to: out.appendingPathComponent(n + "-" + s.rawValue + ".png")); h.view.removeFromSuperview()
+        }
+        do_(0.2) {
+            eq(true, Shelf.folder != nil, "the shared folder"); if let f = Shelf.folder { try? fm.removeItem(at: f); try? fm.createDirectory(at: f, withIntermediateDirectories: true) }
+        }
+        do_(1.5) { p.play(song("Lantern Hours"), from: l.tracks) }
+        do_(0.2) { eq("Lantern Hours", Shelf.read()?.name, "the note"); eq([], pictures(), "nothing is drawn for widgets nobody has"); for s in Shelf.Size.allCases { Shelf.want(s) }; eq(true, Front.reaches, "the door opens") }
+        do_(2.5) { p.play(song("Salt"), from: l.tracks) }
+        do_(0.5) {
+            let s = Shelf.read()!
+            eq("Salt", s.name, "the next song"); eq("Oceanic", s.who, "its artist"); eq(true, s.playing, "it plays"); eq(3, pictures().count, "three pictures"); eq(true, abs(s.moment(Date()) - p.position) < 0.5, "the same moment")
+            eq(true, s.blue > s.red, "its colour")
+            for z in Shelf.Size.allCases {
+                let i = Shelf.picture(s.key, z).flatMap { UIImage(contentsOfFile: $0.path) }, r = Front.room(z)
+                eq(CGSize(width: r.width * 2, height: r.height * 2), i.map { CGSize(width: $0.cgImage!.width, height: $0.cgImage!.height) } ?? .zero, "\(z), as large as the widget")
+                photo("salt", z, s, i)
+            }
+        }
+        do_(0.8) { p.seek(100) }
+        do_(0.2) { eq(100, Int(Shelf.read()!.moment(Date()).rounded(.down)), "a jump"); p.pause() }
+        do_(0.8) {}
+        do_(0.1) { eq(false, Shelf.read()!.playing, "a pause") }
+        // one after another, faster than they can be drawn: the last one counts
+        do_(4) { for n in ["Bloom", "Haze", "Afterglow", "Breath"] { p.play(song(n), from: l.tracks) } }
+        do_(0.5) {
+            let s = Shelf.read()!
+            eq("Breath", s.name, "the last of a quick run"); eq(true, pictures().filter { $0.contains(s.key) }.count == 3, "with its own pictures"); eq(true, pictures().count <= 9, "and the old ones tidied: \(pictures().count)")
+            for z in Shelf.Size.allCases { photo("breath", z, s, Shelf.picture(s.key, z).flatMap { UIImage(contentsOfFile: $0.path) }) }
+            var t = s; t.name = "Everything In Its Right Place And All The Rooms Between"; photo("long", .medium, t, Shelf.picture(s.key, .medium).flatMap { UIImage(contentsOfFile: $0.path) })
+            let x = Bundle.main.builtInPlugInsURL!.appendingPathComponent("PearlWidget.appex")
+            for z in Shelf.Size.allCases { let i = UIImage(contentsOfFile: x.appendingPathComponent("none-\(z.rawValue).jpg").path); eq(true, i != nil, "a picture before the first song"); photo("none", z, nil, i) }
+        }
+        // a widget put on the home screen now: it knocks, and is answered
+        do_(2.5) {
+            for n in pictures() { try? fm.removeItem(at: Shelf.folder!.appendingPathComponent(n)) }
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Shelf.knock), nil, nil, true)
+        }
+        do_(0.2) { eq(3, pictures().count, "a knock is answered"); Front.quit(at: 7); eq(false, Shelf.read()!.playing, "closed means paused"); eq(7, Int(Shelf.read()!.at), "where it was") }
+        do_ { try? fm.removeItem(at: Shelf.folder!); try? fm.createDirectory(at: Shelf.folder!, withIntermediateDirectories: true) }
     }
 
     private static func checks() {

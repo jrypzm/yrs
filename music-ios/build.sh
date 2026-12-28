@@ -21,23 +21,47 @@ app() {   # sdk target dir name id flags sources...
     plutil -insert DTSDKName -string "$sdk$v" "$a/Info.plist"
     plutil -insert DTPlatformVersion -string "$v" "$a/Info.plist"
     plutil -convert binary1 "$a/Info.plist"
-    cp Icons/*.png Pictures/*.png Fonts/*.ttf "$a/"
+    cp Icons/*.png Pictures/*.png Fonts/*.ttf NOTICE "$a/"
     printf 'APPL????' > "$a/PkgInfo"
+}
+widget() {   # sdk target dir : the widgets, inside the app, and the little door to them
+    sdk="$1"; target="$2"; a="$3/Pearl.app"; x="$a/PlugIns/PearlWidget.appex"; ents=""
+    mkdir -p "$x" "$a/Frameworks"
+    # the simulator reads its rights from inside the program, not from the signature
+    [ "$sdk" = iphonesimulator ] && ents="-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements"
+    xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -application-extension -module-name PearlWidget $ents -Xlinker -e -Xlinker _NSExtensionMain \
+        Widget/Look.swift Widget/Main.swift Sources/Core/Show.swift Sources/System/Shelf.swift -o "$x/PearlWidget"
+    xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -module-name Reach -emit-library Reach/Reach.swift -Xlinker -install_name -Xlinker @rpath/Reach.dylib -o "$a/Frameworks/Reach.dylib"
+    xcrun strip -x "$x/PearlWidget" "$a/Frameworks/Reach.dylib" 2>/dev/null || true
+    cp Widget/Info.plist "$x/Info.plist"
+    v=$(xcrun -sdk "$sdk" --show-sdk-version)
+    plutil -insert DTPlatformName -string "$sdk" "$x/Info.plist"; plutil -insert DTSDKName -string "$sdk$v" "$x/Info.plist"; plutil -insert DTPlatformVersion -string "$v" "$x/Info.plist"
+    plutil -convert binary1 "$x/Info.plist"
+    cp Widget/*.jpg Fonts/inter_medium.ttf Fonts/interdisplay_bold.ttf "$x/"
+}
+sign() {   # app rights : from the inside out
+    codesign -f -s - --timestamp=none "$1/Frameworks/Reach.dylib"
+    codesign -f -s - --timestamp=none --entitlements Widget/Widget.entitlements "$1/PlugIns/PearlWidget.appex"
+    codesign -f -s - --timestamp=none --entitlements "$2" "$1"
 }
 all="Sources/App.swift Sources/Core/*.swift Sources/System/*.swift Sources/UI/*.swift"
 
 app iphoneos arm64-apple-ios15.0 build/Payload Pearl com.yrs.music "" $all
-codesign -f -s - --timestamp=none build/Payload/Pearl.app
+widget iphoneos arm64-apple-ios15.0 build/Payload
+sign build/Payload/Pearl.app Widget/Widget.entitlements
 (cd build && zip -qry Pearl-plain.ipa Payload)
-codesign -f -s - --timestamp=none --entitlements Folders.entitlements build/Payload/Pearl.app
+sign build/Payload/Pearl.app Folders.entitlements
 (cd build && zip -qry Pearl.ipa Payload)
-codesign -d --entitlements - build/Payload/Pearl.app 2>&1 | tail -20
+codesign -d --entitlements - build/Payload/Pearl.app 2>&1 | tail -24
+codesign -d --entitlements - build/Payload/Pearl.app/PlugIns/PearlWidget.appex 2>&1 | tail -12
+codesign --verify --deep --strict build/Payload/Pearl.app && echo "signature holds"
 echo "Pearl.ipa: $(du -k build/Pearl.ipa | cut -f1) KB, program $(du -k build/Payload/Pearl.app/Pearl | cut -f1) KB"
 
 if [ "${1:-}" = "--simulator" ]; then
     t="$(uname -m)-apple-ios15.0-simulator"
-    app iphonesimulator "$t" build/sim Pearl com.yrs.music "-DDEMO" $all Tests/Demo.swift
-    codesign -f -s - --timestamp=none build/sim/Pearl.app
+    app iphonesimulator "$t" build/sim Pearl com.yrs.music "-DDEMO -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements" $all Widget/Look.swift Tests/Demo.swift
+    widget iphonesimulator "$t" build/sim
+    sign build/sim/Pearl.app Widget/Widget.entitlements
     # an empty app, to measure what iOS itself costs every app with a screen
     app iphonesimulator "$t" build/sim empty com.yrs.empty "" Baseline/Empty.swift
     plutil -replace CFBundleDisplayName -string empty build/sim/empty.app/Info.plist
