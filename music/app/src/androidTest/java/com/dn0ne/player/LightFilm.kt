@@ -100,6 +100,14 @@ class LightFilm {
         Thread.sleep(2500)
         ins.runOnMainSync { vm.player = ExoPlayer.Builder(a, Heard(ctx)).build() }; Thread.sleep(600)
         ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnTrackClick(all.first(), Playlist(null, all))); vm.player!!.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE }; Thread.sleep(2500)
+        // made ahead, while nothing else is going on: this phone has to draw everything by hand
+        val big = a.window.decorView
+        kotlinx.coroutines.runBlocking {
+            for ((t, side) in listOf(all[1] to true, all[0] to true, all[0] to false)) {
+                val t0 = System.nanoTime(); com.dn0ne.player.ui.Melted.make(ctx, t, if (side) big.height else big.width, if (side) big.width else big.height, true, side)
+                Log.i("FILM", "made ${t.name} on its side $side in ${(System.nanoTime() - t0) / 1_000_000} ms")
+            }
+        }
         ins.runOnMainSync { ui.scope.launch { ui.expand.snapTo(1f) } }; Thread.sleep(4000)
 
         // what is heard, against where the song is
