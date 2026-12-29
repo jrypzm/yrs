@@ -305,7 +305,7 @@ internal fun Light(t: Track, w: Int, h: Int, playing: Boolean, even: Boolean = f
     val d = LocalDensity.current
     // only a very wide screen cuts into the cover
     val high = min(w, (h * 0.62f).roundToInt())
-    val top = high * 0.55f
+    val top = high * (if (even) 0.40f else 0.55f)
     val picture by produceState(remember(t.uri, w, h) { Melted.get(t, w, h, even) }, t.uri, w, h) { value = Melted.make(ctx, t, w, h, even) }
     // the first time a cover is seen its glow comes up softly, not at once
     val risen by animateFloatAsState(if (picture != null) 1f else 0f, tween(420), label = "risen")

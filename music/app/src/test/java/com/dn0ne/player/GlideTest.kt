@@ -13,6 +13,7 @@ import com.dn0ne.player.app.presentation.PlayerViewModel
 import com.dn0ne.player.ui.MusicApp
 import com.dn0ne.player.ui.Pins
 import com.dn0ne.player.ui.glide
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,7 +71,11 @@ class GlideTest : Screens() {
         val vm = start("Rivet Gun", "Motion Picture Soundtrack", "Let Go (feat. Veronika Redd)", "Déjà Vu", "Jjjj", long)
         for (i in 0..5) {
             shot("G7-$i", 0); val a = line("G7-$i")
-            settle(5000); shot("G7-$i-later", 0); if (i < 2) assertEquals("a name that fits stands still", a, line("G7-$i-later"))
+            settle(5000); shot("G7-$i-later", 0); if (i < 2) {
+                // the glow behind it may still be coming up; a letter that moved would change far more
+                val most = a.zip(line("G7-$i-later")).maxOf { (p, q) -> maxOf(abs((p shr 16 and 255) - (q shr 16 and 255)), abs((p and 255) - (q and 255))) }
+                assertTrue("a name that fits stands still: $most", most < 12)
+            }
             rule.runOnUiThread { vm.onEvent(PlayerScreenEvent.OnSeekToNextClick) }; settle(1200)
         }
     }

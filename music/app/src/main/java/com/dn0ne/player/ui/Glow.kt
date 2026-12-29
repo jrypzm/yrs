@@ -10,8 +10,9 @@ import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.pow
 
-private const val N = 96                                            // the grid the soft pictures live on
-private val SOFT = floatArrayOf(0.010f, 0.026f, 0.065f, 0.19f)      // how far out of focus each of them is, in screen widths
+// how far out of focus each of the soft pictures is, in screen widths. The player goes there in smaller steps and over a longer way
+private val SOFT = floatArrayOf(0.010f, 0.026f, 0.065f, 0.19f)
+private val FINE = floatArrayOf(0.0035f, 0.008f, 0.018f, 0.040f, 0.088f, 0.19f)
 
 private fun ease(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * k * (k * (k * 6f - 15f) + 10f) }
 private fun ease3(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
@@ -43,9 +44,11 @@ private fun grey(r: Float, g: Float, b: Float) = 0.213f * r + 0.715f * g + 0.072
  * [cover] is a square, [s] by [s], shown [w] wide and [high] tall at the top of a screen [w] by [h].
  *
  * [even]: for the player, where words lie on the glow. Below the cover only its colour is left, on one even slope of light
- * from the cover's own lower edge down into black, never so bright that a word could not be read, whatever the cover is.
+ * from the middle of the cover down into black, never so bright that a word could not be read, whatever the cover is.
  */
 internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Boolean = false): IntArray {
+    val SOFT = if (even) FINE else SOFT
+    val N = if (even) 160 else 96                                   // the grid the soft pictures live on
     val cut = (1f - high.toFloat() / w) / 2f                        // a very wide screen shows the middle of it
     val tall = 1f - 2f * cut
 
@@ -83,27 +86,36 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
     val out = IntArray(w * h)
     val rows = Array(4) { FloatArray(w * 3) }; val held = IntArray(4) { -1 }     // the cover's own lines, widened, reused
     val near = FloatArray(N * 3); val far = FloatArray(N * 3)
-    val start = high * (if (even) 0.80f else 0.60f)
+    val start = high * (if (even) 0.42f else 0.60f)
     // how light the slope begins, and how much the top gives way to the phone's clock and Pearl's own symbols
     fun mean(from: Int, to: Int): Float { var t = 0f; for (o in from * N until to * N) t += grey(base[o * 3], base[o * 3 + 1], base[o * 3 + 2]); return t / ((to - from) * N) }
     val low = mean(N * 3 / 4, N)
     val first = if (even) low.coerceAtLeast(min(mean(0, N) * 0.55f, 46f)).coerceAtMost(66f) else 0f
     val top = if (even) min(0.84f, 112f / mean(0, N / 7).coerceAtLeast(1f)) else 1f
     val haze = FloatArray(N * 3)
-    // how light the cover itself is at each height: out of focus it may become calmer, but no lighter than it was there
-    val own = FloatArray(N) { mean((it - 3).coerceAtLeast(0), (it + 4).coerceAtMost(N)) }
-    fun over(p: FloatArray): Float { var t = 0f; for (o in 0 until N) t += grey(p[o * 3], p[o * 3 + 1], p[o * 3 + 2]); return t / N }
+    // the light goes down along one soft curve from the middle of the cover to the glow: a dark or a bright strip on the way is evened out
+    val each = FloatArray(N) { y ->
+        val v = FloatArray(N) { x -> val o = (y * N + x) * 3; grey(base[o], base[o + 1], base[o + 2]) }.apply { sort() }
+        var a = 0f; for (i in N / 4 until N * 3 / 4) a += v[i]; a / (N / 2)         // a few bright letters do not count
+    }
+    var middle = 0f; for (i in N * 2 / 5 until N * 3 / 5) middle += each[i] / (N * 3 / 5 - N * 2 / 5)
+    val calm = FloatArray(N) { y ->
+        val q = N * 0.075f; val reach = (q * 3f).toInt(); var a = 0f; var k = 0f
+        for (o in -reach..reach) { val e = exp(-o * o / (2f * q * q)); a += each[mirror(y + o, N)] * e; k += e }
+        a / k
+    }
     var seed = 88172645
     for (y in 0 until h) {
-        val t = (y + 0.5f - start) / (high * 1.2f - start)
-        val level = if (t <= 0f) 0f else min(t, 1f).let { 1f - (1f - it) * (1f - it) * (1f - 0.35f * it) } * SOFT.size  // 0 sharp, then further and further out
+        val t = (y + 0.5f - start) / (high * (if (even) 1.10f else 1.2f) - start)
+        val level = if (t <= 0f) 0f else if (even) min(t, 1f).pow(1.45f) * SOFT.size else min(t, 1f).let { 1f - (1f - it) * (1f - it) * (1f - 0.35f * it) } * SOFT.size  // 0 sharp, then further and further out
         val lo = level.toInt().coerceAtMost(SOFT.size - 1); val mix = level - lo
         val slope = if (even) 1f - ease3((y + 0.5f - high * 1.02f) / (h * 0.875f - high * 1.02f)) else 0f
         val dark = if (even) (if (slope <= 0.0004f) 0f else 1f) else 1f - ease((y + 0.5f - high * 0.62f) / (h * 0.985f - high * 0.62f))
         val shade = if (even) 1f - (1f - top) * (1f - ease3((y + 0.5f) / (high * 0.24f))) else 1f
-        val left = if (even) ease3(((y + 0.5f) / high - 0.83f) / 0.31f) else 0f      // how much only the colour is left
+        val want = middle + (first - middle) * ease3(((y + 0.5f) / high - 0.42f) / 0.84f)
+        val left = if (even) ease3(((y + 0.5f) / high - 0.50f) / 0.60f) else 0f      // how much only the colour is left
         if (dark <= 0f) { out.fill(0xFF000000.toInt(), y * w, h * w); break }
-        val rich = 1f + 0.18f * t.coerceIn(0f, 1f)
+        val rich = if (even) 1f else 1f + 0.18f * t.coerceIn(0f, 1f)
         // the lines this one is made of
         val crisp = lo == 0
         val line = arrayOfNulls<FloatArray>(4); val say = FloatArray(4)
@@ -128,22 +140,24 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
             for (o in into.indices) into[o] = p[a + o] * ka + p[b + o] * kb + p[c + o] * kc + p[d + o] * kd
         }
         if (level > 0f) { fold(soft[lo], far); if (!crisp) fold(soft[lo - 1], near) }
-        if (even && level > 0f) {
-            val p = ((y + 0.5f) / high * N - 0.5f).coerceIn(0f, N - 1f); val i = p.toInt().coerceAtMost(N - 2)
-            val most = own[i] + (own[i + 1] - own[i]) * (p - i)
-            for (q in if (crisp) arrayOf(far) else arrayOf(far, near)) { val k = most / over(q).coerceAtLeast(0.5f); if (k < 1f) for (o in q.indices) q[o] *= k }
-        }
         if (left > 0f) {
             fold(soft[SOFT.size - 1], haze)
             var all = 0f
             for (o in 0 until N) all += grey(haze[o * 3], haze[o * 3 + 1], haze[o * 3 + 2])
             all = (all / N).coerceAtLeast(0.5f)
-            val light = first * slope.pow(0.62f)
+            val light = want * slope.pow(0.62f)
             for (o in 0 until N) {
                 val q = grey(haze[o * 3], haze[o * 3 + 1], haze[o * 3 + 2]).coerceAtLeast(0.5f)
                 val k = light * (q / all).pow(0.5f) / q
-                for (c in o * 3..o * 3 + 2) haze[c] = ((q + (haze[c] - q) * 1.4f) * k).coerceAtLeast(0f)
+                // pale colours are made a little stronger, strong ones stay as they are
+                val top3 = maxOf(haze[o * 3], haze[o * 3 + 1], haze[o * 3 + 2]).coerceAtLeast(1f); val low3 = minOf(haze[o * 3], haze[o * 3 + 1], haze[o * 3 + 2])
+                val more = 1f + 0.4f * low3 / top3
+                for (c in o * 3..o * 3 + 2) haze[c] = ((q + (haze[c] - q) * more) * k).coerceAtLeast(0f)
             }
+        }
+        val lift = if (!even || level <= 0f) 1f else {
+            var own = 0f; for (j in y * 4..y * 4 + 3) own += calm[deep.i[j]] * deep.k[j]
+            1f + ((want / own.coerceAtLeast(1f)).coerceIn(0.45f, 1.9f) - 1f) * ease3(((y + 0.5f) / high - 0.44f) / 0.46f)
         }
         for (x in 0 until w) {
             var r = 0f; var g = 0f; var b = 0f
@@ -163,6 +177,7 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
                 val grey = grey(r, g, b)
                 r = (grey + (r - grey) * rich) * dark; g = (grey + (g - grey) * rich) * dark; b = (grey + (b - grey) * rich) * dark
             }
+            if (lift != 1f) { r *= lift; g *= lift; b *= lift }
             if (left > 0f) {
                 var hr = 0f; var hg = 0f; var hb = 0f
                 for (q in x * 4..x * 4 + 3) { val o = wide.i[q] * 3; val m = wide.k[q]; hr += haze[o] * m; hg += haze[o + 1] * m; hb += haze[o + 2] * m }
