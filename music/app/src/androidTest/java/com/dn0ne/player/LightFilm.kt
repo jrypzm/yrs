@@ -121,17 +121,23 @@ class LightFilm {
             assertTrue("$name: hears it: $on $off", heard.size > seen.size * 0.8f && on > 0.5f && off < 0.25f)
             return on to off
         }
+        // the borrowed phone draws without a graphics chip and is very slow: wait for the glow, however long it takes
+        fun glow(name: String, t: Track, side: Boolean) {
+            val v = a.window.decorView; val t0 = System.nanoTime()
+            while (com.dn0ne.player.ui.Melted.get(t, v.width, v.height, true, side) == null && System.nanoTime() - t0 < 150_000_000_000L) Thread.sleep(200)
+            Log.i("FILM", "$name glow after ${(System.nanoTime() - t0) / 1_000_000} ms at ${v.width}x${v.height}"); Thread.sleep(2500)
+        }
         fun moves(name: String, side: Boolean) {
             val l = (0 until 8).map { i -> val b = shot(a, "$name-$i"); Thread.sleep(170); light(b, side) }
             Log.i("FILM", "$name light " + l.joinToString(" ") { "%.1f".format(it) })
             assertTrue("$name: the light moves: $l", l.max() - l.min() > 2f)
         }
-        follow("upright"); moves("upright", false)
+        glow("upright", all[0], false); follow("upright"); moves("upright", false)
         ins.runOnMainSync { ui.scope.launch { ui.lie() } }; Thread.sleep(5500)
         val v = a.window.decorView; assertTrue("lies", v.width > v.height)
-        follow("lying"); moves("lying", true)
+        glow("lying", all[0], true); follow("lying"); moves("lying", true)
         ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnSeekToNextClick) }
-        for (i in 0..5) { shot(a, "next-$i"); Thread.sleep(60) }; Thread.sleep(1500); shot(a, "next-9")
+        for (i in 0..5) { shot(a, "next-$i"); Thread.sleep(60) }; glow("next", all[1], true); shot(a, "next-9")
         ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnPauseClick) }; Thread.sleep(3500)
         val p = light(shot(a, "paused-0"), true); Thread.sleep(700); val q = light(shot(a, "paused-1"), true)
         Log.i("FILM", "paused $p $q"); assertTrue("paused it rests: $p $q", abs(p - q) < 0.4f)

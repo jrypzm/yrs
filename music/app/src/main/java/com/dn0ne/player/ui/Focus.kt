@@ -353,7 +353,7 @@ internal object Melted {
             get(t, w, h, even, side) ?: runCatching {
                 val result = SingletonImageLoader.get(ctx).execute(artRequest(ctx, t.art, min(min(w, h), 1440)).allowHardware(false).build())
                 (result as? SuccessResult)?.image?.toBitmap()?.let { picture(it, w, h, even, side) }
-            }.getOrNull()?.also { synchronized(kept) { kept[key(t, w, h, even, side)] = it } }
+            }.onFailure { Log.w("Pearl", "No glow for ${t.name}", it) }.getOrNull()?.also { synchronized(kept) { kept[key(t, w, h, even, side)] = it } }
         }
     }
 }
