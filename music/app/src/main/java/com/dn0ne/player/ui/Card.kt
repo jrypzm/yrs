@@ -38,8 +38,8 @@ class Plan(val w: Float, val h: Float) {
 
 class Painter(private val ctx: Context) {
     private val dp = ctx.resources.displayMetrics.density
-    private val bold = ResourcesCompat.getFont(ctx, R.font.interdisplay_bold)
-    private val medium = ResourcesCompat.getFont(ctx, R.font.inter_medium)
+    private val bold = ResourcesCompat.getFont(ctx, R.font.dmsans_title_bold)
+    private val medium = ResourcesCompat.getFont(ctx, R.font.dmsans_medium)
 
     private fun paint(size: Float, isBold: Boolean, ink: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = if (isBold) bold else medium; textSize = size; color = ink; letterSpacing = if (isBold) -0.026f else 0f

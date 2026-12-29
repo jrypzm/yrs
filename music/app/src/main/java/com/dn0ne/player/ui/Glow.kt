@@ -1,4 +1,4 @@
-// Pearl. The picture behind Focus mode: a cover that goes further and further out of focus on its way down, until only
+// Pearl. The picture behind the player and Focus mode: a cover that goes further and further out of focus on its way down, until only
 // a glow of its colours is left, and that sinks into black. Every dot of the screen is worked out for itself, once for
 // a song: nothing is stretched, so nothing can look coarse. The iPhone app does the same sums.
 package com.dn0ne.player.ui
@@ -8,11 +8,13 @@ import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.min
+import kotlin.math.pow
 
 private const val N = 96                                            // the grid the soft pictures live on
 private val SOFT = floatArrayOf(0.010f, 0.026f, 0.065f, 0.19f)      // how far out of focus each of them is, in screen widths
 
 private fun ease(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * k * (k * (k * 6f - 15f) + 10f) }
+private fun ease3(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
 /** Past an edge the picture is seen as in a mirror. */
 private fun mirror(i: Int, n: Int): Int { val p = Math.floorMod(i, 2 * n); return if (p < n) p else 2 * n - 1 - p }
 
@@ -35,8 +37,15 @@ private class Taps(val count: Int, val from: Int, soft: Boolean, at: (Int) -> Fl
     }
 }
 
-/** [cover] is a square, [s] by [s], shown [w] wide and [high] tall at the top of a screen [w] by [h]. */
-internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int): IntArray {
+private fun grey(r: Float, g: Float, b: Float) = 0.213f * r + 0.715f * g + 0.072f * b
+
+/**
+ * [cover] is a square, [s] by [s], shown [w] wide and [high] tall at the top of a screen [w] by [h].
+ *
+ * [even]: for the player, where words lie on the glow. Below the cover only its colour is left, on one even slope of light
+ * from the cover's own lower edge down into black, never so bright that a word could not be read, whatever the cover is.
+ */
+internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Boolean = false): IntArray {
     val cut = (1f - high.toFloat() / w) / 2f                        // a very wide screen shows the middle of it
     val tall = 1f - 2f * cut
 
@@ -74,13 +83,22 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int): IntArray 
     val out = IntArray(w * h)
     val rows = Array(4) { FloatArray(w * 3) }; val held = IntArray(4) { -1 }     // the cover's own lines, widened, reused
     val near = FloatArray(N * 3); val far = FloatArray(N * 3)
-    val start = high * 0.60f
+    val start = high * (if (even) 0.80f else 0.60f)
+    // how light the slope begins, and how much the top gives way to the phone's clock and Pearl's own symbols
+    fun mean(from: Int, to: Int): Float { var t = 0f; for (o in from * N until to * N) t += grey(base[o * 3], base[o * 3 + 1], base[o * 3 + 2]); return t / ((to - from) * N) }
+    val low = mean(N * 3 / 4, N)
+    val first = if (even) low.coerceAtLeast(min(mean(0, N) * 0.55f, 46f)).coerceAtMost(66f) else 0f
+    val top = if (even) min(0.84f, 112f / mean(0, N / 7).coerceAtLeast(1f)) else 1f
+    val haze = FloatArray(N * 3)
     var seed = 88172645
     for (y in 0 until h) {
         val t = (y + 0.5f - start) / (high * 1.2f - start)
         val level = if (t <= 0f) 0f else min(t, 1f).let { 1f - (1f - it) * (1f - it) * (1f - 0.35f * it) } * SOFT.size  // 0 sharp, then further and further out
         val lo = level.toInt().coerceAtMost(SOFT.size - 1); val mix = level - lo
-        val dark = 1f - ease((y + 0.5f - high * 0.62f) / (h * 0.985f - high * 0.62f))
+        val slope = if (even) 1f - ease3((y + 0.5f - high * 1.02f) / (h * 0.875f - high * 1.02f)) else 0f
+        val dark = if (even) (if (slope <= 0.0004f) 0f else 1f) else 1f - ease((y + 0.5f - high * 0.62f) / (h * 0.985f - high * 0.62f))
+        val shade = if (even) 1f - (1f - top) * (1f - ease3((y + 0.5f) / (high * 0.24f))) else 1f
+        val left = if (even) ease3(((y + 0.5f) / high - 0.83f) / 0.31f) else 0f      // how much only the colour is left
         if (dark <= 0f) { out.fill(0xFF000000.toInt(), y * w, h * w); break }
         val rich = 1f + 0.18f * t.coerceIn(0f, 1f)
         // the lines this one is made of
@@ -107,6 +125,18 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int): IntArray 
             for (o in into.indices) into[o] = p[a + o] * ka + p[b + o] * kb + p[c + o] * kc + p[d + o] * kd
         }
         if (level > 0f) { fold(soft[lo], far); if (!crisp) fold(soft[lo - 1], near) }
+        if (left > 0f) {
+            fold(soft[SOFT.size - 1], haze)
+            var all = 0f
+            for (o in 0 until N) all += grey(haze[o * 3], haze[o * 3 + 1], haze[o * 3 + 2])
+            all = (all / N).coerceAtLeast(0.5f)
+            val light = first * slope.pow(0.62f)
+            for (o in 0 until N) {
+                val q = grey(haze[o * 3], haze[o * 3 + 1], haze[o * 3 + 2]).coerceAtLeast(0.5f)
+                val k = light * (q / all).pow(0.5f) / q
+                for (c in o * 3..o * 3 + 2) haze[c] = ((q + (haze[c] - q) * 1.4f) * k).coerceAtLeast(0f)
+            }
+        }
         for (x in 0 until w) {
             var r = 0f; var g = 0f; var b = 0f
             if (crisp) {
@@ -122,9 +152,15 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int): IntArray 
                     if (!crisp) { r0 += near[o] * m; g0 += near[o + 1] * m; b0 += near[o + 2] * m }
                 }
                 r = r0 + (r1 - r0) * mix; g = g0 + (g1 - g0) * mix; b = b0 + (b1 - b0) * mix
-                val grey = 0.213f * r + 0.715f * g + 0.072f * b
+                val grey = grey(r, g, b)
                 r = (grey + (r - grey) * rich) * dark; g = (grey + (g - grey) * rich) * dark; b = (grey + (b - grey) * rich) * dark
             }
+            if (left > 0f) {
+                var hr = 0f; var hg = 0f; var hb = 0f
+                for (q in x * 4..x * 4 + 3) { val o = wide.i[q] * 3; val m = wide.k[q]; hr += haze[o] * m; hg += haze[o + 1] * m; hb += haze[o + 2] * m }
+                r += (hr - r) * left; g += (hg - g) * left; b += (hb - b) * left
+            }
+            if (shade < 1f) { r *= shade; g *= shade; b *= shade }
             // two throws of a die for each colour: what falls between two steps of brightness is spread so evenly that no step can be seen
             seed = seed xor (seed shl 13); seed = seed xor (seed ushr 17); seed = seed xor (seed shl 5)
             val n = seed; val k = 1f / 32f

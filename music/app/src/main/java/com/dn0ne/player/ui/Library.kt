@@ -74,12 +74,11 @@ import kotlinx.coroutines.launch
 /** A symbol in a 48 dp place to press. Its visible edge sits a fixed step in, so symbols line up with words. */
 @Composable
 fun IconTap(icon: ImageVector, label: String, modifier: Modifier = Modifier, color: Color = Ink.White, onClick: () -> Unit) {
-    val h = rememberHaptics()
     Box(
         modifier
             .size(48.dp)
             .semantics { contentDescription = label; role = Role.Button }
-            .press(shrink = true) { h.click(); onClick() }
+            .press(shrink = true) { onClick() }
             .padding(start = ((48f - MARK) / 2f).dp),
         contentAlignment = Alignment.CenterStart,
     ) { Glyph(icon, color) }
@@ -87,8 +86,8 @@ fun IconTap(icon: ImageVector, label: String, modifier: Modifier = Modifier, col
 
 /** The one header: a symbol on the left, a quiet name in the middle, a word or a symbol on the right. */
 @Composable
-fun Bar(title: String, start: @Composable () -> Unit = {}, end: @Composable () -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().background(Ink.Black).statusBarsPadding().height(60.6.dp)) {
+fun Bar(title: String, ground: Color = Ink.Black, start: @Composable () -> Unit = {}, end: @Composable () -> Unit = {}) {
+    Box(Modifier.fillMaxWidth().background(ground).statusBarsPadding().height(60.6.dp)) {
         Box(Modifier.align(Alignment.CenterStart).padding(start = (24f - (48f - MARK) / 2f).dp)) { start() }
         Txt(
             title.uppercase(), Type.caps.copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -151,13 +150,12 @@ fun BarDots(label: String, onClick: () -> Unit) =
 /** A word at the end of a header, ending on the margin. */
 @Composable
 fun BarWord(text: String, color: Color, onClick: () -> Unit) {
-    val h = rememberHaptics()
     val c by animateColorAsState(color, tween(160), label = "word")
     Txt(
         text, Type.act, color = { c },
         modifier = Modifier
             .semantics { role = Role.Button }
-            .press { h.click(); onClick() }
+            .press { onClick() }
             .padding(start = 20.dp, end = 24.dp, top = 15.dp, bottom = 15.dp),
     )
 }
@@ -176,12 +174,11 @@ fun Names(track: Track, modifier: Modifier = Modifier) {
 
 @Composable
 fun Act(text: String, modifier: Modifier = Modifier, color: Color = Ink.White, style: TextStyle = Type.act, onClick: () -> Unit) {
-    val h = rememberHaptics()
     Txt(
         text, style.copy(color = color),
         modifier = modifier
             .semantics { role = Role.Button }
-            .press { h.click(); onClick() }
+            .press { onClick() }
             .padding(vertical = 14.dp),
     )
 }
@@ -199,6 +196,8 @@ fun SongRow(
     onLong: () -> Unit,
     modifier: Modifier = Modifier,
     number: String? = null,
+    /** Pressed, it plays: that can be felt. */
+    starts: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val accent = LocalAccent.current
@@ -207,7 +206,7 @@ fun SongRow(
         modifier
             .fillMaxWidth()
             .height(if (number != null) 60.dp else 72.dp)
-            .press(onLongClick = { h.hold(); onLong() }) { h.click(); onClick() }
+            .press(onLongClick = { h.hold(); onLong() }) { if (starts) h.start(); onClick() }
             .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -256,7 +255,7 @@ fun Home(ui: Ui, bottom: Dp) {
                 }
             })
             val count = songs(tracks.size)
-            val air = with(LocalDensity.current) { bearing(count, Type.meta, R.font.inter_semibold).first.toDp() }
+            val air = with(LocalDensity.current) { bearing(count, Type.meta, R.font.dmsans_semibold).first.toDp() }
             Meta(count, Modifier.align(Alignment.BottomStart).padding(start = 24.dp - air).height(60.6.dp).wrapContentHeight())
         }
     }) { top ->

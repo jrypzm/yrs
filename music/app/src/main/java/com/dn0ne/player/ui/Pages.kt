@@ -169,7 +169,7 @@ fun ListPage(ui: Ui, name: String, bottom: Dp) {
             if (editing) {
                 items(rows, key = { it.uri.toString() }) { t ->
                     ReorderableItem(reorder, key = t.uri.toString()) { dragging ->
-                        MovingRow(t, dragging, Modifier.draggableHandle(onDragStarted = { h.hold() }, onDragStopped = { h.tick() })) {
+                        MovingRow(t, dragging, Modifier.draggableHandle(onDragStarted = { h.hold() }, onDragStopped = { h.drop() })) {
                             IconTap(Glyph.Close, "Remove ${t.name}", color = Ink.Mute) {
                                 rows.remove(t)
                                 if (found != null) ui.vm.onEvent(PlayerScreenEvent.OnRemoveFromPlaylist(listOf(t), found))
@@ -268,7 +268,6 @@ fun AddLayer(ui: Ui) {
     var q by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val accent = LocalAccent.current
-    val h = rememberHaptics()
     val (searched, found) = rememberFound(q, tracks, tracks)
     val list = rememberLazyListState()
     LaunchedEffect(searched) { list.scrollToItem(0) }
@@ -288,6 +287,7 @@ fun AddLayer(ui: Ui) {
                         t, playing = now,
                         onClick = { if (!now) { if (added) ui.vm.unpick(t) else ui.vm.pick(t) } },
                         onLong = { ui.panel = Panel.Song(t) },
+                        starts = false,
                         modifier = Modifier.semantics { stateDescription = if (now) "Playing now" else if (added) "In Up next" else "Not in Up next" },
                     ) {
                         Spacer(Modifier.width(16.dp))
@@ -307,12 +307,11 @@ fun AddLayer(ui: Ui) {
 
 @Composable
 fun SetRow(title: String, sub: String? = null, value: String, on: Boolean = true, onClick: () -> Unit) {
-    val h = rememberHaptics()
     val c by animateColorAsState(if (on) Ink.White else Ink.Off, tween(160), label = "v")
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp)
             .semantics(mergeDescendants = true) { role = Role.Button }
-            .press { h.click(); onClick() }.padding(horizontal = 24.dp, vertical = 10.dp),
+            .press { onClick() }.padding(horizontal = 24.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

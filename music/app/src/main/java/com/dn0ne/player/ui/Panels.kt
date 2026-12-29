@@ -126,9 +126,8 @@ private fun Menu(ui: Ui) {
 
 @Composable
 private fun MenuRow(text: String, value: String? = null, valueAccent: Boolean = false, onClick: () -> Unit) {
-    val h = rememberHaptics()
     Row(
-        Modifier.fillMaxWidth().height(48.dp).semantics { role = Role.Button }.press { h.click(); onClick() }.padding(horizontal = 18.dp),
+        Modifier.fillMaxWidth().height(48.dp).semantics { role = Role.Button }.press { onClick() }.padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Txt(text, Type.setting.copy(fontSize = 16.sp), modifier = Modifier.weight(1f))
@@ -181,9 +180,8 @@ private fun Sheet(ui: Ui, content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun SheetRow(text: String, value: String? = null, color: Color = Ink.White, valueColor: Color = Ink.Mute, onClick: () -> Unit) {
-    val h = rememberHaptics()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics { role = Role.Button }.press { h.click(); onClick() }.padding(horizontal = 24.dp),
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics { role = Role.Button }.press { onClick() }.padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Txt(text, Type.setting.copy(color = color), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)

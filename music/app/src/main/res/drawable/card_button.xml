@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- on is playing. Pressed again in the middle of a move, it turns round from where it is -->
+<animated-selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/card_is_pause" android:state_checked="true" android:drawable="@drawable/card_pause" />
+    <item android:id="@+id/card_is_play" android:drawable="@drawable/card_play" />
+    <transition android:fromId="@id/card_is_play" android:toId="@id/card_is_pause" android:drawable="@drawable/card_to_pause" android:reversible="true" />
+    <transition android:fromId="@id/card_is_pause" android:toId="@id/card_is_play" android:drawable="@drawable/card_to_play" android:reversible="true" />
+</animated-selector>

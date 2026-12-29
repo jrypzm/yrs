@@ -2,6 +2,9 @@
 // focus on its way down and ends as a glow of its own colours that sinks into black.
 package com.dn0ne.player.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -146,7 +149,7 @@ fun Focus(ui: Ui, position: State<Long>) {
                     onDragStart = { total = 0f; caught = false },
                     onDragEnd = {
                         val far = abs(total) > 72f * px
-                        if (far) { h.click(); if (total < 0) next() else previous() }
+                        if (far) { h.skip(); if (total < 0) next() else previous() }
                         scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) }
                     },
                     onDragCancel = { scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) } },
@@ -194,11 +197,11 @@ fun Focus(ui: Ui, position: State<Long>) {
                     Box(Modifier.fillMaxSize()) {
                         Txt(
                             t.name, style, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.spot(left - bearing(t.name, style, R.font.interdisplay_bold).first, name, last = true, room = room),
+                            modifier = Modifier.spot(left - bearing(t.name, style, R.font.dmsans_title_bold).first, name, last = true, room = room),
                         )
                         Txt(
                             t.who, who, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.spot(left - bearing(t.who, who, R.font.inter_medium).first, artist, room = room)
+                            modifier = Modifier.spot(left - bearing(t.who, who, R.font.dmsans_medium).first, artist, room = room)
                                 .semantics {
                                     contentDescription = t.who
                                     customActions = listOf(
@@ -261,46 +264,63 @@ private fun Clock(from: Float, to: Float, x: Float) {
 }
 
 /** Grey would sink into a coloured light; white you can see a little through does not. */
-private val Soft = Color(0xA6FFFFFF)
+internal val Soft = Color(0xA6FFFFFF)
 
 /** The middle square of a cover, as everywhere else in the app, and everything that becomes of it below: see [melt]. */
-private fun picture(b: Bitmap, w: Int, high: Int, h: Int): ImageBitmap {
+private fun picture(b: Bitmap, w: Int, high: Int, h: Int, even: Boolean): ImageBitmap {
     var s = min(b.width, b.height)
     var square = if (b.width == b.height) b else Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s)
     if (s > w) { square = Bitmap.createScaledBitmap(square, w, w, true); s = w }
     val p = IntArray(s * s)
     square.getPixels(p, 0, s, 0, 0, s, s)
-    return Bitmap.createBitmap(melt(p, s, w, high, h), w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }.asImageBitmap()
+    return Bitmap.createBitmap(melt(p, s, w, high, h, even), w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }.asImageBitmap()
 }
 
 private val dusk = Array(21) { val k = it / 20f; k to Color.Black.copy(alpha = k * k * (3f - 2f * k)) }
 
-/** Paused, the glow dims and waits. */
+/** The last few pictures, so that opening the player or going back a song shows them at once. Emptied when Pearl leaves the screen. */
+internal object Melted {
+    private val kept = object : LinkedHashMap<String, ImageBitmap>(4, 0.75f, true) { override fun removeEldestEntry(e: Map.Entry<String, ImageBitmap>) = size > 3 }
+    private val one = Mutex()
+    private fun key(t: Track, w: Int, h: Int, even: Boolean) = "${t.art.song}#${t.art.changed}#$w#$h#$even"
+    fun get(t: Track, w: Int, h: Int, even: Boolean): ImageBitmap? = synchronized(kept) { kept[key(t, w, h, even)] }
+    fun forget() = synchronized(kept) { kept.clear() }
+
+    /** One at a time: two at once would only make both late. */
+    suspend fun make(ctx: Context, t: Track, w: Int, h: Int, even: Boolean): ImageBitmap? = get(t, w, h, even) ?: withContext(Dispatchers.IO) {
+        one.withLock {
+            get(t, w, h, even) ?: runCatching {
+                val high = min(w, (h * 0.62f).roundToInt())
+                val result = SingletonImageLoader.get(ctx).execute(artRequest(ctx, t.art, min(w, 1440)).allowHardware(false).build())
+                (result as? SuccessResult)?.image?.toBitmap()?.let { picture(it, w, high, h, even) }
+            }.getOrNull()?.also { synchronized(kept) { kept[key(t, w, h, even)] = it } }
+        }
+    }
+}
+
+/** Paused, the glow dims and waits. [even] is the player's: see [melt]. */
 @Composable
-internal fun Light(t: Track, w: Int, h: Int, playing: Boolean) {
+internal fun Light(t: Track, w: Int, h: Int, playing: Boolean, even: Boolean = false) {
     val ctx = LocalContext.current
     val d = LocalDensity.current
     // only a very wide screen cuts into the cover
     val high = min(w, (h * 0.62f).roundToInt())
     val top = high * 0.55f
-    val side = min(w, 1440)
-    val picture by produceState<ImageBitmap?>(null, t.uri, w, h) {
-        value = withContext(Dispatchers.IO) {
-            val result = runCatching { SingletonImageLoader.get(ctx).execute(artRequest(ctx, t.art, side).allowHardware(false).build()) }.getOrNull()
-            runCatching { (result as? SuccessResult)?.image?.toBitmap()?.let { picture(it, w, high, h) } }.getOrNull()
-        }
-    }
+    val picture by produceState(remember(t.uri, w, h) { Melted.get(t, w, h, even) }, t.uri, w, h) { value = Melted.make(ctx, t, w, h, even) }
+    // the first time a cover is seen its glow comes up softly, not at once
+    val risen by animateFloatAsState(if (picture != null) 1f else 0f, tween(420), label = "risen")
     val dim = remember { Animatable(if (playing) 0f else 1f) }
     LaunchedEffect(playing) { dim.animateTo(if (playing) 0f else 1f, tween(if (playing) 1100 else 700, easing = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f))) }
     val brush = remember(top, high) { Brush.verticalGradient(*dusk, startY = top, endY = high.toFloat()) }
     Box(Modifier.fillMaxSize()) {
         val p = picture
-        if (p == null) {
+        if (p == null || risen < 1f) {
             Art(t, high, Modifier.size(with(d) { w.toDp() }, with(d) { high.toDp() }))
             Box(Modifier.fillMaxSize().drawBehind { drawRect(brush) })
-        } else {
+        }
+        if (p != null) {
             // dot for dot: nothing is enlarged on the way to the screen
-            Box(Modifier.fillMaxSize().drawBehind { drawImage(p, dstSize = IntSize(p.width, p.height), filterQuality = FilterQuality.None) })
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = risen }.drawBehind { drawImage(p, dstSize = IntSize(p.width, p.height), filterQuality = if (even) FilterQuality.Low else FilterQuality.None) })
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim.value * 0.35f }.drawBehind { drawRect(brush) })
         }
     }

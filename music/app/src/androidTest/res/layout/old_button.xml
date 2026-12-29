@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/old_button" android:layout_width="50dp" android:layout_height="52dp" android:layout_gravity="bottom|right" android:layout_marginBottom="26.0dp" android:paddingLeft="5.12dp" android:paddingTop="12.28dp" android:contentDescription="play">
+        <ImageView android:id="@+id/old_play" android:layout_width="22.88dp" android:layout_height="27.44dp" android:scaleType="fitXY" android:src="@drawable/card_play" android:importantForAccessibility="no" />
+        <ProgressBar android:id="@+id/old_to_pause" android:layout_width="22.88dp" android:layout_height="27.44dp" android:background="@null" android:indeterminate="true" android:indeterminateOnly="false" android:indeterminateDrawable="@drawable/card_to_pause" android:indeterminateTint="#FFFFFFFF" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:visibility="gone" android:importantForAccessibility="no" />
+        <ProgressBar android:id="@+id/old_to_play" android:layout_width="22.88dp" android:layout_height="27.44dp" android:background="@null" android:indeterminate="true" android:indeterminateOnly="false" android:indeterminateDrawable="@drawable/card_to_play" android:indeterminateTint="#FFFFFFFF" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:visibility="gone" android:importantForAccessibility="no" />
+    </FrameLayout>
+

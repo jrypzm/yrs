@@ -67,7 +67,8 @@ class Front(
         scope.launch { combine(settings.cleanNames, settings.useAlbumArtColor) { clean, _ -> Names.clean = clean }.collect { known = ""; shown = ""; accents.clear(); Widgets.forget(); follow() } }
         scope.launch { library.changes().collect { tracks = emptyMap() } }
         // if Pearl was stopped in the middle of a song, the widgets may still say it plays
-        if (player.mediaItemCount == 0) now?.let { n -> Widgets.ids(ctx).takeIf { it.isNotEmpty() }?.let { Widgets.touch(ctx, n, it) } }
+        // (not at once: it may be that very widget that has just woken it)
+        hand.postDelayed({ if (player.mediaItemCount == 0) truth.run() }, 700)
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
                 if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_TIMELINE_CHANGED)) follow()
@@ -135,14 +136,19 @@ class Front(
         val ids = Widgets.ids(ctx)
         if (ids.isNotEmpty()) {
             if (same) Widgets.touch(ctx, n, ids)
-            if (Widgets.moving(ids)) { hand.removeCallbacks(rest); hand.postDelayed(rest, 700) }
             if (shown != key(n)) { shown = key(n); scope.launch(Dispatchers.IO) { Widgets.draw(ctx, now, ids) } }
         }
         hand.removeCallbacks(walk)
         if (n.playing) hand.postDelayed(walk, Widgets.step(ctx))
     }
 
-    private val rest = Runnable { Widgets.settle(ctx, Widgets.ids(ctx)) }
+    /** A widget's switch was turned: it is left alone for a moment, and then told how things really are. */
+    fun turned(id: Int) {
+        Widgets.hold(id)
+        hand.removeCallbacks(truth); hand.postDelayed(truth, Widgets.HOLD + 30)
+    }
+
+    private val truth = Runnable { now?.let { n -> Widgets.touch(ctx, if (player.currentMediaItem?.mediaId == n.song) n.live() else n.copy(playing = playing()), Widgets.ids(ctx)) } }
 
     private val walk = object : Runnable { override fun run() { step(); if (now?.playing == true) hand.postDelayed(this, Widgets.step(ctx)) } }
 

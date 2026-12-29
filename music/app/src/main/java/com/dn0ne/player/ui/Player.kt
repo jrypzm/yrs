@@ -3,6 +3,13 @@
 // travels from the strip to the middle of the screen and back, on a spring.
 package com.dn0ne.player.ui
 
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -201,6 +208,8 @@ private class Spots(
     val cover: Float, val coverX: Float, val coverY: Float, val left: Float, val right: Float,
     val mark: Float, val title: Float, val artist: Float, val line: Float, val times: Float, val words: Float, val row: Float, val foot: Float,
     val twoLines: Boolean,
+    /** Upright, the cover goes from edge to edge and melts into black; the words lie on what is left of it. */
+    val melts: Boolean = false,
 )
 
 private fun spots(w: Float, h: Float, top: Float, nav: Float, px: Float, font: Float): Spots {
@@ -227,6 +236,20 @@ private fun spots(w: Float, h: Float, top: Float, nav: Float, px: Float, font: F
         val block = titles + clock + row
         val gap = ((area - 60f - end - foot - block) / 4f).coerceIn(10f, 64f)
         return build(cover, 24f, 58f + (area - 78f - cover) / 2f, l, r, 48f + (area - 48f - end - foot - block - 2 * gap) / 2f, gap)
+    }
+    if (h >= w * 1.5f) {
+        // everything hangs from the bottom edge; a taller screen gives each step a little more
+        val k = ((h / px - wide) / 428f).coerceIn(0.72f, 1.14f)
+        val base = area - end
+        val middle = base - 72f * k
+        val times = middle - row / 2f - 60f * k
+        val line = times - clock
+        val artist = line - 40f * k
+        val y = { v: Float -> top + v * px }
+        return Spots(
+            w, 0f, 0f, 24f * px, w - 24f * px, mark = y(artist - titles / 2f), title = y(artist - titles + 18.9f * font), artist = y(artist), line = y(line), times = y(times),
+            words = y(middle + 4.9f * font), row = y(middle), foot = y(base), twoLines = true, melts = true,
+        )
     }
     val rest = area - head - titles - clock - row - foot - end
     val cover = min(wide - 48f, rest - 5 * 30f).coerceAtLeast(120f)
@@ -306,7 +329,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                 onDragStart = { total = 0f; caught = false },
                 onDragEnd = {
                     val far = abs(total) > 72f * px
-                    if (far) { h.click(); if (total < 0) next() else previous() }
+                    if (far) { h.skip(); if (total < 0) next() else previous() }
                     scope.launch {
                         if (far) swipe.snapTo(-swipe.value.coerceIn(-60f * px, 60f * px) * 0.6f)
                         swipe.animateTo(0f, spring(0.75f, 420f))
@@ -348,7 +371,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     .graphicsLayer { alpha = (1f - f() * 3.5f).coerceIn(0f, 1f) }
                     .then(skip)
                     .semantics { contentDescription = "Now playing, ${track.name}. Open player" }
-                    .press { h.click(); go(1f) }
+                    .press { h.open(); go(1f) }
                     .padding(start = 90.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -367,7 +390,100 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
             }
         }
 
-        // 2. the player: everything but the cover, fading up as the sheet opens
+        // the cover, the one thing that travels: upright it lies under the words and melts, otherwise it stands beside them
+        val coverPx = at.cover.roundToInt()
+        val big by remember { derivedStateOf { ui.expand.value > 0.5f } }
+        val hint = remember { Animatable(0f) }
+        var side by remember { mutableIntStateOf(1) }
+        fun jump(way: Int) {
+            val player = ui.vm.player ?: return
+            val end = (ui.vm.playbackState.value.currentTrack?.duration ?: return).toLong()
+            h.jump(way)
+            // never past the end: that would skip to the next song
+            ui.vm.onEvent(PlayerScreenEvent.OnSeekTo((player.currentPosition + way * 2_000L).coerceIn(0L, (end - 500L).coerceAtLeast(0L))))
+            side = way
+            scope.launch { hint.snapTo(1f); hint.animateTo(0f, tween(420, 260)) }
+        }
+        val cover: @Composable () -> Unit = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .layout { m, c ->
+                        val k = f()
+                        val s = lerp(artS, at.cover, k).roundToInt()
+                        val p = m.measure(Constraints.fixed(s, s))
+                        layout(c.maxWidth, c.maxHeight) {
+                            p.place(lerp(artX, at.coverX, k).roundToInt(), (lerp(artY, at.coverY, k) + sink()).roundToInt())
+                        }
+                    }
+                    .graphicsLayer {
+                        val k = f()
+                        shape = RoundedCornerShape((if (at.melts) 7f * (1f - k) else lerp(7f, 12f, k)).coerceAtLeast(0f) * px)
+                        clip = true
+                        translationX = swipe.value * if (k > 0.5f && !at.melts) 1.4f else 0f
+                        if (at.melts) alpha = 1f - ((k - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                    }
+                    .then(skip)
+                    .draggable(drag, Orientation.Vertical, onDragStopped = { settle(it) })
+                    .pointerInput(big) {
+                        // small, it opens at once; only the big cover waits to see if a second tap comes
+                        if (!big) detectTapGestures { h.open(); go(1f) }
+                        else detectTapGestures(onDoubleTap = { o -> jump(if (o.x < size.width / 2f) -1 else 1) })
+                    }
+                    .semantics {
+                        if (big) customActions = listOf(
+                            CustomAccessibilityAction("Forward 2 seconds") { jump(1); true },
+                            CustomAccessibilityAction("Back 2 seconds") { jump(-1); true },
+                        )
+                    }
+            ) {
+                AnimatedContent(
+                    track, contentKey = { it.uri }, label = "cover",
+                    transitionSpec = { fadeIn(tween(280)) togetherWith fadeOut(tween(280, 120)) },
+                ) { t -> Art(t, coverPx, Modifier.fillMaxSize()) }
+                if (!at.melts) Way(hint.value, side)
+            }
+        }
+
+        // 2. what the cover becomes: it grows with it, and only inside the rising sheet
+        if (at.melts) {
+            val here = LocalContext.current
+            // made a moment after a song begins, so that it is there when the player opens
+            LaunchedEffect(track.uri, w, hh) { delay(500); Melted.make(here, track, w.roundToInt(), hh.roundToInt(), true) }
+            val owner = LocalLifecycleOwner.current
+            DisposableEffect(owner) {
+                val look = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) Melted.forget() }
+                owner.lifecycle.addObserver(look); onDispose { owner.lifecycle.removeObserver(look) }
+            }
+            if (open) Box(
+                Modifier.fillMaxSize().drawWithContent { clipRect(top = (lerp(stripTop, 0f, f()) + sink()).coerceAtLeast(0f)) { this@drawWithContent.drawContent() } }
+            ) {
+                AnimatedContent(
+                    track, contentKey = { it.uri }, label = "melt",
+                    transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(420, 160)) },
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val v = f(); val s = lerp(artS, w, v) / w
+                        // pulled sideways it gives way a little, and is that much larger, so no edge ever shows
+                        val pull = swipe.value * 0.55f * v; val more = 1f + 2f * abs(pull) / w
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        scaleX = s * more; scaleY = s * more
+                        translationX = lerp(artX, 0f, v) - (w - w * s) / 2f + pull; translationY = lerp(artY, 0f, v) + sink()
+                        alpha = ((v - 0.12f) / 0.5f).coerceIn(0f, 1f)
+                        compositingStrategy = if (v < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    }.drawWithContent {
+                        drawContent()
+                        // on its way it is narrower than the sheet: its sides are soft until they meet the edges
+                        val soft = ((1f - f()) * 0.9f).coerceIn(0f, 0.34f)
+                        if (soft > 0f) drawRect(
+                            Brush.horizontalGradient(0f to Color.Transparent, soft to Color.Black, 1f - soft to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn,
+                        )
+                    },
+                ) { t -> Light(t, w.roundToInt(), hh.roundToInt(), true, even = true) }
+            }
+            cover()
+        }
+
+        // 3. the player: everything but the cover, fading up as the sheet opens
         if (open) {
             Box(
                 Modifier
@@ -383,8 +499,21 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     }
                     .draggable(drag, Orientation.Vertical, onDragStopped = { settle(it) })
             ) {
+                // the picture itself can be touched like the cover it was
+                if (at.melts) Box(
+                    Modifier.fillMaxWidth().height(with(d) { (at.title - 58f * px).coerceAtLeast(0f).toDp() })
+                        .then(skip)
+                        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { o -> jump(if (o.x < size.width / 2f) -1 else 1) }) }
+                        .semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction("Forward 2 seconds") { jump(1); true },
+                                CustomAccessibilityAction("Back 2 seconds") { jump(-1); true },
+                            )
+                        }
+                ) { Way(hint.value, side) }
                 Bar(
-                    title = track.record.takeIf { track.album?.isNotBlank() == true }.orEmpty(),
+                    title = track.record.takeIf { !at.melts && track.album?.isNotBlank() == true }.orEmpty(),
+                    ground = if (at.melts) Color.Transparent else Ink.Black,
                     start = { IconTap(Glyph.Down, "Close player") { go(0f) } },
                     end = { BarDots("Song details") { ui.panel = Panel.Info(track) } },
                 )
@@ -397,11 +526,11 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     Box(Modifier.fillMaxSize()) {
                         Txt(
                             t.name, Type.big, maxLines = if (at.twoLines) 2 else 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.spot(at.left - bearing(t.name, Type.big, R.font.interdisplay_bold).first, at.title, last = true, room = room),
+                            modifier = Modifier.spot(at.left - bearing(t.name, Type.big, R.font.dmsans_title_bold).first, at.title, last = true, room = room),
                         )
                         Txt(
-                            t.who, Type.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.spot(at.left - bearing(t.who, Type.artist, R.font.inter_medium).first, at.artist, room = room),
+                            t.who, if (at.melts) Type.artist.copy(color = Soft) else Type.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.spot(at.left - bearing(t.who, Type.artist, R.font.dmsans_medium).first, at.artist, room = room),
                         )
                     }
                 }
@@ -409,8 +538,8 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     state.isPlaying, 76.dp, (38f - MARK / 2f).dp, Modifier.middle(at.right - half, at.mark),
                     onNext = ::next, onPrevious = ::previous,
                 ) { toggle() }
-                Timeline(position, track.duration.toLong(), at.left, at.right, at.line, at.times) { ui.vm.onEvent(PlayerScreenEvent.OnSeekTo(it)) }
-                Row(Modifier.spot(at.left - bearing("U", Type.act, R.font.inter_semibold).first, at.words)) {
+                Timeline(position, track.duration.toLong(), at.left, at.right, at.line, at.times, if (at.melts) Type.time.copy(color = Soft) else Type.time, if (at.melts) Color(0x3DFFFFFF) else Ink.Faint) { ui.vm.onEvent(PlayerScreenEvent.OnSeekTo(it)) }
+                Row(Modifier.spot(at.left - bearing("U", Type.act, R.font.dmsans_semibold).first, at.words)) {
                     Toggle("Up next", null) { ui.layer = Layer.UpNext }
                     Spacer(Modifier.width(30.5.dp))
                     val mode = state.playbackMode
@@ -423,63 +552,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
             }
         }
 
-        // 3. the cover, the one thing that travels
-        val coverPx = at.cover.roundToInt()
-        val big by remember { derivedStateOf { ui.expand.value > 0.5f } }
-        val hint = remember { Animatable(0f) }
-        var side by remember { mutableIntStateOf(1) }
-        fun jump(way: Int) {
-            val player = ui.vm.player ?: return
-            val end = (ui.vm.playbackState.value.currentTrack?.duration ?: return).toLong()
-            h.jump(way)
-            // never past the end: that would skip to the next song
-            ui.vm.onEvent(PlayerScreenEvent.OnSeekTo((player.currentPosition + way * 2_000L).coerceIn(0L, (end - 500L).coerceAtLeast(0L))))
-            side = way
-            scope.launch { hint.snapTo(1f); hint.animateTo(0f, tween(420, 260)) }
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .layout { m, c ->
-                    val k = f()
-                    val s = lerp(artS, at.cover, k).roundToInt()
-                    val p = m.measure(Constraints.fixed(s, s))
-                    layout(c.maxWidth, c.maxHeight) {
-                        p.place(lerp(artX, at.coverX, k).roundToInt(), (lerp(artY, at.coverY, k) + sink()).roundToInt())
-                    }
-                }
-                .graphicsLayer {
-                    val k = f()
-                    shape = RoundedCornerShape(lerp(7f, 12f, k) * px)
-                    clip = true
-                    translationX = swipe.value * if (k > 0.5f) 1.4f else 0f
-                }
-                .then(skip)
-                .draggable(drag, Orientation.Vertical, onDragStopped = { settle(it) })
-                .pointerInput(big) {
-                    // small, it opens at once; only the big cover waits to see if a second tap comes
-                    if (!big) detectTapGestures { go(1f) }
-                    else detectTapGestures(onDoubleTap = { o -> jump(if (o.x < size.width / 2f) -1 else 1) })
-                }
-                .semantics {
-                    if (big) customActions = listOf(
-                        CustomAccessibilityAction("Forward 2 seconds") { jump(1); true },
-                        CustomAccessibilityAction("Back 2 seconds") { jump(-1); true },
-                    )
-                }
-        ) {
-            AnimatedContent(
-                track, contentKey = { it.uri }, label = "cover",
-                transitionSpec = { fadeIn(tween(280)) togetherWith fadeOut(tween(280, 120)) },
-            ) { t -> Art(t, coverPx, Modifier.fillMaxSize()) }
-            // which way it went, for a moment, on the side that was tapped
-            if (hint.value > 0f) Box(
-                Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.5f)
-                    .graphicsLayer { alpha = hint.value }
-                    .background(Brush.horizontalGradient(if (side < 0) listOf(Color(0x99000000), Color.Transparent) else listOf(Color.Transparent, Color(0x99000000)))),
-                contentAlignment = Alignment.Center,
-            ) { Txt(if (side < 0) "−2 s" else "+2 s", Type.big) }
-        }
+        if (!at.melts) cover()
 
         // 4. the queue opens over the player
         AnimatedVisibility(
@@ -495,6 +568,17 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
     }
 }
 
+/** Which way it went, for a moment, on the side that was tapped. */
+@Composable
+private fun BoxScope.Way(much: Float, side: Int) {
+    if (much > 0f) Box(
+        Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.5f)
+            .graphicsLayer { alpha = much }
+            .background(Brush.horizontalGradient(if (side < 0) listOf(Color(0x99000000), Color.Transparent) else listOf(Color.Transparent, Color(0x99000000)))),
+        contentAlignment = Alignment.Center,
+    ) { Txt(if (side < 0) "−2 s" else "+2 s", Type.big) }
+}
+
 /** A word you can press. [on] is null when there is nothing to switch. */
 @Composable
 private fun Toggle(label: String, on: Boolean?, onClick: () -> Unit) {
@@ -505,7 +589,7 @@ private fun Toggle(label: String, on: Boolean?, onClick: () -> Unit) {
         label, Type.act, color = { c },
         modifier = Modifier
             .semantics { contentDescription = if (on == null) label else "$label, ${if (on) "on" else "off"}"; role = Role.Button }
-            .press { h.click(); onClick() }
+            .press { if (on != null) h.switch(!on); onClick() }
             .padding(vertical = 15.dp),
     )
 }
@@ -530,7 +614,7 @@ internal fun Heart(loved: Boolean, modifier: Modifier, onClick: () -> Unit) {
 
 /** A plain line. Touch it and it thickens; drag to choose a moment; let go to jump there. */
 @Composable
-internal fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Float, right: Float, line: Float, times: Float, type: TextStyle = Type.time, onSeek: (Long) -> Unit) {
+internal fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Float, right: Float, line: Float, times: Float, type: TextStyle = Type.time, rail: Color = Ink.Faint, onSeek: (Long) -> Unit) {
     val accent = LocalAccent.current
     val h = rememberHaptics()
     var held by remember { mutableStateOf<Float?>(null) }
@@ -553,7 +637,7 @@ internal fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Floa
             .pointerInput(dur) {
                 detectHorizontalDragGestures(
                     onDragStart = { o -> held = (o.x / size.width).coerceIn(0f, 1f).also(h::grab) },
-                    onDragEnd = { held?.let { seek((it * dur).toLong()) }; held = null; h.click() },
+                    onDragEnd = { held?.let { seek((it * dur).toLong()) }; held = null; h.release() },
                     onDragCancel = { held = null },
                 ) { change, dx ->
                     change.consume()
@@ -561,20 +645,20 @@ internal fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Floa
                 }
             }
             .pointerInput(dur) {
-                detectTapGestures { o -> h.click(); seek(((o.x / size.width).coerceIn(0f, 1f) * dur).toLong()) }
+                detectTapGestures { o -> h.release(); seek(((o.x / size.width).coerceIn(0f, 1f) * dur).toLong()) }
             }
             .drawBehind {
                 val t = thick.toPx()
                 val y = size.height / 2f - t / 2f
                 val p = held ?: (position.value.toFloat() / dur).coerceIn(0f, 1f)
-                drawRect(Ink.Faint, Offset(0f, y), Size(size.width, t))
+                drawRect(rail, Offset(0f, y), Size(size.width, t))
                 drawRect(accent, Offset(0f, y), Size(size.width * p, t))
             }
     )
     val now = clock(sec * 1000)
     val rest = "−" + clock(max(0L, dur / 1000 - sec) * 1000)
-    Txt(now, type.copy(color = Ink.White), Modifier.spot(left - bearing(now, type, R.font.inter_medium).first, times))
-    Txt(rest, type, Modifier.spot(right + bearing(rest, type, R.font.inter_medium).second, times, 1f))
+    Txt(now, type.copy(color = Ink.White), Modifier.spot(left - bearing(now, type, R.font.dmsans_medium).first, times))
+    Txt(rest, type, Modifier.spot(right + bearing(rest, type, R.font.dmsans_medium).second, times, 1f))
 }
 
 // ---------- up next ----------
@@ -614,7 +698,7 @@ private fun UpNextLayer(ui: Ui) {
             }) { top ->
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 3.dp, bottom = 24.dp)) {
                     if (current != null) item(key = "now") {
-                        SongRow(current, playing = true, onClick = { ui.layer = Layer.None }, onLong = { ui.panel = Panel.Song(current) }) {
+                        SongRow(current, playing = true, starts = false, onClick = { ui.layer = Layer.None }, onLong = { ui.panel = Panel.Song(current) }) {
                             Spacer(Modifier.width(16.dp))
                             Txt("Playing", Type.sub.copy(fontSize = 13.sp, color = accent))
                         }
@@ -631,7 +715,7 @@ private fun UpNextLayer(ui: Ui) {
                             val far = SwipeToDismissBoxDefaults.positionalThreshold
                             val swipe = remember {
                                 SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, d, { v ->
-                                    if (v != SwipeToDismissBoxValue.Settled) { h.confirm(); ui.vm.unpick(t) }
+                                    if (v != SwipeToDismissBoxValue.Settled) { h.gone(); ui.vm.unpick(t) }
                                     true
                                 }, far)
                             }
@@ -644,8 +728,8 @@ private fun UpNextLayer(ui: Ui) {
                                 },
                             ) {
                                 MovingRow(
-                                    t, dragging, Modifier.draggableHandle(onDragStarted = { h.hold() }, onDragStopped = { h.tick() }),
-                                    modifier = Modifier.press { h.click(); ui.vm.playPick(t) },
+                                    t, dragging, Modifier.draggableHandle(onDragStarted = { h.hold() }, onDragStopped = { h.drop() }),
+                                    modifier = Modifier.press { h.start(); ui.vm.playPick(t) },
                                 )
                             }
                         }

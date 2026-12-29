@@ -33,8 +33,10 @@ import com.dn0ne.player.app.domain.track.mediaItemOf
 import com.dn0ne.player.core.data.Settings
 import com.dn0ne.player.out.Front
 import com.dn0ne.player.out.Press
+import com.dn0ne.player.out.from
 import com.dn0ne.player.out.open
 import com.dn0ne.player.out.pressed
+import com.dn0ne.player.out.wanted
 import com.google.common.collect.ImmutableList
 import org.koin.android.ext.android.get
 import java.lang.Exception
@@ -119,13 +121,13 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        pressed(intent)?.let { act(it) }
+        pressed(intent)?.let { front.turned(from(intent)); act(it, wanted(intent)) }
         return super.onStartCommand(intent, flags, startId)
     }
 
     /** A button outside the app. Pearl may not have been running: then the last list is put back first. */
     @OptIn(UnstableApi::class)
-    private fun act(press: Press) {
+    private fun act(press: Press, want: Boolean?) {
         val player = mediaSession?.player ?: return
         // Android gives a woken service a few seconds to show itself, whatever comes of the press
         if (!player.isPlaying) runCatching {
@@ -140,7 +142,11 @@ class PlaybackService : MediaSessionService() {
             player.repeatMode = if (last.rest != null) Player.REPEAT_MODE_ALL else when (saved.playbackMode) { PlaybackMode.RepeatOne -> Player.REPEAT_MODE_ONE; PlaybackMode.Repeat -> Player.REPEAT_MODE_ALL; else -> Player.REPEAT_MODE_OFF }
         }
         when (press) {
-            Press.Play -> if (player.playWhenReady && (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)) player.pause() else {
+            Press.Play -> {
+                val plays = player.playWhenReady && (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+                // a switch says what it wants; turned quickly back and forth, the last word counts
+                if (plays == (want ?: !plays)) return
+                if (plays) { player.pause(); saveMoment(); return }
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
                 player.play()

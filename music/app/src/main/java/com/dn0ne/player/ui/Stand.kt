@@ -113,7 +113,7 @@ fun Stand(ui: Ui, position: State<Long>) {
                     onDragStart = { total = 0f; caught = false },
                     onDragEnd = {
                         val far = abs(total) > 72f * px
-                        if (far) { h.click(); if (total < 0) next() else previous() }
+                        if (far) { h.skip(); if (total < 0) next() else previous() }
                         scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) }
                     },
                     onDragCancel = { scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) } },
@@ -200,11 +200,11 @@ private fun Words(t: Track, left: Float, top: Float, wide: Float, high: Float, u
         } ?: styles.last()
     }
     val caps = Type.caps.copy(fontSize = sp(11.5f)); val who = Type.artist.copy(fontSize = sp(20f))
-    val capsAir = bearing(t.record.uppercase(), caps, R.font.inter_semibold).first; val whoAir = bearing(t.who, who, R.font.inter_medium).first
+    val capsAir = bearing(t.record.uppercase(), caps, R.font.dmsans_semibold).first; val whoAir = bearing(t.who, who, R.font.dmsans_medium).first
     Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(with(d) { wide.toDp() }).height(with(d) { high.toDp() })) {
         if (t.album?.isNotBlank() == true) Txt(t.record.uppercase(), caps, Modifier.offset { IntOffset(-capsAir.roundToInt(), 0) }, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Column(Modifier.align(Alignment.CenterStart).offset(y = with(d) { (8f * u).toDp() }), verticalArrangement = Arrangement.spacedBy(with(d) { (8f * u).toDp() })) {
-            val air = bearing(t.name, big, R.font.interdisplay_bold).first
+            val air = bearing(t.name, big, R.font.dmsans_title_bold).first
             Txt(t.name, big, Modifier.offset { IntOffset(-air.roundToInt(), 0) }, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Txt(t.who, who, Modifier.offset { IntOffset(-whoAir.roundToInt(), 0) }, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

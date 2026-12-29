@@ -46,33 +46,33 @@ object Ink {
 /** The one colour of the moment: borrowed from the cover when allowed. */
 val LocalAccent = compositionLocalOf { Ink.Accent }
 
-val Inter = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
+val Text = FontFamily(
+    Font(R.font.dmsans_regular, FontWeight.Normal),
+    Font(R.font.dmsans_medium, FontWeight.Medium),
+    Font(R.font.dmsans_semibold, FontWeight.SemiBold),
 )
 val Display = FontFamily(
-    Font(R.font.interdisplay_semibold, FontWeight.SemiBold),
-    Font(R.font.interdisplay_bold, FontWeight.Bold),
+    Font(R.font.dmsans_title_semibold, FontWeight.SemiBold),
+    Font(R.font.dmsans_title_bold, FontWeight.Bold),
 )
 
 private val tight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
 
 object Type {
     val brand = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 19.sp, letterSpacing = (-0.035).em, color = Ink.White)
-    val word = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, letterSpacing = (-0.032).em)
-    val page = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.03).em, color = Ink.White)
-    val big = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.028).em, color = Ink.White)
-    val meta = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.12.em, color = Ink.Dim, fontFeatureSettings = "tnum")
-    val caps = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp, letterSpacing = 0.14.em, color = Ink.Dim, fontFeatureSettings = "tnum")
-    val act = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = (-0.01).em, color = Ink.White)
-    val title = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 20.sp, letterSpacing = (-0.013).em, color = Ink.White, lineHeightStyle = tight)
-    val sub = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 18.sp, color = Ink.Mute, lineHeightStyle = tight)
-    val artist = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 17.sp, letterSpacing = (-0.01).em, color = Ink.Mute)
-    val time = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, color = Ink.Dim, fontFeatureSettings = "tnum")
-    val body = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp, color = Ink.Mute)
-    val setting = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 17.sp, letterSpacing = (-0.012).em, color = Ink.White)
-    val small = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp, color = Ink.Dim)
+    val word = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, letterSpacing = (-0.026).em)
+    val page = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.024).em, color = Ink.White)
+    val big = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 27.sp, lineHeight = 32.sp, letterSpacing = (-0.022).em, color = Ink.White)
+    val meta = TextStyle(fontFamily = Text, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.12.em, color = Ink.Dim, fontFeatureSettings = "tnum")
+    val caps = TextStyle(fontFamily = Text, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp, letterSpacing = 0.14.em, color = Ink.Dim, fontFeatureSettings = "tnum")
+    val act = TextStyle(fontFamily = Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = (-0.01).em, color = Ink.White)
+    val title = TextStyle(fontFamily = Text, fontWeight = FontWeight.Medium, fontSize = 16.5.sp, lineHeight = 20.sp, letterSpacing = (-0.02).em, color = Ink.White, lineHeightStyle = tight)
+    val sub = TextStyle(fontFamily = Text, fontWeight = FontWeight.Normal, fontSize = 14.5.sp, lineHeight = 18.sp, letterSpacing = (-0.012).em, color = Ink.Mute, lineHeightStyle = tight)
+    val artist = TextStyle(fontFamily = Text, fontWeight = FontWeight.Medium, fontSize = 17.5.sp, letterSpacing = (-0.015).em, color = Ink.Mute)
+    val time = TextStyle(fontFamily = Text, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, color = Ink.Dim, fontFeatureSettings = "tnum")
+    val body = TextStyle(fontFamily = Text, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp, color = Ink.Mute)
+    val setting = TextStyle(fontFamily = Text, fontWeight = FontWeight.Normal, fontSize = 17.sp, letterSpacing = (-0.012).em, color = Ink.White)
+    val small = TextStyle(fontFamily = Text, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp, color = Ink.Dim)
 }
 
 /**

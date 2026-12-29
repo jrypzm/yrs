@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the picture holds everything that does not change during a song; only the buttons and the line are real. See Plan in Card.kt -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/card_widget" android:clipToOutline="true" android:layoutDirection="ltr" tools:targetApi="31">
+    <ImageView android:id="@+id/card_picture" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <FrameLayout android:id="@+id/card_track" android:layout_width="match_parent" android:layout_height="16dp" android:layout_gravity="bottom" android:layout_marginLeft="24dp" android:layout_marginRight="24dp" android:layout_marginBottom="20dp">
+      <ProgressBar android:id="@+id/card_line" style="@android:style/Widget.Material.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="16dp" android:minHeight="0dp" android:maxHeight="16dp" android:padding="0dp" android:progressDrawable="@drawable/card_line" android:importantForAccessibility="no" />
+      <ProgressBar android:id="@+id/card_glide_a" android:layout_width="1dp" android:layout_height="2.5dp" android:layout_gravity="center_vertical|left" android:background="@null" android:indeterminate="true" android:indeterminateOnly="false" android:indeterminateDrawable="@drawable/card_glide" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:visibility="gone" android:importantForAccessibility="no" />
+      <ProgressBar android:id="@+id/card_glide_b" android:layout_width="1dp" android:layout_height="2.5dp" android:layout_gravity="center_vertical|left" android:background="@null" android:indeterminate="true" android:indeterminateOnly="false" android:indeterminateDrawable="@drawable/card_glide" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:visibility="gone" android:importantForAccessibility="no" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/card_button" android:layout_width="62dp" android:layout_height="60dp" android:layout_gravity="bottom|right" android:layout_marginBottom="62.0dp" android:contentDescription="@string/play">
+        <ImageView android:id="@+id/card_play" android:layout_width="28.6dp" android:layout_height="34.3dp" android:layout_marginLeft="9.4dp" android:layout_marginTop="12.85dp" android:scaleType="fitXY" android:src="@drawable/card_play" android:importantForAccessibility="no" />
+        <!-- a real switch: it turns under the finger at once, by itself, and only then tells Pearl -->
+        <CheckBox android:id="@+id/card_switch" android:layout_width="match_parent" android:layout_height="match_parent" android:button="@null" android:background="@drawable/card_big_button" android:padding="0dp" android:minWidth="0dp" android:minHeight="0dp" android:visibility="gone" />
+    </FrameLayout>
+</FrameLayout>

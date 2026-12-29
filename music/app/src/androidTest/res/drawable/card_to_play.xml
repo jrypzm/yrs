@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the two bars lean together into the triangle -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="28.6dp" android:height="34.3dp" android:viewportWidth="100" android:viewportHeight="120">
+            <path android:name="one" android:fillColor="#FFFFFFFF" android:pathData="M40 0L60 0L60 120L40 120Z" />
+            <path android:name="two" android:fillColor="#FFFFFFFF" android:pathData="M80 0L100 0L100 120L80 120Z" />
+        </vector>
+    </aapt:attr>
+    <target android:name="one">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="pathData" android:valueFrom="M40 0L60 0L60 120L40 120Z" android:valueTo="M6.5 6L54.45 33.693L54.45 86.307L6.5 114Z" android:valueType="pathType" android:duration="240">
+                <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M0 0C0.65 0 0.35 1 1 1" /></aapt:attr>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+    <target android:name="two">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="pathData" android:valueFrom="M80 0L100 0L100 120L80 120Z" android:valueTo="M52.05 32.307L100 60L100 60L52.05 87.693Z" android:valueType="pathType" android:duration="240">
+                <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M0 0C0.65 0 0.35 1 1 1" /></aapt:attr>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+</animated-vector>

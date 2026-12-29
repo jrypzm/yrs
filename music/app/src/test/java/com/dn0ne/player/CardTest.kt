@@ -76,7 +76,7 @@ class CardTest {
         val on = listOf(R.id.card_glide_a, R.id.card_glide_b).map { v.findViewById<ProgressBar>(it) }.single { it.visibility == View.VISIBLE }
         val line = v.findViewById<ProgressBar>(R.id.card_line); val track = v.findViewById<View>(R.id.card_track)
         assertEquals(track.width, line.max); assertEquals(line.progress, on.left); assertEquals(62f / 187f, on.left.toFloat() / track.width, 0.004f)
-        assertEquals(10f / 187f, on.width.toFloat() / track.width, 0.004f)
+        assertEquals(20f / 187f, on.width.toFloat() / track.width, 0.004f)
         assertTrue(on.indeterminateDrawable is android.graphics.drawable.Animatable)
         assertEquals("on the line, not beside it", line.top + line.height / 2, on.top + on.height / 2)
         // the next piece is always the other one, and takes over where the song is by then
@@ -88,23 +88,28 @@ class CardTest {
         assertEquals(View.GONE, still.findViewById<View>(R.id.card_glide_a).visibility); assertEquals(View.GONE, still.findViewById<View>(R.id.card_glide_b).visibility)
     }
 
-    /** Pause to play and back: the moving one is there once, then the still one again, all in the same place. */
+    /** The switch: it turns by itself, tells Pearl which way, and never turns because it is told what it already shows. */
     @Test fun button() {
-        val p = Plan(364f, 164f); val (now, face) = song("ocean"); val pic = painter.widget(face, p)
-        val v = Widgets.views(ctx, now, pic, p, 7).apply(ctx, FrameLayout(ctx))
-        fun seen() = listOf(R.id.card_play, R.id.card_to_play, R.id.card_to_pause).filter { v.findViewById<View>(it).visibility == View.VISIBLE }
-        assertEquals(listOf(R.id.card_play), seen()); assertTrue(!Widgets.moving(intArrayOf(7)))
-        fun step(playing: Boolean, settle: Boolean = false) = android.widget.RemoteViews(ctx.packageName, R.layout.card_wide).also { r ->
-            Widgets::class.java.declaredMethods.first { it.name == "button" }.apply { isAccessible = true }.invoke(Widgets, ctx, r, playing, 7, settle); r.reapply(ctx, v)
+        for (plan in listOf(Plan(364f, 164f), Plan(364f, 476f))) {
+            val (now, face) = song("ocean"); val pic = painter.widget(face, plan)
+            val v = Widgets.views(ctx, now, pic, plan, 7).apply(ctx, FrameLayout(ctx)); draw(v, plan.w, plan.h, if (plan.wide) "W13-button" else "W14-button-big")
+            val turn = v.findViewById<android.widget.CheckBox>(R.id.card_switch)
+            assertEquals(View.VISIBLE, turn.visibility); assertEquals(View.GONE, v.findViewById<View>(R.id.card_play).visibility)
+            assertTrue(turn.isChecked); assertEquals("Pause", turn.contentDescription)
+            val sent = shadowOf(ctx as android.app.Application); while (sent.nextStartedService != null) Unit
+            turn.performClick(); assertTrue(!turn.isChecked)
+            val told = sent.nextStartedService; assertEquals(Press.Play, pressed(told)); assertEquals(false, com.dn0ne.player.out.wanted(told)); assertEquals(7, com.dn0ne.player.out.from(told))
+            // what the player says back is what it shows: nothing is sent again
+            Widgets.views(ctx, now.copy(playing = false), pic, plan, 7).reapply(ctx, v); assertTrue(!turn.isChecked); assertEquals("Play", turn.contentDescription); assertEquals(null, sent.nextStartedService)
+            // just turned by hand, it does not listen to what the player still reports
+            turn.performClick(); assertTrue(turn.isChecked); while (sent.nextStartedService != null) Unit
+            Widgets.hold(7); Widgets.views(ctx, now.copy(playing = false), pic, plan, 7).reapply(ctx, v); assertTrue("held", turn.isChecked)
+            android.os.SystemClock.setCurrentTimeMillis(System.currentTimeMillis()); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(Widgets.HOLD + 50))
+            Widgets.views(ctx, now.copy(playing = false), pic, plan, 7).reapply(ctx, v); assertTrue("then the truth", !turn.isChecked)
         }
-        step(false); assertEquals(listOf(R.id.card_to_play), seen()); assertTrue(Widgets.moving(intArrayOf(7)))
-        step(false); assertEquals("told twice, moves once", listOf(R.id.card_to_play), seen())
-        step(false, true); assertEquals(listOf(R.id.card_play), seen()); assertTrue(!Widgets.moving(intArrayOf(7)))
-        step(true); assertEquals(listOf(R.id.card_to_pause), seen()); step(false); assertEquals(listOf(R.id.card_to_play), seen())
-        draw(v, 364f, 164f, "W13-button")
-        val a = v.findViewById<View>(R.id.card_play); val b = v.findViewById<ProgressBar>(R.id.card_to_play)
-        assertEquals(listOf(a.left, a.top, a.width, a.height), listOf(b.left, b.top, b.width, b.height))
-        assertTrue(b.indeterminateDrawable is android.graphics.drawable.Animatable)
+        // before the first song there is nothing to switch: it opens Pearl
+        val none = Widgets.views(ctx, null, painter.widget(painter.nobody(), Plan(364f, 164f)), Plan(364f, 164f)).apply(ctx, FrameLayout(ctx))
+        assertEquals(View.GONE, none.findViewById<View>(R.id.card_switch).visibility); assertEquals(View.VISIBLE, none.findViewById<View>(R.id.card_play).visibility)
     }
 
     @Test fun presses() {

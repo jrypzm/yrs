@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the shape, in its place inside the part that can be pressed -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/card_button" android:insetLeft="9.4dp" android:insetTop="12.85dp" android:insetRight="24.00dp" android:insetBottom="12.85dp" />

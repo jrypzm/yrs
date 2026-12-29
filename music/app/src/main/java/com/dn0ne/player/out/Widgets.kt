@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.SizeF
 import android.util.TypedValue
@@ -114,12 +115,13 @@ object Widgets {
         v.setOnClickPendingIntent(android.R.id.background, open(ctx))
         v.setContentDescription(android.R.id.background, if (now == null) "Pearl" else "${now.name}, ${now.who}")
         v.setViewVisibility(R.id.card_track, if (now != null) View.VISIBLE else View.GONE)
-        v.setOnClickPendingIntent(R.id.card_button, if (now != null) press(ctx, Press.Play) else open(ctx))
-        if (now != null) {
-            // everything is told anew, so the button starts at rest
-            shapes.remove(id)
-            tint(v, now.accent); state(ctx, v, now, plan, id)
+        val turns = now != null && Build.VERSION.SDK_INT >= 31
+        if (Build.VERSION.SDK_INT >= 31) {
+            v.setViewVisibility(R.id.card_switch, if (turns) View.VISIBLE else View.GONE); v.setViewVisibility(R.id.card_play, if (turns) View.GONE else View.VISIBLE)
         }
+        if (turns && Build.VERSION.SDK_INT >= 31) v.setOnCheckedChangeResponse(R.id.card_switch, RemoteViews.RemoteResponse.fromPendingIntent(press(ctx, Press.Play, id)))
+        else v.setOnClickPendingIntent(R.id.card_button, if (now != null) press(ctx, Press.Play, id) else open(ctx))
+        if (now != null) { tint(v, now.accent); state(ctx, v, now, plan, id) }
         return v
     }
 
@@ -127,7 +129,7 @@ object Widgets {
 
     /**
      * The line. A widget can't be drawn sixty times a second from here, so from where the song is now a second piece of line
-     * grows on by itself, at the song's own speed, for [GLIDE] seconds. Before that is over the next call starts the next piece,
+     * grows on by itself, at the song's own speed, for up to [GLIDE] seconds. Long before that is over the next call starts the next piece,
      * always on the other of two, because a piece only starts anew when it comes into view.
      */
     private fun line(ctx: Context, v: RemoteViews, now: Now, plan: Plan, id: Int) {
@@ -148,7 +150,7 @@ object Widgets {
     private fun pace(ctx: Context) = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
 
     /** How often the line has to be told where it is. */
-    fun step(ctx: Context) = if (Build.VERSION.SDK_INT >= 31 && pace(ctx) > 0f) GLIDE * 500L else 1_000L
+    fun step(ctx: Context) = if (Build.VERSION.SDK_INT >= 31 && pace(ctx) > 0f) 5_000L else 1_000L
 
     private fun state(ctx: Context, v: RemoteViews, now: Now, plan: Plan, id: Int) {
         button(ctx, v, now.playing, id)
@@ -164,37 +166,21 @@ object Widgets {
         }
     }
 
-    private class Shape(val playing: Boolean, val still: Boolean)
-    private val shapes = ConcurrentHashMap<Int, Shape>()
+    private val held = ConcurrentHashMap<Int, Long>()
 
     /**
-     * Pause and play lean into each other, as in the app. The two that move do so once, the moment they come into view;
-     * [settle] then puts the still one back, so nothing moves again when you only come back to the home screen.
+     * This widget's switch was just turned by hand and already shows what was asked for. Until the player has settled, what it
+     * reports on the way there would only turn it back and forth.
      */
-    private fun button(ctx: Context, v: RemoteViews, playing: Boolean, id: Int, settle: Boolean = false) {
-        val before = shapes[id]
-        val still = settle || before == null || before.playing == playing && before.still || pace(ctx) <= 0f
-        // in the middle of its move it is left alone
-        if (!settle && before != null && before.playing == playing && !before.still) return
-        shapes[id] = Shape(playing, still)
-        v.setImageViewResource(R.id.card_play, if (playing) R.drawable.card_pause else R.drawable.card_play)
-        v.setViewVisibility(R.id.card_play, if (still) View.VISIBLE else View.INVISIBLE)
-        v.setViewVisibility(R.id.card_to_pause, if (!still && playing) View.VISIBLE else View.GONE)
-        v.setViewVisibility(R.id.card_to_play, if (!still && !playing) View.VISIBLE else View.GONE)
-        v.setContentDescription(R.id.card_button, ctx.getString(if (playing) R.string.pause else R.string.play))
-    }
+    fun hold(id: Int) { held[id] = SystemClock.elapsedRealtime() + HOLD }
+    private fun held(id: Int) = (held[id] ?: 0L) > SystemClock.elapsedRealtime()
 
-    /** True while a button still has to be put to rest. */
-    fun moving(ids: IntArray) = ids.any { shapes[it]?.still == false }
-
-    fun settle(ctx: Context, ids: IntArray) {
-        val m = AppWidgetManager.getInstance(ctx) ?: return
-        for ((id, plan) in plans(ctx, ids)) {
-            val s = shapes[id]?.takeIf { !it.still } ?: continue
-            val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
-            button(ctx, v, s.playing, id, settle = true)
-            runCatching { m.partiallyUpdateAppWidget(id, v) }
-        }
+    /** Pause and play. The switch does its own moving, and nothing at all when it is told what it already shows. */
+    private fun button(ctx: Context, v: RemoteViews, playing: Boolean, id: Int) {
+        if (held(id)) return
+        val name = ctx.getString(if (playing) R.string.pause else R.string.play)
+        if (Build.VERSION.SDK_INT >= 31) { v.setCompoundButtonChecked(R.id.card_switch, playing); v.setContentDescription(R.id.card_switch, name) }
+        else { v.setImageViewResource(R.id.card_play, if (playing) R.drawable.card_pause else R.drawable.card_play); v.setContentDescription(R.id.card_button, name) }
     }
 
     /** The line in the song's colour. Before Android 12 a widget could not be told one, and it stays white. */
@@ -206,5 +192,7 @@ object Widgets {
     }
 
     /** Seconds; the same as in card_glide.xml. */
-    private const val GLIDE = 10
+    private const val GLIDE = 20
+    /** Milliseconds a switch turned by hand is left alone. */
+    const val HOLD = 450L
 }
