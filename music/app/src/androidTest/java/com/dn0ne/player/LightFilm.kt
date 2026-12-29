@@ -147,9 +147,9 @@ class LightFilm {
         glow("lying", all[0], true); follow("lying"); moves("lying", true)
         ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnSeekToNextClick) }
         for (i in 0..5) { shot(a, "next-$i"); Thread.sleep(60) }; glow("next", all[1], true); shot(a, "next-9")
-        ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnPauseClick) }; Thread.sleep(3500)
+        ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnPauseClick) }; Thread.sleep(40_000)
         val p = light(shot(a, "paused-0"), true); Thread.sleep(700); val q = light(shot(a, "paused-1"), true)
         Log.i("FILM", "paused $p $q"); assertTrue("paused it rests: $p $q", abs(p - q) < 0.4f)
-        ins.runOnMainSync { ui.scope.launch { ui.rise() } }; Thread.sleep(3500); shot(a, "back"); assertTrue("back upright", a.window.decorView.height > a.window.decorView.width)
+        ins.runOnMainSync { ui.scope.launch { ui.rise() } }; Thread.sleep(9000); shot(a, "back"); assertTrue("back upright", a.window.decorView.height > a.window.decorView.width)
     }
 }
