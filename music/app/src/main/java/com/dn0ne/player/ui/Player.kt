@@ -102,6 +102,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -268,7 +270,7 @@ internal fun Modifier.middle(x: Float, y: Float) = layout { m, c ->
 }
 
 @Composable
-fun PlayerLayer(ui: Ui, position: State<Long>) {
+fun PlayerLayer(ui: Ui, position: State<Long>, sideways: Boolean = false, whole: IntSize = IntSize.Zero) {
     val state by ui.calm.collectAsState()
     var last by remember { mutableStateOf<Track?>(null) }
     state.currentTrack?.let { last = it }
@@ -303,7 +305,9 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
         val range = (stripTop - top).coerceAtLeast(1f)
         val f = { ui.expand.value }
         val sink = { (1f - shown) * stripH }
-        val open by remember { derivedStateOf { ui.expand.value > 0f } }
+        val up by remember { derivedStateOf { ui.expand.value > 0f } }
+        // on its side the player is another picture: see [Side]
+        val open = up && !sideways
 
         fun go(target: Float, v: Float = 0f) {
             scope.launch { ui.expand.animateTo(target, spring(dampingRatio = 0.86f, stiffness = 300f), initialVelocity = v) }
@@ -406,7 +410,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                 Modifier
                     .fillMaxSize()
                     .layout { m, c ->
-                        val k = f()
+                        val k = if (sideways) 0f else f()
                         val s = lerp(artS, at.cover, k).roundToInt()
                         val p = m.measure(Constraints.fixed(s, s))
                         layout(c.maxWidth, c.maxHeight) {
@@ -414,7 +418,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                         }
                     }
                     .graphicsLayer {
-                        val k = f()
+                        val k = if (sideways) 0f else f()
                         shape = RoundedCornerShape((if (at.melts) 7f * (1f - k) else lerp(7f, 12f, k)).coerceAtLeast(0f) * px)
                         clip = true
                         translationX = swipe.value * if (k > 0.5f && !at.melts) 1.4f else 0f
@@ -443,20 +447,23 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
         }
 
         // 2. what the cover becomes: it grows with it, and only inside the rising sheet
-        if (at.melts) {
-            val here = LocalContext.current
-            // made a moment after a song begins, so that it is there when the player opens
-            LaunchedEffect(track.uri, w, hh) { delay(500); Melted.make(here, track, w.roundToInt(), hh.roundToInt(), true) }
+        val here = LocalContext.current
+        // made a moment after a song begins, so that it is there when the player opens
+        LaunchedEffect(track.uri, w, hh, sideways, whole) {
+            delay(500)
+            if (sideways) Melted.make(here, track, whole.width, whole.height, true, true) else if (at.melts) Melted.make(here, track, w.roundToInt(), hh.roundToInt(), true, false)
+        }
+        if (at.melts || sideways) {
             val owner = LocalLifecycleOwner.current
             DisposableEffect(owner) {
                 val look = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) Melted.forget() }
                 owner.lifecycle.addObserver(look); onDispose { owner.lifecycle.removeObserver(look) }
             }
-            if (open) Box(
+            if (open && at.melts) Box(
                 Modifier.fillMaxSize().drawWithContent { clipRect(top = (lerp(stripTop, 0f, f()) + sink()).coerceAtLeast(0f)) { this@drawWithContent.drawContent() } }
             ) {
                 AnimatedContent(
-                    track, contentKey = { it.uri }, label = "melt",
+                    pictured(ui, track, w.roundToInt(), hh.roundToInt(), false), contentKey = { it.uri }, label = "melt",
                     transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(420, 160)) },
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         val v = f(); val s = lerp(artS, w, v) / w
@@ -474,7 +481,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     },
                 ) { t -> Light(t, w.roundToInt(), hh.roundToInt(), true, even = true) }
             }
-            cover()
+            if (at.melts) cover()
         }
 
         // 3. the player: everything but the cover, fading up as the sheet opens
@@ -546,7 +553,15 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
 
         if (!at.melts) cover()
 
-        // 4. the queue opens over the player
+        if (!sideways) Queue(ui)
+    }
+}
+
+/** The queue opens over the player, however the phone is held. */
+@Composable
+internal fun Queue(ui: Ui) {
+    val open by remember { derivedStateOf { ui.expand.value > 0f } }
+    Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(
             open && ui.layer != Layer.None,
             enter = fadeIn(tween(200)) + slideInVertically(spring(0.9f, 380f)) { it / 10 },
@@ -562,7 +577,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
 
 /** Which way it went, for a moment, on the side that was tapped. */
 @Composable
-private fun BoxScope.Way(much: Float, side: Int, free: Boolean = false) {
+internal fun BoxScope.Way(much: Float, side: Int, free: Boolean = false) {
     if (much > 0f) Box(
         Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.5f)
             .graphicsLayer { alpha = much }
@@ -573,12 +588,12 @@ private fun BoxScope.Way(much: Float, side: Int, free: Boolean = false) {
 
 /** A word you can press. [on] is null when there is nothing to switch. */
 @Composable
-private fun Toggle(label: String, on: Boolean?, onClick: () -> Unit) {
+internal fun Toggle(label: String, on: Boolean?, size: TextUnit = Type.act.fontSize, onClick: () -> Unit) {
     val accent = LocalAccent.current
     val c by animateColorAsState(when (on) { null -> Ink.Mute; true -> accent; false -> Ink.Off }, tween(180), label = "toggle")
     val h = rememberHaptics()
     Txt(
-        label, Type.act, color = { c },
+        label, Type.act.copy(fontSize = size), color = { c },
         modifier = Modifier
             .semantics { contentDescription = if (on == null) label else "$label, ${if (on) "on" else "off"}"; role = Role.Button }
             .press { if (on != null) h.switch(!on); onClick() }

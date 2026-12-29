@@ -32,12 +32,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The phone on its side: clear of the camera, and landscape mode from its row in the three dots to the swipe out of it. */
+/** The phone on its side: the words clear of the camera, the picture under it, and landscape mode from its row in the three dots to the swipe out of it. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w891dp-h412dp-land-xxhdpi", application = Application::class)
-class StandTest : Screens() {
-    @Test fun stand() {
+class SideTest : Screens() {
+    @Test fun side() {
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val long = tracks().let { l -> l.mapIndexed { i, t -> if (i == 1) t.copy(title = "Everything In Its Right Place And All The Rooms Between", artist = "The Very Long Name Orchestra") else t } }
@@ -60,30 +60,32 @@ class StandTest : Screens() {
         rule.runOnUiThread { vm.onEvent(PlayerScreenEvent.OnTrackClick(long.first(), Playlist(null, long))) }
         settle(1500); shot("S1-songs")
         rule.onNodeWithContentDescription("Now playing", substring = true).performClick(); settle(1500); shot("S2-player")
+        rule.onAllNodesWithTag("side").assertCountEquals(1)
         rule.onNodeWithContentDescription("Close player").performClick(); settle(1500)
+        rule.onAllNodesWithTag("side").assertCountEquals(0)
 
         rule.onNodeWithContentDescription("More").performClick(); settle(900); shot("S3-menu")
-        rule.onNodeWithText("Landscape mode").performClick(); settle(1200); shot("S4-stand")
+        rule.onNodeWithText("Landscape mode").performClick(); settle(1200); shot("S4-side")
         assertEquals(listOf(Full.Landscape), asked)
-        settle(4000); shot("S5-stand-clean")
+        settle(4000); shot("S5-side-later")
         rule.onAllNodesWithContentDescription("Loved. Remove from Loved").onLast().performClick(); settle(600)
         rule.runOnUiThread { assertTrue(vm.playlists.value.first { it.name == LOVED }.trackList.none { it.uri == long.first().uri }) }
         // sideways: the next song
         val before = vm.playbackState.value.currentTrack
-        rule.onNodeWithTag("stand").performTouchInput { down(Offset(width * .7f, height * .3f)); repeat(10) { moveBy(Offset(-40f, 0f)) }; up() }
-        settle(1500); shot("S6-stand-next")
+        rule.onNodeWithTag("side").performTouchInput { down(Offset(width * .7f, height * .3f)); repeat(10) { moveBy(Offset(-40f, 0f)) }; up() }
+        settle(1500); shot("S6-side-next")
         assertTrue(before != vm.playbackState.value.currentTrack)
         // down: out, and the phone is given back
-        rule.onNodeWithTag("stand").performTouchInput { down(Offset(width * .7f, height * .2f)); repeat(12) { moveBy(Offset(0f, 40f)) }; up() }
-        settle(1200); rule.onAllNodesWithTag("stand").assertCountEquals(0)
+        rule.onNodeWithTag("side").performTouchInput { down(Offset(width * .7f, height * .2f)); repeat(14) { moveBy(Offset(0f, 60f)) }; up() }
+        settle(1200); rule.onAllNodesWithTag("side").assertCountEquals(0)
         assertEquals(listOf(Full.Landscape, Full.Off), asked)
         // from the player's own three dots; back leaves, and the player is still open
         rule.onNodeWithContentDescription("Now playing", substring = true).performClick(); settle(1500)
         rule.onNodeWithContentDescription("Song details").performClick(); settle(1000)
         rule.onNodeWithText("Landscape mode").performClick(); settle(1200)
-        rule.onAllNodesWithTag("stand").assertCountEquals(1)
+        assertEquals(Full.Landscape, asked.last())
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(900)
-        rule.onAllNodesWithTag("stand").assertCountEquals(0)
+        assertEquals(Full.Off, asked.last())
         rule.onNodeWithContentDescription("Close player").assertExists()
     }
 }

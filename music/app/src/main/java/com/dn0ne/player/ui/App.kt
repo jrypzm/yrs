@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -37,6 +39,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,10 +58,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.unit.dp
 import com.dn0ne.player.app.presentation.PlayerViewModel
 import com.dn0ne.player.app.presentation.components.snackbar.SnackbarController
 import kotlinx.coroutines.launch
+
+/** Lets a test on a real phone take the app by the hand. Does nothing otherwise. */
+internal var seen: (Ui) -> Unit = {}
 
 @Composable
 fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: suspend () -> Map<String, Int>) {
@@ -67,7 +75,7 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     val songs = rememberLazyListState()
     val albums = rememberLazyGridState()
     val lists = rememberLazyListState()
-    val ui = remember { Ui(vm, pins, outside, pager, songs, albums, lists, scope) }
+    val ui = remember { Ui(vm, pins, outside, pager, songs, albums, lists, scope).also(seen) }
     val context = LocalContext.current
     val state by ui.calm.collectAsState()
     val useCover by vm.settings.useAlbumArtColor.collectAsState()
@@ -107,10 +115,11 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     val nav = with(d) { WindowInsets.navigationBars.getBottom(d).toDp() }
     val bottom: Dp = if (state.currentTrack != null) 72.dp + nav + 8.dp else nav + 16.dp
 
-    CompositionLocalProvider(LocalAccent provides accent) {
-        Box(Modifier.fillMaxSize().background(Ink.Black)) {
-            Box(
-                Modifier.fillMaxSize().asideOfCamera().nestedScroll(scrolling).pointerInput(Unit) {
+    val pulse = rememberPulse(ui, pacer)
+
+    CompositionLocalProvider(LocalAccent provides accent, LocalPulse provides pulse) {
+        BoxWithConstraints(
+                Modifier.fillMaxSize().background(Ink.Black).nestedScroll(scrolling).pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
                             awaitPointerEvent(PointerEventPass.Initial)
@@ -120,7 +129,15 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
                         }
                     }
                 }
-            ) {
+        ) {
+            val whole = IntSize(constraints.maxWidth, constraints.maxHeight)
+            val sideways = lies(whole, d.density)
+            // on its side and open, the player has the whole screen
+            val alone = remember { mutableStateOf(false) }
+            LaunchedEffect(sideways) {
+                snapshotFlow { sideways && ui.expand.value > 0.5f }.collect { if (it != alone.value) { alone.value = it; outside.hush(it) } }
+            }
+            Box(Modifier.fillMaxSize().asideOfCamera()) {
                 AnimatedContent(
                     ui.page,
                     Modifier.graphicsLayer {
@@ -146,12 +163,18 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
                         Page.Folders -> FoldersPage(ui, bottom, findFolders)
                     }
                 }
-                PlayerLayer(ui, position)
+                PlayerLayer(ui, position, sideways, whole)
+            }
+            val open by remember { derivedStateOf { ui.expand.value > 0f } }
+            if (sideways && open) Side(ui, position, whole)
+            Box(Modifier.fillMaxSize().asideOfCamera()) {
+                if (sideways) Queue(ui)
                 val up by remember { derivedStateOf { ui.expand.value > 0.5f } }
-                if (ui.full == Full.Off) Toast(ui, if (up) nav + (if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 6.dp else 120.dp) else bottom)
+                // beside the words, over the cover
+                if (sideways && up) Box(Modifier.width(with(d) { reach(whole.width, whole.height, true).toDp() }).fillMaxHeight()) { Toast(ui, 10.dp) }
+                else if (ui.full != Full.Focus) Toast(ui, if (up) nav + 120.dp else bottom)
                 Panels(ui)
             }
-            AnimatedVisibility(ui.stand, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) { Stand(ui, position) }
             AnimatedVisibility(ui.focus, enter = fadeIn(tween(240)), exit = fadeOut(tween(260))) { Focus(ui, position) }
         }
     }

@@ -54,6 +54,8 @@ interface Outside {
     fun pace(pace: Pace) {}
     /** The song alone on the screen, with none of the phone's own signs around it. */
     fun full(mode: Full) {}
+    /** The player lies on its side: the phone's own signs step aside, whichever way it was turned. */
+    fun hush(on: Boolean) {}
     /** Is the phone locked, with the song shown over its lock screen? */
     fun locked(): Boolean = false
     fun unlock() {}
@@ -67,7 +69,7 @@ class Ui(
     val songs: LazyListState,
     val albums: LazyGridState,
     val lists: LazyListState,
-    scope: CoroutineScope,
+    val scope: CoroutineScope,
 ) {
     /** Playback without the ticking position, so the whole app is not redrawn twenty times a second. */
     val calm: StateFlow<PlaybackState> = vm.playbackState
@@ -88,6 +90,10 @@ class Ui(
     var stand: Boolean
         get() = full == Full.Landscape
         set(on) { full = if (on) Full.Landscape else Full.Off }
+    /** Where the player stood before landscape mode, to be put back there. */
+    private var before = 1f
+    suspend fun lie() { before = expand.targetValue; stand = true; layer = Layer.None; expand.snapTo(1f) }
+    suspend fun rise() { stand = false; expand.snapTo(before) }
     var focus: Boolean
         get() = full == Full.Focus
         set(on) { full = if (on) Full.Focus else Full.Off }

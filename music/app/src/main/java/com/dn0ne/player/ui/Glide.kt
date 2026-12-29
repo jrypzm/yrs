@@ -57,7 +57,7 @@ internal fun glide(run: Float) = Easing { f ->
  * [moves]: the player is open and there is music. A paused song still shows its whole name once.
  */
 @Composable
-internal fun SongName(name: String, left: Float, base: Float, room: Float, open: Boolean, moves: Boolean, modifier: Modifier = Modifier) {
+internal fun SongName(name: String, left: Float, base: Float, room: Float, open: Boolean, moves: Boolean, modifier: Modifier = Modifier, scale: Float = 1f) {
     if (!ValueAnimator.areAnimatorsEnabled()) {
         // whoever wants nothing to move on this phone gets the name in two lines
         Txt(name, Type.big, modifier.spot(left - bearing(name, Type.big, R.font.dmsans_title_bold).first, base, last = true, room = room), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -66,11 +66,11 @@ internal fun SongName(name: String, left: Float, base: Float, room: Float, open:
     val px = LocalDensity.current.density
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val full = room + 4f * px
-    val set: Pair<TextStyle, TextLayoutResult> = remember(name, room, measurer, LocalDensity.current) {
+    val set: Pair<TextStyle, TextLayoutResult> = remember(name, room, scale, measurer, LocalDensity.current) {
         var size = 30f
         var made: Pair<TextStyle, TextLayoutResult>
         do {
-            val style = Type.big.copy(fontSize = size.sp, textMotion = TextMotion.Animated, textDirection = TextDirection.Content)
+            val style = Type.big.copy(fontSize = (size * scale).sp, textMotion = TextMotion.Animated, textDirection = TextDirection.Content)
             made = style to measurer.measure(name, style, maxLines = 1, softWrap = false); size -= 0.5f
         } while (made.second.size.width > full && size >= 25f)
         made

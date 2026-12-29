@@ -10,6 +10,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import kotlin.math.exp
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.BlendMode
+import android.os.Build
+import android.util.Log
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -266,62 +273,147 @@ private fun Clock(from: Float, to: Float, x: Float) {
 /** Grey would sink into a coloured light; white you can see a little through does not. */
 internal val Soft = Color(0xA6FFFFFF)
 
-/** The middle square of a cover, as everywhere else in the app, and everything that becomes of it below: see [melt]. */
-private fun picture(b: Bitmap, w: Int, high: Int, h: Int, even: Boolean): ImageBitmap {
+/** What a cover becomes: the picture itself, and a small, very soft copy the living light is taken from. */
+internal class Melt(val still: ImageBitmap, val soft: Bitmap, /** What white stands for in the soft copy. */ val most: Float)
+
+/** How far the cover reaches from the edge it starts at. */
+internal fun reach(w: Int, h: Int, side: Boolean) = if (side) min(h, (w * 0.475f).roundToInt()) else min(w, (h * 0.62f).roundToInt())
+
+/** The middle square of a cover, as everywhere else in the app, and everything that becomes of it below, or beside it: see [melt]. */
+private fun picture(b: Bitmap, w: Int, h: Int, even: Boolean, side: Boolean): Melt {
+    val high = reach(w, h, side)
+    val wide = if (side) h else w
     var s = min(b.width, b.height)
     var square = if (b.width == b.height) b else Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s)
-    if (s > w) { square = Bitmap.createScaledBitmap(square, w, w, true); s = w }
-    val p = IntArray(s * s)
+    if (s > wide) { square = Bitmap.createScaledBitmap(square, wide, wide, true); s = wide }
+    var p = IntArray(s * s)
     square.getPixels(p, 0, s, 0, 0, s, s)
-    return Bitmap.createBitmap(melt(p, s, w, high, h, even), w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }.asImageBitmap()
+    if (side) p = turned(p, s, s)
+    var o = melt(p, s, wide, high, if (side) w else h, even, side)
+    if (side) o = turned(o, h, w)
+    val (soft, most) = softly(o, w, h, high, side)
+    return Melt(Bitmap.createBitmap(o, w, h, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }.asImageBitmap(), soft, most)
+}
+
+/** Rows become columns, block by block, which is many times faster than line by line. */
+internal fun turned(p: IntArray, w: Int, h: Int): IntArray {
+    val o = IntArray(p.size)
+    for (y0 in 0 until h step 32) for (x0 in 0 until w step 32)
+        for (y in y0 until min(y0 + 32, h)) for (x in x0 until min(x0 + 32, w)) o[x * h + y] = p[y * w + x]
+    return o
+}
+
+/** The whole picture, small and far out of focus. */
+private fun softly(p: IntArray, w: Int, h: Int, high: Int, side: Boolean): Pair<Bitmap, Float> {
+    val cw = (w * DOTS.toFloat() / high).roundToInt().coerceAtLeast(2); val ch = (h * DOTS.toFloat() / high).roundToInt().coerceAtLeast(2)
+    var a = FloatArray(cw * ch * 3)
+    for (y in 0 until ch) for (x in 0 until cw) {
+        val x0 = x * w / cw; val x1 = (x + 1) * w / cw; val y0 = y * h / ch; val y1 = (y + 1) * h / ch
+        var r = 0; var g = 0; var b = 0; var n = 0
+        for (v in y0 until y1 step 2) for (u in x0 until x1 step 2) { val c = p[v * w + u]; r += c shr 16 and 255; g += c shr 8 and 255; b += c and 255; n++ }
+        val o = (y * cw + x) * 3; a[o] = r.toFloat() / n; a[o + 1] = g.toFloat() / n; a[o + 2] = b.toFloat() / n
+    }
+    val sigma = 9f; val far = 27; val k = FloatArray(far + 1) { exp(-it * it / (2f * sigma * sigma)) }
+    for (across in listOf(true, false)) {
+        val out = FloatArray(a.size); val n = if (across) cw else ch
+        for (y in 0 until ch) for (x in 0 until cw) {
+            var r = 0f; var g = 0f; var b = 0f; var all = 0f
+            for (d in -far..far) {
+                val at = mirror((if (across) x else y) + d, n); val q = (if (across) y * cw + at else at * cw + x) * 3; val m = k[abs(d)]
+                r += a[q] * m; g += a[q + 1] * m; b += a[q + 2] * m; all += m
+            }
+            val o = (y * cw + x) * 3; out[o] = r / all; out[o + 1] = g / all; out[o + 2] = b / all
+        }
+        a = out
+    }
+    // only what lies past the cover is ever asked for. It is dark there, so all 256 steps go to what is really used
+    var most = 1f
+    for (y in 0 until ch) for (x in 0 until cw) if ((if (side) x else y) > 70) for (c in 0..2) most = maxOf(most, a[(y * cw + x) * 3 + c])
+    val k2 = 255f / most
+    fun part(v: Float) = (v * k2 + 0.5f).toInt().coerceIn(0, 255)
+    // where the light cannot be worked out while drawing, it already fades towards the cover here
+    if (Build.VERSION.SDK_INT < 33) for (y in 0 until ch) for (x in 0 until cw) { val m = ease3(((if (side) x else y) - 82f) / 57f); for (c in 0..2) a[(y * cw + x) * 3 + c] *= m }
+    val o = IntArray(cw * ch) { (255 shl 24) or (part(a[it * 3]) shl 16) or (part(a[it * 3 + 1]) shl 8) or part(a[it * 3 + 2]) }
+    return Bitmap.createBitmap(o, cw, ch, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) } to most / 255f
 }
 
 private val dusk = Array(21) { val k = it / 20f; k to Color.Black.copy(alpha = k * k * (3f - 2f * k)) }
 
 /** The last few pictures, so that opening the player or going back a song shows them at once. Emptied when Pearl leaves the screen. */
 internal object Melted {
-    private val kept = object : LinkedHashMap<String, ImageBitmap>(4, 0.75f, true) { override fun removeEldestEntry(e: Map.Entry<String, ImageBitmap>) = size > 3 }
+    private val kept = object : LinkedHashMap<String, Melt>(4, 0.75f, true) { override fun removeEldestEntry(e: Map.Entry<String, Melt>) = size > 3 }
     private val one = Mutex()
-    private fun key(t: Track, w: Int, h: Int, even: Boolean) = "${t.art.song}#${t.art.changed}#$w#$h#$even"
-    fun get(t: Track, w: Int, h: Int, even: Boolean): ImageBitmap? = synchronized(kept) { kept[key(t, w, h, even)] }
+    private fun key(t: Track, w: Int, h: Int, even: Boolean, side: Boolean) = "${t.art.song}#${t.art.changed}#$w#$h#$even#$side"
+    fun get(t: Track, w: Int, h: Int, even: Boolean, side: Boolean): Melt? = synchronized(kept) { kept[key(t, w, h, even, side)] }
     fun forget() = synchronized(kept) { kept.clear() }
 
     /** One at a time: two at once would only make both late. */
-    suspend fun make(ctx: Context, t: Track, w: Int, h: Int, even: Boolean): ImageBitmap? = get(t, w, h, even) ?: withContext(Dispatchers.IO) {
+    suspend fun make(ctx: Context, t: Track, w: Int, h: Int, even: Boolean, side: Boolean): Melt? = get(t, w, h, even, side) ?: withContext(Dispatchers.IO) {
         one.withLock {
-            get(t, w, h, even) ?: runCatching {
-                val high = min(w, (h * 0.62f).roundToInt())
-                val result = SingletonImageLoader.get(ctx).execute(artRequest(ctx, t.art, min(w, 1440)).allowHardware(false).build())
-                (result as? SuccessResult)?.image?.toBitmap()?.let { picture(it, w, high, h, even) }
-            }.getOrNull()?.also { synchronized(kept) { kept[key(t, w, h, even)] = it } }
+            get(t, w, h, even, side) ?: runCatching {
+                val result = SingletonImageLoader.get(ctx).execute(artRequest(ctx, t.art, min(min(w, h), 1440)).allowHardware(false).build())
+                (result as? SuccessResult)?.image?.toBitmap()?.let { picture(it, w, h, even, side) }
+            }.getOrNull()?.also { synchronized(kept) { kept[key(t, w, h, even, side)] = it } }
         }
     }
 }
 
-/** Paused, the glow dims and waits. [even] is the player's: see [melt]. */
+/** The song whose picture is shown. It changes only when the new picture is whole, and the next song's is made ahead, so one light simply becomes the other. */
 @Composable
-internal fun Light(t: Track, w: Int, h: Int, playing: Boolean, even: Boolean = false) {
+internal fun pictured(ui: Ui, t: Track, w: Int, h: Int, side: Boolean): Track {
+    val ctx = LocalContext.current
+    var shown by remember { mutableStateOf(t) }
+    LaunchedEffect(t.uri, w, h, side) {
+        Melted.make(ctx, t, w, h, true, side)
+        shown = t
+        delay(600)
+        val player = ui.vm.player ?: return@LaunchedEffect
+        val i = player.nextMediaItemIndex
+        if (i < 0 || i >= player.mediaItemCount || i == player.currentMediaItemIndex) return@LaunchedEffect
+        val id = player.getMediaItemAt(i).mediaId
+        ui.vm.playbackState.value.queue.items.firstOrNull { it.track.uri.toString() == id }?.let { Melted.make(ctx, it.track, w, h, true, side) }
+    }
+    return shown
+}
+
+/** The cover and the light it gives. In [Focus] the glow also dims when paused; [even] is the player's, [side] the player's on its side: see [melt]. */
+@Composable
+internal fun Light(t: Track, w: Int, h: Int, playing: Boolean, even: Boolean = false, side: Boolean = false) {
     val ctx = LocalContext.current
     val d = LocalDensity.current
+    val pulse = LocalPulse.current
     // only a very wide screen cuts into the cover
-    val high = min(w, (h * 0.62f).roundToInt())
-    val top = high * (if (even) 0.40f else 0.55f)
-    val picture by produceState(remember(t.uri, w, h) { Melted.get(t, w, h, even) }, t.uri, w, h) { value = Melted.make(ctx, t, w, h, even) }
+    val high = reach(w, h, side)
+    val top = high * (if (side) 0.52f else if (even) 0.40f else 0.55f)
+    val picture by produceState(remember(t.uri, w, h, side) { Melted.get(t, w, h, even, side) }, t.uri, w, h, side) { value = Melted.make(ctx, t, w, h, even, side) }
     // the first time a cover is seen its glow comes up softly, not at once
     val risen by animateFloatAsState(if (picture != null) 1f else 0f, tween(420), label = "risen")
     val dim = remember { Animatable(if (playing) 0f else 1f) }
     LaunchedEffect(playing) { dim.animateTo(if (playing) 0f else 1f, tween(if (playing) 1100 else 700, easing = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f))) }
-    val brush = remember(top, high) { Brush.verticalGradient(*dusk, startY = top, endY = high.toFloat()) }
+    val brush = remember(top, high, side) { if (side) Brush.horizontalGradient(*dusk, startX = top, endX = high.toFloat()) else Brush.verticalGradient(*dusk, startY = top, endY = high.toFloat()) }
     Box(Modifier.fillMaxSize()) {
         val p = picture
         if (p == null || risen < 1f) {
-            Art(t, high, Modifier.size(with(d) { w.toDp() }, with(d) { high.toDp() }))
+            val wide = if (side) high else w; val tall = if (side) h else high
+            Art(t, maxOf(wide, tall), Modifier.size(with(d) { wide.toDp() }, with(d) { tall.toDp() }))
             Box(Modifier.fillMaxSize().drawBehind { drawRect(brush) })
         }
         if (p != null) {
             // dot for dot: nothing is enlarged on the way to the screen
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = risen }.drawBehind { drawImage(p, dstSize = IntSize(p.width, p.height), filterQuality = if (even) FilterQuality.Low else FilterQuality.None) })
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim.value * 0.35f }.drawBehind { drawRect(brush) })
+            val shown = Modifier.fillMaxSize().graphicsLayer { alpha = risen }
+            // made when a graphics chip first asks for it: nothing else can draw the living light
+            val living = remember(p) { lazy(LazyThreadSafetyMode.NONE) { if (Build.VERSION.SDK_INT >= 33) runCatching { Living(p.still.asAndroidBitmap(), p.soft, p.most, high, side).let { it to ShaderBrush(it.shader) } }.onFailure { Log.w("Pearl", "No living light", it) }.getOrNull() else null } }
+            Box(shown.drawBehind {
+                pulse.beat.longValue
+                val alive = if (Build.VERSION.SDK_INT >= 33 && drawContext.canvas.nativeCanvas.isHardwareAccelerated) living.value else null
+                if (Build.VERSION.SDK_INT >= 33 && alive != null) { alive.first.set(pulse, dims = even); drawRect(alive.second) } else {
+                    drawImage(p.still, dstSize = IntSize(p.still.width, p.still.height), filterQuality = if (even) FilterQuality.Low else FilterQuality.None)
+                    // an older Android: the same light, laid over the picture, swelling with the bass
+                    val much = if (Build.VERSION.SDK_INT >= 33) 0f else pulse.live * (0.06f + 0.34f * pulse.bass) * p.most
+                    if (much > 0f) drawImage(p.soft.asImageBitmap(), dstSize = IntSize(w, h), alpha = much, filterQuality = FilterQuality.Low, blendMode = BlendMode.Plus)
+                }
+            })
+            if (!even) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim.value * 0.35f }.drawBehind { drawRect(brush) })
         }
     }
 }

@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
             override fun pickPlaylist() { runCatching { pickList.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl")) } }
             override fun pace(pace: Pace) = setPace(pace)
             override fun full(mode: Full) = setFull(mode)
+            override fun hush(on: Boolean) { quiet = on; bars() }
             override fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
             override fun unlock() = getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this@MainActivity, null)
             override fun askForMusic() { if (hasMusicAccess()) granted = true else ask.launch(musicPermission) }
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
     ) == PackageManager.PERMISSION_GRANTED
 
     private var full = Full.Off
+    private var quiet = false
 
     private fun setFull(mode: Full) {
         full = mode
@@ -208,13 +210,13 @@ class MainActivity : ComponentActivity() {
 
     private fun bars() = WindowCompat.getInsetsController(window, window.decorView).run {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (full != Full.Off) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+        if (full != Full.Off || quiet) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Android may bring its bars back while another window was in front
-        if (hasFocus && full != Full.Off) bars()
+        if (hasFocus && (full != Full.Off || quiet)) bars()
     }
 
     /** Pass the wanted speed on to the screen. At rest there is no wish, and a still picture lets it idle. */

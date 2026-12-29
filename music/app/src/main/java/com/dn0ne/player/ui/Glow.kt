@@ -9,15 +9,16 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.tanh
 
 // how far out of focus each of the soft pictures is, in screen widths. The player goes there in smaller steps and over a longer way
 private val SOFT = floatArrayOf(0.010f, 0.026f, 0.065f, 0.19f)
 private val FINE = floatArrayOf(0.0035f, 0.008f, 0.018f, 0.040f, 0.088f, 0.19f)
 
 private fun ease(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * k * (k * (k * 6f - 15f) + 10f) }
-private fun ease3(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
+internal fun ease3(t: Float): Float { val k = t.coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
 /** Past an edge the picture is seen as in a mirror. */
-private fun mirror(i: Int, n: Int): Int { val p = Math.floorMod(i, 2 * n); return if (p < n) p else 2 * n - 1 - p }
+internal fun mirror(i: Int, n: Int): Int { val p = Math.floorMod(i, 2 * n); return if (p < n) p else 2 * n - 1 - p }
 
 /** Four neighbours and their say, for a place between dots. [soft] rounds everything off, otherwise edges stay crisp. */
 private class Taps(val count: Int, val from: Int, soft: Boolean, at: (Int) -> Float) {
@@ -46,7 +47,9 @@ private fun grey(r: Float, g: Float, b: Float) = 0.213f * r + 0.715f * g + 0.072
  * [even]: for the player, where words lie on the glow. Below the cover only its colour is left, on one even slope of light
  * from the middle of the cover down into black, never so bright that a word could not be read, whatever the cover is.
  */
-internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Boolean = false): IntArray {
+internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Boolean = false, side: Boolean = false): IntArray {
+    // beside the cover there is less room than below it: more of it stays sharp, and the light reaches to the very edge
+    val from = if (side) 0.54f else 0.42f
     val SOFT = if (even) FINE else SOFT
     val N = if (even) 160 else 96                                   // the grid the soft pictures live on
     val cut = (1f - high.toFloat() / w) / 2f                        // a very wide screen shows the middle of it
@@ -86,12 +89,12 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
     val out = IntArray(w * h)
     val rows = Array(4) { FloatArray(w * 3) }; val held = IntArray(4) { -1 }     // the cover's own lines, widened, reused
     val near = FloatArray(N * 3); val far = FloatArray(N * 3)
-    val start = high * (if (even) 0.42f else 0.60f)
+    val start = high * (if (even) from else 0.60f)
     // how light the slope begins, and how much the top gives way to the phone's clock and Pearl's own symbols
     fun mean(from: Int, to: Int): Float { var t = 0f; for (o in from * N until to * N) t += grey(base[o * 3], base[o * 3 + 1], base[o * 3 + 2]); return t / ((to - from) * N) }
     val low = mean(N * 3 / 4, N)
     val first = if (even) low.coerceAtLeast(min(mean(0, N) * 0.55f, 46f)).coerceAtMost(66f) else 0f
-    val top = if (even) min(0.84f, 112f / mean(0, N / 7).coerceAtLeast(1f)) else 1f
+    val top = if (even && !side) min(0.84f, 112f / mean(0, N / 7).coerceAtLeast(1f)) else 1f
     val haze = FloatArray(N * 3)
     // the light goes down along one soft curve from the middle of the cover to the glow: a dark or a bright strip on the way is evened out
     val each = FloatArray(N) { y ->
@@ -106,14 +109,15 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
     }
     var seed = 88172645
     for (y in 0 until h) {
-        val t = (y + 0.5f - start) / (high * (if (even) 1.10f else 1.2f) - start)
+        val t = (y + 0.5f - start) / (high * (if (even) from + 0.68f else 1.2f) - start)
         val level = if (t <= 0f) 0f else if (even) min(t, 1f).pow(1.45f) * SOFT.size else min(t, 1f).let { 1f - (1f - it) * (1f - it) * (1f - 0.35f * it) } * SOFT.size  // 0 sharp, then further and further out
         val lo = level.toInt().coerceAtMost(SOFT.size - 1); val mix = level - lo
-        val slope = if (even) 1f - ease3((y + 0.5f - high * 1.02f) / (h * 0.875f - high * 1.02f)) else 0f
+        val slope = if (even) 1f - ease3((y + 0.5f - high * 1.02f) / (h * (if (side) 1.02f else 0.875f) - high * 1.02f)) else 0f
         val dark = if (even) (if (slope <= 0.0004f) 0f else 1f) else 1f - ease((y + 0.5f - high * 0.62f) / (h * 0.985f - high * 0.62f))
         val shade = if (even) 1f - (1f - top) * (1f - ease3((y + 0.5f) / (high * 0.24f))) else 1f
-        val want = middle + (first - middle) * ease3(((y + 0.5f) / high - 0.42f) / 0.84f)
-        val left = if (even) ease3(((y + 0.5f) / high - 0.50f) / 0.60f) else 0f      // how much only the colour is left
+        val want = middle + (first - middle) * ease3(((y + 0.5f) / high - from) / (if (side) 0.90f else 0.84f))
+        val left = if (even) ease3(((y + 0.5f) / high - from - 0.08f) / 0.61f) else 0f      // how much only the colour is left
+        val calmer = if (side) ease3(((y + 0.5f) / high - 0.80f) / 0.55f) else 0f
         if (dark <= 0f) { out.fill(0xFF000000.toInt(), y * w, h * w); break }
         val rich = if (even) 1f else 1f + 0.18f * t.coerceIn(0f, 1f)
         // the lines this one is made of
@@ -157,7 +161,7 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
         }
         val lift = if (!even || level <= 0f) 1f else {
             var own = 0f; for (j in y * 4..y * 4 + 3) own += calm[deep.i[j]] * deep.k[j]
-            1f + ((want / own.coerceAtLeast(1f)).coerceIn(0.45f, 1.9f) - 1f) * ease3(((y + 0.5f) / high - 0.44f) / 0.46f)
+            1f + ((want / own.coerceAtLeast(1f)).coerceIn(0.45f, 1.9f) - 1f) * ease3(((y + 0.5f) / high - from - 0.02f) / 0.47f)
         }
         for (x in 0 until w) {
             var r = 0f; var g = 0f; var b = 0f
@@ -182,6 +186,11 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
                 var hr = 0f; var hg = 0f; var hb = 0f
                 for (q in x * 4..x * 4 + 3) { val o = wide.i[q] * 3; val m = wide.k[q]; hr += haze[o] * m; hg += haze[o + 1] * m; hb += haze[o + 2] * m }
                 r += (hr - r) * left; g += (hg - g) * left; b += (hb - b) * left
+            }
+            if (calmer > 0f) {
+                // words lie on nearly all of it here: a little darker, and the colours a little deeper
+                val y0 = ((r + g + b) / 3f * 0.8f).coerceAtLeast(0.01f); val y1 = 84f * tanh(y0 / 84f); val more = y1 / y0 * 1.38f
+                r += ((y1 + (r * 0.8f - y0) * more).coerceAtLeast(0f) - r) * calmer; g += ((y1 + (g * 0.8f - y0) * more).coerceAtLeast(0f) - g) * calmer; b += ((y1 + (b * 0.8f - y0) * more).coerceAtLeast(0f) - b) * calmer
             }
             if (shade < 1f) { r *= shade; g *= shade; b *= shade }
             // two throws of a die for each colour: what falls between two steps of brightness is spread so evenly that no step can be seen

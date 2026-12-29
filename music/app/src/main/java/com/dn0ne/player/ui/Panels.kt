@@ -111,6 +111,7 @@ fun BoxScope.Panels(ui: Ui) {
 @Composable
 private fun Menu(ui: Ui) {
     val sort by ui.vm.trackSort.collectAsState()
+    val scope = ui.scope
     val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier.statusBarsPadding().padding(top = 56.dp, end = 16.dp).width(236.dp)
@@ -118,8 +119,8 @@ private fun Menu(ui: Ui) {
     ) {
         MenuRow("Loved") { ui.go(Page.List(LOVED)) }
         MenuRow("Sort by", sortName(sort)) { ui.panel = Panel.Sort }
-        MenuRow("Focus mode") { alone(ui, Full.Focus) }
-        MenuRow("Landscape mode") { alone(ui, Full.Landscape) }
+        MenuRow("Focus mode") { scope.launch { alone(ui, Full.Focus) } }
+        MenuRow("Landscape mode") { scope.launch { alone(ui, Full.Landscape) } }
         MenuRow("Settings") { ui.go(Page.Settings) }
     }
 }
@@ -218,9 +219,9 @@ private fun Fact(name: String, value: String) {
 
 private fun close(ui: Ui) { ui.panel = null }
 
-private fun alone(ui: Ui, mode: Full) {
+private suspend fun alone(ui: Ui, mode: Full) {
     ui.panel = null
-    if (ui.calm.value.currentTrack == null) ui.say("Play a song first") else { ui.full = mode; ui.say("Swipe down to leave") }
+    if (ui.calm.value.currentTrack == null) ui.say("Play a song first") else { if (mode == Full.Landscape) ui.lie() else ui.full = mode; ui.say("Swipe down to leave") }
 }
 
 private fun openAlbum(ui: Ui, album: String?) {
@@ -273,8 +274,8 @@ private fun SheetBody(ui: Ui, p: Panel) {
             Spacer(Modifier.height(10.dp))
             // only from the player's own three dots, not from a song in a list
             if (ui.expand.value > 0f) {
-                SheetRow("Focus mode") { alone(ui, Full.Focus) }
-                SheetRow("Landscape mode") { alone(ui, Full.Landscape) }
+                SheetRow("Focus mode") { ui.scope.launch { alone(ui, Full.Focus) } }
+                SheetRow("Landscape mode") { ui.scope.launch { alone(ui, Full.Landscape) } }
             }
         }
 

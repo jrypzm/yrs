@@ -56,6 +56,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi", application = Application::class)
 abstract class Screens {
+
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val albums = listOf(
