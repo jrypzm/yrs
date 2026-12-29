@@ -286,7 +286,7 @@ fun AddLayer(ui: Ui) {
                     val added = t.uri in inLine
                     SongRow(
                         t, playing = now,
-                        onClick = { if (!now) { h.click(); if (added) ui.vm.unpick(t) else ui.vm.pick(t) } },
+                        onClick = { if (!now) { if (added) ui.vm.unpick(t) else ui.vm.pick(t) } },
                         onLong = { ui.panel = Panel.Song(t) },
                         modifier = Modifier.semantics { stateDescription = if (now) "Playing now" else if (added) "In Up next" else "Not in Up next" },
                     ) {

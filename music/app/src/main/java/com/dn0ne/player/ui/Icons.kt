@@ -92,7 +92,7 @@ fun PlayPause(
                     onPrevious?.let { CustomAccessibilityAction("Previous song") { it(); true } },
                 )
             }
-            .press(shrink = true) { h.click(); onClick() },
+            .press(shrink = true, onDown = { h.down() }) { h.up(!playing); onClick() },
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val u = MARK / 60f * scale * density

@@ -207,7 +207,7 @@ fun SongRow(
         modifier
             .fillMaxWidth()
             .height(if (number != null) 60.dp else 72.dp)
-            .press(onLongClick = { h.hold(); onLong() }) { onClick() }
+            .press(onLongClick = { h.hold(); onLong() }) { h.click(); onClick() }
             .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

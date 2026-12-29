@@ -301,9 +301,9 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
         // sideways: skip, with the thing you dragged following your finger
         val swipe = remember { Animatable(0f) }
         val skip = Modifier.pointerInput(Unit) {
-            var total = 0f
+            var total = 0f; var caught = false
             detectHorizontalDragGestures(
-                onDragStart = { total = 0f },
+                onDragStart = { total = 0f; caught = false },
                 onDragEnd = {
                     val far = abs(total) > 72f * px
                     if (far) { h.click(); if (total < 0) next() else previous() }
@@ -315,6 +315,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                 onDragCancel = { scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) } },
             ) { change, dx ->
                 change.consume(); total += dx
+                if ((abs(total) > 72f * px) != caught) { caught = !caught; h.caught(caught) }
                 scope.launch { swipe.snapTo(total * 0.45f) }
             }
         }
@@ -347,7 +348,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     .graphicsLayer { alpha = (1f - f() * 3.5f).coerceIn(0f, 1f) }
                     .then(skip)
                     .semantics { contentDescription = "Now playing, ${track.name}. Open player" }
-                    .press { go(1f) }
+                    .press { h.click(); go(1f) }
                     .padding(start = 90.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -415,7 +416,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     val mode = state.playbackMode
                     Toggle(if (mode == PlaybackMode.RepeatOne) "Repeat one" else "Repeat", mode != PlaybackMode.Off) { ui.vm.setPlaybackMode(mode.next) }
                 }
-                Heart(loved, Modifier.middle(at.right - half, at.row)) { h.confirm(); ui.vm.toggleLoved(track, playlists) }
+                Heart(loved, Modifier.middle(at.right - half, at.row)) { h.love(!loved); ui.vm.toggleLoved(track, playlists) }
                 var quality by remember { mutableStateOf("") }
                 LaunchedEffect(track.data) { quality = ""; quality = quality(track) }
                 Txt(quality, Type.caps, maxLines = 1, modifier = Modifier.spot((at.left + at.right) / 2f, at.foot, 0.5f))
@@ -430,7 +431,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
         fun jump(way: Int) {
             val player = ui.vm.player ?: return
             val end = (ui.vm.playbackState.value.currentTrack?.duration ?: return).toLong()
-            h.click()
+            h.jump(way)
             // never past the end: that would skip to the next song
             ui.vm.onEvent(PlayerScreenEvent.OnSeekTo((player.currentPosition + way * 2_000L).coerceIn(0L, (end - 500L).coerceAtLeast(0L))))
             side = way
@@ -551,12 +552,12 @@ internal fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Floa
             }
             .pointerInput(dur) {
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> held = (o.x / size.width).coerceIn(0f, 1f); h.tick() },
-                    onDragEnd = { held?.let { seek((it * dur).toLong()) }; held = null; h.tick() },
+                    onDragStart = { o -> held = (o.x / size.width).coerceIn(0f, 1f).also(h::grab) },
+                    onDragEnd = { held?.let { seek((it * dur).toLong()) }; held = null; h.click() },
                     onDragCancel = { held = null },
                 ) { change, dx ->
                     change.consume()
-                    held = ((held ?: 0f) + dx / size.width).coerceIn(0f, 1f)
+                    held = ((held ?: 0f) + dx / size.width).coerceIn(0f, 1f).also(h::slide)
                 }
             }
             .pointerInput(dur) {

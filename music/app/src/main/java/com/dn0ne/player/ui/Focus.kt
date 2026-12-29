@@ -111,11 +111,11 @@ fun Focus(ui: Ui, position: State<Long>) {
     fun jump(way: Int) {
         val player = ui.vm.player ?: return
         val end = (ui.vm.playbackState.value.currentTrack?.duration ?: return).toLong()
-        h.click()
+        h.jump(way)
         ui.vm.onEvent(PlayerScreenEvent.OnSeekTo((player.currentPosition + way * 2_000L).coerceIn(0L, (end - 500L).coerceAtLeast(0L))))
     }
     val love by rememberUpdatedState {
-        h.confirm()
+        h.love(!loved)
         ui.vm.toggleLoved(track, playlists)
         ui.say(if (loved) "Removed from Loved" else "Added to Loved")
     }
@@ -141,16 +141,16 @@ fun Focus(ui: Ui, position: State<Long>) {
                 if (pull.value > 80f * px || v > 900f) leave() else pull.animateTo(0f, spring(0.85f, 420f))
             })
             .pointerInput(Unit) {
-                var total = 0f
+                var total = 0f; var caught = false
                 detectHorizontalDragGestures(
-                    onDragStart = { total = 0f },
+                    onDragStart = { total = 0f; caught = false },
                     onDragEnd = {
                         val far = abs(total) > 72f * px
                         if (far) { h.click(); if (total < 0) next() else previous() }
                         scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) }
                     },
                     onDragCancel = { scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) } },
-                ) { change, dx -> change.consume(); total += dx; scope.launch { swipe.snapTo(total * 0.3f) } }
+                ) { change, dx -> change.consume(); total += dx; if ((abs(total) > 72f * px) != caught) { caught = !caught; h.caught(caught) }; scope.launch { swipe.snapTo(total * 0.3f) } }
             }
             // twice for two seconds, long to love: anywhere that is not a button
             .pointerInput(Unit) {

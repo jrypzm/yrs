@@ -1,17 +1,16 @@
 // Pearl: modified from Lotus by dn0ne (GPL-3.0). The look: black, white and one colour.
 package com.dn0ne.player.ui
 
-import android.os.Build
-import android.view.HapticFeedbackConstants
-import android.view.View
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -19,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -77,23 +75,8 @@ object Type {
     val small = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp, color = Ink.Dim)
 }
 
-/** Small, honest taps of the motor: a tick for moves, a click for choices, a thud for big ones. */
-class Haptics(private val view: View) {
-    private fun go(id: Int) { view.performHapticFeedback(id) }
-    fun tick() = go(HapticFeedbackConstants.CLOCK_TICK)
-    fun click() = go(HapticFeedbackConstants.VIRTUAL_KEY)
-    fun hold() = go(HapticFeedbackConstants.LONG_PRESS)
-    fun confirm() = go(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
-}
-
-@Composable
-fun rememberHaptics(): Haptics {
-    val view = LocalView.current
-    return remember(view) { Haptics(view) }
-}
-
 /**
- * The only touch feedback in the app: the thing you press softens and, for icons,
+ * The only touch feedback you see: the thing you press softens and, for icons,
  * gives a little. No ripples, no grey boxes.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -101,10 +84,12 @@ fun Modifier.press(
     shrink: Boolean = false,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    onDown: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    if (onDown != null) LaunchedEffect(source) { source.interactions.collect { if (it is PressInteraction.Press) onDown() } }
     val k by animateFloatAsState(
         if (pressed) 1f else 0f,
         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = if (pressed) 3000f else 500f),

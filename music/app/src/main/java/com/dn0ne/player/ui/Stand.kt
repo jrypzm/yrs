@@ -108,16 +108,16 @@ fun Stand(ui: Ui, position: State<Long>) {
                 if (pull.value > 80f * px || v > 900f) leave() else pull.animateTo(0f, spring(0.85f, 420f))
             })
             .pointerInput(Unit) {
-                var total = 0f
+                var total = 0f; var caught = false
                 detectHorizontalDragGestures(
-                    onDragStart = { total = 0f },
+                    onDragStart = { total = 0f; caught = false },
                     onDragEnd = {
                         val far = abs(total) > 72f * px
                         if (far) { h.click(); if (total < 0) next() else previous() }
                         scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) }
                     },
                     onDragCancel = { scope.launch { swipe.animateTo(0f, spring(0.75f, 420f)) } },
-                ) { change, dx -> change.consume(); total += dx; scope.launch { swipe.snapTo(total * 0.3f) } }
+                ) { change, dx -> change.consume(); total += dx; if ((abs(total) > 72f * px) != caught) { caught = !caught; h.caught(caught) }; scope.launch { swipe.snapTo(total * 0.3f) } }
             }
     ) {
         val w = constraints.maxWidth.toFloat(); val hh = constraints.maxHeight.toFloat()
@@ -152,8 +152,8 @@ fun Stand(ui: Ui, position: State<Long>) {
                         detectTapGestures(onDoubleTap = { o ->
                             val player = ui.vm.player ?: return@detectTapGestures
                             val end = (ui.vm.playbackState.value.currentTrack?.duration ?: return@detectTapGestures).toLong()
-                            h.click()
                             val way = if (o.x < size.width / 2f) -1 else 1
+                            h.jump(way)
                             ui.vm.onEvent(PlayerScreenEvent.OnSeekTo((player.currentPosition + way * 2_000L).coerceIn(0L, (end - 500L).coerceAtLeast(0L))))
                         })
                     }
@@ -175,7 +175,7 @@ fun Stand(ui: Ui, position: State<Long>) {
                 state.isPlaying, 76.dp, 24.dp, Modifier.offset { IntOffset((left - 24f * px).roundToInt(), (mark - 38f * px).roundToInt()) },
                 scale = 1.45f * tall / px / 412f, fromLeft = true, onNext = ::next, onPrevious = ::previous,
             ) { toggle() }
-            Heart(loved, Modifier.middle(right - MARK / 2f * px, mark)) { h.confirm(); ui.vm.toggleLoved(track, playlists) }
+            Heart(loved, Modifier.middle(right - MARK / 2f * px, mark)) { h.love(!loved); ui.vm.toggleLoved(track, playlists) }
             Timeline(position, track.duration.toLong(), left, right, line, bottom, Type.time.copy(fontSize = size(15f))) { ui.vm.onEvent(PlayerScreenEvent.OnSeekTo(it)) }
             var quality by remember { mutableStateOf("") }
             LaunchedEffect(track.data) { quality = ""; quality = quality(track) }
