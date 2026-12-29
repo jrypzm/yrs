@@ -105,7 +105,7 @@ class LightFilm {
         kotlinx.coroutines.runBlocking {
             for ((t, side) in listOf(all[1] to true, all[0] to true, all[0] to false)) {
                 val t0 = System.nanoTime(); com.dn0ne.player.ui.Melted.make(ctx, t, if (side) big.height else big.width, if (side) big.width else big.height, true, side)
-                Log.i("FILM", "made ${t.name} on its side $side in ${(System.nanoTime() - t0) / 1_000_000} ms")
+                Log.i("FILM", "made ${t.title} on its side $side in ${(System.nanoTime() - t0) / 1_000_000} ms")
             }
         }
         ins.runOnMainSync { ui.scope.launch { ui.expand.snapTo(1f) } }; Thread.sleep(4000)
