@@ -136,7 +136,7 @@ class Front(
         val ids = Widgets.ids(ctx)
         if (ids.isNotEmpty()) {
             if (same) Widgets.touch(ctx, n, ids)
-            if (shown != key(n)) { shown = key(n); scope.launch(Dispatchers.IO) { Widgets.draw(ctx, now, ids) } }
+            if (shown != key(n)) { shown = key(n); scope.launch(Dispatchers.IO) { Widgets.busy().let { if (it > 0) delay(it + 60) }; Widgets.draw(ctx, now, ids) } }
         }
         hand.removeCallbacks(walk)
         if (n.playing) hand.postDelayed(walk, Widgets.step(ctx))

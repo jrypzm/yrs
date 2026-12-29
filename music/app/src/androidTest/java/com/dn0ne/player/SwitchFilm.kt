@@ -84,7 +84,9 @@ class SwitchFilm {
         for ((i, f) in films) {
             val up = i % 2 == 0       // it begins as pause: the first press makes it play
             val way = f.map { if (up) it.second else 1f - it.second }
-            assertTrue("new$i ends right: ${way.last()}", way.last() > 0.9f)
+            assertTrue("new$i ends right: ${way.last()}", way.last() > 0.99f)
+            // at twice the time the move takes 480 ms: well before that it must be on its way
+            assertTrue("new$i starts at once: $f", f.first { (t, _) -> t > 420 }.let { if (up) it.second else 1f - it.second } > 0.3f)
             way.zipWithNext().forEach { (p, q) -> assertTrue("new$i never goes back: $way", q >= p - 0.06f) }
         }
     }

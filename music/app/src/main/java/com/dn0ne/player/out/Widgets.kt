@@ -91,7 +91,7 @@ object Widgets {
     /** The same song, and only something small about it: playing or not, how far. Costs next to nothing. */
     fun touch(ctx: Context, now: Now, ids: IntArray = ids(ctx)) {
         val m = AppWidgetManager.getInstance(ctx) ?: return
-        for ((id, plan) in plans(ctx, ids)) {
+        for ((id, plan) in plans(ctx, free(ids))) {
             val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
             state(ctx, v, now, plan, id)
             runCatching { m.partiallyUpdateAppWidget(id, v) }
@@ -159,7 +159,7 @@ object Widgets {
 
     fun move(ctx: Context, now: Now, ids: IntArray) {
         val m = AppWidgetManager.getInstance(ctx) ?: return
-        for ((id, plan) in plans(ctx, ids)) {
+        for ((id, plan) in plans(ctx, free(ids))) {
             val v = RemoteViews(ctx.packageName, if (plan.wide) R.layout.card_wide else R.layout.card_big)
             line(ctx, v, now, plan, id)
             runCatching { m.partiallyUpdateAppWidget(id, v) }
@@ -169,11 +169,15 @@ object Widgets {
     private val held = ConcurrentHashMap<Int, Long>()
 
     /**
-     * This widget's switch was just turned by hand and already shows what was asked for. Until the player has settled, what it
-     * reports on the way there would only turn it back and forth.
+     * This widget's switch was just turned by hand and already shows what was asked for. Until it has come to rest it is told
+     * nothing at all: any news in the middle of its move can cut it short, and what the player reports on the way to playing
+     * would only turn it back and forth.
      */
     fun hold(id: Int) { held[id] = SystemClock.elapsedRealtime() + HOLD }
     private fun held(id: Int) = (held[id] ?: 0L) > SystemClock.elapsedRealtime()
+    private fun free(ids: IntArray) = ids.filterNot { held(it) }.toIntArray()
+    /** How long until everything may be told again. */
+    fun busy(): Long = ((held.values.maxOrNull() ?: 0L) - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
 
     /** Pause and play. The switch does its own moving, and nothing at all when it is told what it already shows. */
     private fun button(ctx: Context, v: RemoteViews, playing: Boolean, id: Int) {
