@@ -1,5 +1,5 @@
 name: Pearl on a real Android
-# Looks at the widget's button on a real Android, frame by frame, and keeps the pictures. Nothing is published.
+# Films the app on a real Android, with its light and its sound, and keeps the pictures. Nothing is published.
 on:
   push:
     paths: [".github/workflows/music-look.yml"]
