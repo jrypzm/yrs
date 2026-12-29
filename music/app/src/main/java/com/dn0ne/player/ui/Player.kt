@@ -3,8 +3,6 @@
 // travels from the strip to the middle of the screen and back, on a spring.
 package com.dn0ne.player.ui
 
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.lifecycle.Lifecycle
@@ -469,14 +467,11 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                         scaleX = s * more; scaleY = s * more
                         translationX = lerp(artX, 0f, v) - (w - w * s) / 2f + pull; translationY = lerp(artY, 0f, v) + sink()
                         alpha = ((v - 0.12f) / 0.5f).coerceIn(0f, 1f)
-                        compositingStrategy = if (v < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                     }.drawWithContent {
                         drawContent()
                         // on its way it is narrower than the sheet: its sides are soft until they meet the edges
                         val soft = ((1f - f()) * 0.9f).coerceIn(0f, 0.34f)
-                        if (soft > 0f) drawRect(
-                            Brush.horizontalGradient(0f to Color.Transparent, soft to Color.Black, 1f - soft to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn,
-                        )
+                        if (soft > 0f) drawRect(Brush.horizontalGradient(0f to Color.Black, soft to Color.Transparent, 1f - soft to Color.Transparent, 1f to Color.Black))
                     },
                 ) { t -> Light(t, w.roundToInt(), hh.roundToInt(), true, even = true) }
             }
@@ -510,7 +505,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                                 CustomAccessibilityAction("Back 2 seconds") { jump(-1); true },
                             )
                         }
-                ) { Way(hint.value, side) }
+                ) { Way(hint.value, side, free = true) }
                 Bar(
                     title = track.record.takeIf { !at.melts && track.album?.isNotBlank() == true }.orEmpty(),
                     ground = if (at.melts) Color.Transparent else Ink.Black,
@@ -570,11 +565,11 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
 
 /** Which way it went, for a moment, on the side that was tapped. */
 @Composable
-private fun BoxScope.Way(much: Float, side: Int) {
+private fun BoxScope.Way(much: Float, side: Int, free: Boolean = false) {
     if (much > 0f) Box(
         Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.5f)
             .graphicsLayer { alpha = much }
-            .background(Brush.horizontalGradient(if (side < 0) listOf(Color(0x99000000), Color.Transparent) else listOf(Color.Transparent, Color(0x99000000)))),
+            .background(if (free) Brush.radialGradient(0f to Color(0x80000000), 0.5f to Color(0x38000000), 1f to Color.Transparent) else Brush.horizontalGradient(if (side < 0) listOf(Color(0x99000000), Color.Transparent) else listOf(Color.Transparent, Color(0x99000000)))),
         contentAlignment = Alignment.Center,
     ) { Txt(if (side < 0) "−2 s" else "+2 s", Type.big) }
 }

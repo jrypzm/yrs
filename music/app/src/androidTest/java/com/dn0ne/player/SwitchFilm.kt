@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.PixelCopy
@@ -39,15 +38,18 @@ class SwitchFilm {
     }
 
     private fun film(a: Activity, of: View, name: String, act: () -> Unit): List<Pair<Long, Float>> {
-        val shots = ArrayList<Pair<Long, Bitmap>>(); val done = CountDownLatch(1); val hand = Handler(Looper.getMainLooper())
+        val shots = ArrayList<Pair<Long, Bitmap>>(); val done = CountDownLatch(1)
         ins.runOnMainSync {
             val at = IntArray(2); of.getLocationInWindow(at); val box = Rect(at[0], at[1], at[0] + of.width, at[1] + of.height)
+            val aside = android.os.HandlerThread("copy").apply { start() }; val copy = Handler(aside.looper)
             val t0 = SystemClock.uptimeMillis(); act()
+            // the screen waits until each picture is taken, so none is missed
             Choreographer.getInstance().postFrameCallback(object : Choreographer.FrameCallback {
                 override fun doFrame(n: Long) {
-                    val b = Bitmap.createBitmap(of.width, of.height, Bitmap.Config.ARGB_8888); val t = SystemClock.uptimeMillis() - t0
-                    PixelCopy.request(a.window, box, b, { r -> if (r == PixelCopy.SUCCESS) shots += t to b
-                        if (t < 900) Choreographer.getInstance().postFrameCallback(this) else done.countDown() }, hand)
+                    val b = Bitmap.createBitmap(of.width, of.height, Bitmap.Config.ARGB_8888); val t = SystemClock.uptimeMillis() - t0; val got = CountDownLatch(1); var ok = false
+                    PixelCopy.request(a.window, box, b, { r -> ok = r == PixelCopy.SUCCESS; got.countDown() }, copy)
+                    got.await(2, TimeUnit.SECONDS); if (ok) shots += t to b
+                    if (t < 1500) Choreographer.getInstance().postFrameCallback(this) else { aside.quitSafely(); done.countDown() }
                 }
             })
         }
@@ -71,11 +73,11 @@ class SwitchFilm {
         Thread.sleep(1200)
         val id = com.dn0ne.player.test.R.id.old_play; val toPlay = old.findViewById<View>(com.dn0ne.player.test.R.id.old_to_play); val toPause = old.findViewById<View>(com.dn0ne.player.test.R.id.old_to_pause); val still = old.findViewById<View>(id)
         fun was(plays: Boolean) { still.visibility = View.INVISIBLE; toPause.visibility = if (plays) View.VISIBLE else View.GONE; toPlay.visibility = if (plays) View.GONE else View.VISIBLE }
-        for (i in 1..4) { film(a, toPlay.takeIf { false } ?: still, "old$i") { was(i % 2 == 0) }; Thread.sleep(400) }
+        for (i in 1..6) { film(a, still, "old$i") { was(i % 2 == 0) }; Thread.sleep(400) }
 
         val turn = card.findViewById<CheckBox>(R.id.card_switch); val l = (5.12f * dp).toInt(); val t = (12.28f * dp).toInt()
         val glass = View(ctx); ins.runOnMainSync { (turn.parent as FrameLayout).addView(glass, FrameLayout.LayoutParams((22.88f * dp).toInt(), (27.44f * dp).toInt()).apply { leftMargin = l; topMargin = t }) }; Thread.sleep(300)
-        val films = (1..4).map { i -> val f = film(a, glass, "new$i") { turn.performClick() }; Thread.sleep(400); i to f }
+        val films = (1..6).map { i -> val f = film(a, glass, "new$i") { turn.performClick() }; Thread.sleep(400); i to f }
         // pressed again in the middle of the move, and told by the player what it shows already
         film(a, glass, "twice") { turn.performClick(); turn.postDelayed({ turn.performClick() }, 110) }
         film(a, glass, "told") { turn.performClick(); val says = Widgets.views(ctx, now.copy(playing = turn.isChecked), pic, plan, 7); turn.postDelayed({ says.reapply(ctx, card) }, 90) }

@@ -90,6 +90,9 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
     val first = if (even) low.coerceAtLeast(min(mean(0, N) * 0.55f, 46f)).coerceAtMost(66f) else 0f
     val top = if (even) min(0.84f, 112f / mean(0, N / 7).coerceAtLeast(1f)) else 1f
     val haze = FloatArray(N * 3)
+    // how light the cover itself is at each height: out of focus it may become calmer, but no lighter than it was there
+    val own = FloatArray(N) { mean((it - 3).coerceAtLeast(0), (it + 4).coerceAtMost(N)) }
+    fun over(p: FloatArray): Float { var t = 0f; for (o in 0 until N) t += grey(p[o * 3], p[o * 3 + 1], p[o * 3 + 2]); return t / N }
     var seed = 88172645
     for (y in 0 until h) {
         val t = (y + 0.5f - start) / (high * 1.2f - start)
@@ -125,6 +128,11 @@ internal fun melt(cover: IntArray, s: Int, w: Int, high: Int, h: Int, even: Bool
             for (o in into.indices) into[o] = p[a + o] * ka + p[b + o] * kb + p[c + o] * kc + p[d + o] * kd
         }
         if (level > 0f) { fold(soft[lo], far); if (!crisp) fold(soft[lo - 1], near) }
+        if (even && level > 0f) {
+            val p = ((y + 0.5f) / high * N - 0.5f).coerceIn(0f, N - 1f); val i = p.toInt().coerceAtMost(N - 2)
+            val most = own[i] + (own[i + 1] - own[i]) * (p - i)
+            for (q in if (crisp) arrayOf(far) else arrayOf(far, near)) { val k = most / over(q).coerceAtLeast(0.5f); if (k < 1f) for (o in q.indices) q[o] *= k }
+        }
         if (left > 0f) {
             fold(soft[SOFT.size - 1], haze)
             var all = 0f
