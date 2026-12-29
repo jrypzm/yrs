@@ -205,7 +205,6 @@ fun Art(track: Track, px: Int, modifier: Modifier = Modifier) {
 private class Spots(
     val cover: Float, val coverX: Float, val coverY: Float, val left: Float, val right: Float,
     val mark: Float, val title: Float, val artist: Float, val line: Float, val times: Float, val words: Float, val row: Float, val foot: Float,
-    val twoLines: Boolean,
     /** Upright, the cover goes from edge to edge and melts into black; the words lie on what is left of it. */
     val melts: Boolean = false,
 )
@@ -224,7 +223,7 @@ private fun spots(w: Float, h: Float, top: Float, nav: Float, px: Float, font: F
         return Spots(
             cover * px, cx * px, y(cy), l * px, r * px,
             mark = y(from + titles / 2f), title = y(from + 18.9f * font), artist = y(artist), line = y(line), times = y(times),
-            words = y(middle + 4.9f * font), row = y(middle), foot = y(area - end), twoLines = gap > 40f * font,
+            words = y(middle + 4.9f * font), row = y(middle), foot = y(area - end),
         )
     }
     if (wide > area) {
@@ -246,7 +245,7 @@ private fun spots(w: Float, h: Float, top: Float, nav: Float, px: Float, font: F
         val y = { v: Float -> top + v * px }
         return Spots(
             w, 0f, 0f, 24f * px, w - 24f * px, mark = y(artist - titles / 2f), title = y(artist - titles + 18.9f * font), artist = y(artist), line = y(line), times = y(times),
-            words = y(middle + 4.9f * font), row = y(middle), foot = y(base), twoLines = true, melts = true,
+            words = y(middle + 4.9f * font), row = y(middle), foot = y(base), melts = true,
         )
     }
     val rest = area - head - titles - clock - row - foot - end
@@ -496,7 +495,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
             ) {
                 // the picture itself can be touched like the cover it was
                 if (at.melts) Box(
-                    Modifier.fillMaxWidth().height(with(d) { (at.title - 58f * px).coerceAtLeast(0f).toDp() })
+                    Modifier.fillMaxWidth().height(with(d) { (at.title - 34f * px).coerceAtLeast(0f).toDp() })
                         .then(skip)
                         .pointerInput(Unit) { detectTapGestures(onDoubleTap = { o -> jump(if (o.x < size.width / 2f) -1 else 1) }) }
                         .semantics {
@@ -513,16 +512,14 @@ fun PlayerLayer(ui: Ui, position: State<Long>) {
                     end = { BarDots("Song details") { ui.panel = Panel.Info(track) } },
                 )
                 val half = MARK / 2f * px
+                val settled by remember { derivedStateOf { f() > 0.99f } }
                 AnimatedContent(
                     track, Modifier.fillMaxSize(), contentKey = { it.uri }, label = "title",
                     transitionSpec = { fadeIn(tween(260, 80)) togetherWith fadeOut(tween(120)) },
                 ) { t ->
                     val room = at.right - at.left - 48f * px
                     Box(Modifier.fillMaxSize()) {
-                        Txt(
-                            t.name, Type.big, maxLines = if (at.twoLines) 2 else 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.spot(at.left - bearing(t.name, Type.big, R.font.dmsans_title_bold).first, at.title, last = true, room = room),
-                        )
+                        SongName(t.name, at.left, at.title, room, open = settled, moves = state.isPlaying && ui.layer == Layer.None)
                         Txt(
                             t.who, if (at.melts) Type.artist.copy(color = Soft) else Type.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.spot(at.left - bearing(t.who, Type.artist, R.font.dmsans_medium).first, at.artist, room = room),
