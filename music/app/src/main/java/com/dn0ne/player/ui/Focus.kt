@@ -98,6 +98,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun Focus(ui: Ui, position: State<Long>) {
@@ -364,9 +365,11 @@ internal fun pictured(ui: Ui, t: Track, w: Int, h: Int, side: Boolean): Track {
     val ctx = LocalContext.current
     var shown by remember { mutableStateOf(t) }
     LaunchedEffect(t.uri, w, h, side) {
-        Melted.make(ctx, t, w, h, true, side)
+        // a slow phone never keeps the old picture for long
+        val made = launch { Melted.make(ctx, t, w, h, true, side) }
+        withTimeoutOrNull(900) { made.join() }
         shown = t
-        delay(600)
+        made.join(); delay(600)
         val player = ui.vm.player ?: return@LaunchedEffect
         val i = player.nextMediaItemIndex
         if (i < 0 || i >= player.mediaItemCount || i == player.currentMediaItemIndex) return@LaunchedEffect

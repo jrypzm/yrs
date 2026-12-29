@@ -143,10 +143,12 @@ half4 main(float2 p) {
       + 0.7 * spot(a, float2(120.0 + 10.0 * sin(time * 0.6), 88.0), 24.0);
     float gain = 1.0 + live * (s * (0.12 + 0.85 * bass) - 0.10);
     float y = max(dot(g, float3(0.3333)), 0.01);
-    float y2 = y * gain;
-    // it grows ever more slowly towards a light the words can still be read on
-    if (y2 > y) y2 = y < 83.0 ? y + (84.0 - y) * (1.0 - exp((y - y2) / (84.0 - y))) : y;
-    g *= y2 / y;
+    // it grows ever more slowly towards a light the words can still be read on. No branch here: any edge in the sum is an edge on the screen
+    float room = 84.0 - y;
+    room = 0.5 * (room + sqrt(room * room + 400.0));
+    float more = y * (gain - 1.0);
+    float over = max(more, 0.0) / room;
+    g *= 1.0 + more / (y * sqrt(1.0 + over * over));
     float3 o = mix(float3(c.rgb) * 255.0, g, m) * (1.0 - m * dim);
     // what falls between two steps of brightness is spread, so no rings show; black stays black
     o += (grain(p) + grain(p + 61.7) - 1.0) * m * clamp(max(o.r, max(o.g, o.b)) / 3.0, 0.0, 1.0);

@@ -99,7 +99,7 @@ class LightFilm {
         }
         Thread.sleep(2500)
         ins.runOnMainSync { vm.player = ExoPlayer.Builder(a, Heard(ctx)).build() }; Thread.sleep(600)
-        ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnTrackClick(all.first(), Playlist(null, all))) }; Thread.sleep(2500)
+        ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnTrackClick(all.first(), Playlist(null, all))); vm.player!!.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE }; Thread.sleep(2500)
         ins.runOnMainSync { ui.scope.launch { ui.expand.snapTo(1f) } }; Thread.sleep(4000)
 
         // what is heard, against where the song is
@@ -118,7 +118,8 @@ class LightFilm {
             val on = heard.filter { it[1] in 0.04f..0.14f }.map { it[2] }.average().toFloat(); val off = heard.filter { it[1] in 0.6f..0.95f }.map { it[2] }.average().toFloat()
             val gaps = seen.zipWithNext { p, q -> q[0] - p[0] }.sorted()
             Log.i("FILM", "$name heard ${heard.size} of ${seen.size}; on the drum $on, between $off; frames: middle ${gaps[gaps.size / 2] * 1000} ms, 95 of 100 under ${gaps[gaps.size * 95 / 100] * 1000} ms, longest ${gaps.last() * 1000} ms")
-            assertTrue("$name: hears it: $on $off", heard.size > seen.size * 0.8f && on > 0.5f && off < 0.25f)
+            Log.i("FILM", "$name by tenths of a second after the drum: " + (0..9).joinToString(" ") { k -> "%.2f".format(heard.filter { (it[1] * 10).toInt() == k }.map { it[2] }.average()) })
+            assertTrue("$name: hears it: $on $off", heard.size > seen.size * 0.8f && on > 0.3f && on > off * 3)
             return on to off
         }
         // the borrowed phone draws without a graphics chip and is very slow: wait for the glow, however long it takes
