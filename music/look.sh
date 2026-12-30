@@ -27,5 +27,18 @@ for w in ("Wait","Allow access to music","Start listening","Continue","Done","Ne
     if m: a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2); break
 PY
 ); echo "tap $T"; [ -n "$T" ] && adb shell input tap $T; sleep 4; snap 2$i; done
+# on its side: a real tap on pause and on play has to reach them, also when the small things have left; then About
+at() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml | python3 -c "
+import re,sys
+s=sys.stdin.read(); m=[x for x in re.findall(r'(?:text|content-desc)=\"([^\"]*)\"[^>]*bounds=\"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]\"',s) if x[0]==sys.argv[1]]
+if m: a,b,c,d=map(int,m[-1][1:]); print((a+c)//2,(b+d)//2)" "$1"; }
+sound() { adb shell dumpsys media_session | grep -A12 "app.years.music" | grep -o "state=[A-Z]*([0-9]*)\|state=[0-9]*" | head -1; }
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 5; snap side1
+{ echo "sideways, before: $(sound)"; T=$(at Pause); echo "pause at $T"; [ -n "$T" ] && adb shell input tap $T; sleep 2; echo "after pause: $(sound)"; snap side2
+  T=$(at Play); echo "play at $T"; [ -n "$T" ] && adb shell input tap $T; sleep 7; echo "after play: $(sound)"; snap side3; [ -n "$T" ] && adb shell input tap $T; sleep 2; echo "pressed again when the small things are gone: $(sound)"; } > film/side.txt 2>&1
+adb shell settings put system user_rotation 0; sleep 3; adb shell input keyevent BACK; sleep 2
+for w in More Settings About; do T=$(at $w); echo "$w at $T" >> film/side.txt; [ -n "$T" ] && adb shell input tap $T; sleep 2; done; snap about
+# a fresh start, filmed
+adb shell am force-stop $P; adb shell input keyevent HOME; sleep 2; (adb shell screenrecord --time-limit 7 /sdcard/open.mp4 &) ; sleep 1.5; adb shell am start -W -n $P/com.dn0ne.player.MainActivity; sleep 8; adb pull /sdcard/open.mp4 film/open.mp4
 adb shell pidof $P > film/release.txt || echo gone > film/release.txt; adb logcat -d -s AndroidRuntime:E >> film/release.txt
 grep -q "^OK" film/rest.txt && grep -q "^OK" film/scroll.txt && grep -q "^OK" film/result.txt
