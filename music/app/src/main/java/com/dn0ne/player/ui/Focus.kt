@@ -390,7 +390,9 @@ private fun Boxed(t: Track, w: Int, h: Int, side: Boolean) {
     val s = (if (side) h * 0.76f else min(w - 48f * px, h - 330f * px)).coerceAtLeast(96f * px)
     val x = if (side) (reach(w, h, true) * 1.08f - s) / 2f else (w - s) / 2f
     val y = if (side) (h - s) / 2f else max((h - 270f * px - s) / 2f, 30f * px)
-    Box(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(with(d) { s.toDp() }).clip(RoundedCornerShape(12.dp))) { Art(t, s.roundToInt(), Modifier.fillMaxSize()) }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(with(d) { s.toDp() }).clip(RoundedCornerShape(12.dp))) { Art(t, s.roundToInt(), Modifier.fillMaxSize()) }
+    }
 }
 
 /** The cover and the light it gives. In [Focus] the glow also dims when paused; [even] is the player's, [side] the player's on its side: see [melt]. */
