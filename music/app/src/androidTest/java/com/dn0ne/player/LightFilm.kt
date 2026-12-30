@@ -11,7 +11,6 @@ import android.view.Choreographer
 import android.view.PixelCopy
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dn0ne.player.app.data.SavedPlayerState
 import com.dn0ne.player.app.data.repository.PlaylistRepository
@@ -100,7 +99,7 @@ class LightFilm {
             a.setContent { MusicApp(vm, Pins(ctx), out) { emptyMap() } }
         }
         Log.i("FILM", "app"); Thread.sleep(2500)
-        ins.runOnMainSync { vm.player = ExoPlayer.Builder(a, Heard(ctx)).build() }; Thread.sleep(600)
+        ins.runOnMainSync { vm.player = player(ctx) }; Thread.sleep(600)
         ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnTrackClick(all.first(), Playlist(null, all))); vm.player!!.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE }; Thread.sleep(2500)
         Log.i("FILM", "plays")
         // made ahead, while nothing else is going on: this phone has to draw everything by hand

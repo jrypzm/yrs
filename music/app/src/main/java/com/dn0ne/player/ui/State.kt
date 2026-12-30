@@ -87,6 +87,11 @@ class Ui(
     val expand = Animatable(0f)
     /** Only the song: on its side, upright, or not at all. */
     var full by mutableStateOf(Full.Off)
+    /** When a finger was last on the screen. */
+    var touched = 0L
+    /** The living light is moving, and takes the timeline along through [tick]: one picture for both. */
+    var lit by mutableStateOf(false)
+    var tick: ((Long) -> Unit)? = null
     var stand: Boolean
         get() = full == Full.Landscape
         set(on) { full = if (on) Full.Landscape else Full.Off }

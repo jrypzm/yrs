@@ -117,6 +117,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -154,7 +155,7 @@ class SmoothClock {
     }
 }
 
-private enum class Line { Hidden, Strip, Open }
+private enum class Line { Hidden, Strip, Open, Lit }
 
 @Composable
 fun rememberPosition(ui: Ui): State<Long> {
@@ -167,15 +168,17 @@ fun rememberPosition(ui: Ui): State<Long> {
                 if (s.isPlaying) clock.report(s.position, now) else out.longValue = clock.hold(s.position, now)
             }
         }
-        // The line creeps: a few pixels a second. Sixty even steps are each a small fraction of a pixel, far finer
-        // than an eye can follow; the hair-thin line on the strip needs fewer. Hidden or paused, nothing is drawn.
+        // The line creeps: a few pixels a second. In the open player it goes along with the light; without the light thirty
+        // steps are plenty, and four for the hair-thin line on the strip. Hidden or paused, nothing is drawn.
         combine(
             ui.calm.map { it.isPlaying }.distinctUntilChanged(),
-            snapshotFlow { if (ui.full != Full.Off) Line.Open else if (ui.layer != Layer.None) Line.Hidden else if (ui.expand.value > 0f) Line.Open else Line.Strip },
+            snapshotFlow { if (ui.full != Full.Off) Line.Open else if (ui.layer != Layer.None) Line.Hidden else if (ui.expand.value > 0f) Line.Open else Line.Strip }.combine(snapshotFlow { ui.lit }) { line, lit -> if (line == Line.Open && lit) Line.Lit else line },
         ) { playing, line -> if (playing) line else Line.Hidden }.distinctUntilChanged().collectLatest { line ->
-            if (line != Line.Hidden) while (true) {
+            if (line == Line.Lit) {
+                try { ui.tick = { now -> out.longValue = clock.frame(now) }; awaitCancellation() } finally { ui.tick = null }
+            } else if (line != Line.Hidden) while (true) {
                 withFrameNanos { now -> out.longValue = clock.frame(now) }
-                delay(if (line == Line.Open) 11L else 60L)
+                delay(if (line == Line.Open) 28L else 235L)
             }
         }
     }

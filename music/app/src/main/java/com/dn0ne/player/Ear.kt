@@ -1,15 +1,20 @@
 // Pearl hears the song it plays: how strong the bass is, at the very moment it leaves the phone.
-// It listens to its own sound on its way out, so it needs no microphone, and only while someone is looking.
+// It listens to its own sound on its way out, so it needs no microphone. That costs a thousandth of one core.
 package com.dn0ne.player
 
 import android.content.Context
+import android.media.AudioTrack
+import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -17,9 +22,6 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 object Ear {
-    /** Is there a glow on the screen that wants to know? */
-    @Volatile var listening = false
-
     private const val KEPT = 1024
     private const val STEP = 60                 // sixty times a second
     private val times = LongArray(KEPT) { Long.MIN_VALUE }
@@ -29,7 +31,7 @@ object Ear {
     private var momentAt = 0L
 
     private var rate = 0; private var channels = 0; private var encoding = C.ENCODING_INVALID
-    private var group = 1; private var held = 0; private var sum = 0f
+    private var every = 1; private var group = 1; private var held = 0; private var sum = 0f
     private var one = 0f; private var two = 0f; private var soft = 0f
     private var energy = 0f; private var counted = 0; private var perStep = 1
     /** The loudest bass of the last while: a quiet song moves the light as much as a loud one. */
@@ -38,8 +40,9 @@ object Ear {
 
     @Synchronized fun format(rate: Int, channels: Int, encoding: Int) {
         this.rate = rate; this.channels = channels; this.encoding = encoding
-        group = (rate / 5000).coerceAtLeast(1)
-        val slow = rate.toFloat() / group
+        every = (rate / 40_000).coerceAtLeast(1)
+        group = (rate / every / 5000).coerceAtLeast(1)
+        val slow = rate.toFloat() / every / group
         soft = 1f - exp(-2f * Math.PI.toFloat() * 150f / slow)
         perStep = (slow / STEP).toInt().coerceAtLeast(1)
         fall = exp(-1f / (STEP * 9f))
@@ -60,7 +63,7 @@ object Ear {
         val frame = size * channels
         val frames = b.remaining() / frame
         var p = b.position()
-        for (i in 0 until frames) {
+        for (i in 0 until frames step every) {
             // the first two channels are enough for the bass
             for (c in 0 until minOf(2, channels)) {
                 val q = p + c * size
@@ -71,7 +74,7 @@ object Ear {
                     else -> b.getFloat(q)
                 }
             }
-            p += frame
+            p += frame * every
             if (++held < group) continue
             val s = sum / (group * minOf(2, channels)); held = 0; sum = 0f
             one += (s - one) * soft; two += (one - two) * soft
@@ -86,7 +89,7 @@ object Ear {
 
     /** 0 to 1, or less than 0 when nothing was heard for this moment. */
     @Synchronized fun level(now: Long): Float {
-        val t = moment + ((now - momentAt) / 1000).coerceIn(0L, 400_000L)
+        val t = moment + ((now - momentAt) / 1000).coerceIn(0L, 1_500_000L)
         var after = -1
         for (k in 1..KEPT) {
             val i = (next - k + KEPT) % KEPT
@@ -103,22 +106,53 @@ object Ear {
     }
 }
 
-/** The way out for the sound, with an ear held to it. Nothing about the sound itself is touched. */
+/**
+ * The way out for the sound, with an ear held to it. Nothing about the sound itself is touched.
+ *
+ * It also lets the phone rest: up to [DEEP] seconds of sound lie ready, and nothing new is taken until only [LOW] are left. So a
+ * song is unpacked in one go every few seconds instead of in crumbs all the time. Pausing and jumping are as quick as ever: what
+ * lies ready is then simply held, or thrown away.
+ */
 @OptIn(UnstableApi::class)
 internal class Listened(out: AudioSink) : ForwardingAudioSink(out) {
     private var pcm = false
-    private var last = Long.MIN_VALUE
+    private var rate = 0; private var frame = 0
+    private var last = Long.MIN_VALUE; private var lastEnds = 0L
+    private var until = Long.MIN_VALUE                          // the sound handed over so far ends here
+    private var filling = true
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
         pcm = inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW
-        if (pcm) Ear.format(inputFormat.sampleRate, inputFormat.channelCount, inputFormat.pcmEncoding)
+        if (pcm) {
+            rate = inputFormat.sampleRate; frame = Util.getPcmFrameSize(inputFormat.pcmEncoding, inputFormat.channelCount)
+            Ear.format(rate, inputFormat.channelCount, inputFormat.pcmEncoding)
+        }
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        if (!pcm) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        val fresh = presentationTimeUs != last
+        // a piece that was begun is always finished
+        if (fresh && !filling) {
+            val at = super.getCurrentPositionUs(false)
+            if (at != AudioSink.CURRENT_POSITION_NOT_SET && until - at > LOW_US) return false
+            filling = true
+        }
         // the same piece may be offered several times before there is room for it
-        if (Ear.listening && pcm && presentationTimeUs != last) { last = presentationTimeUs; Ear.hear(buffer, presentationTimeUs) }
-        return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (fresh) {
+            last = presentationTimeUs; lastEnds = presentationTimeUs + buffer.remaining() / frame * 1_000_000L / rate
+            Ear.hear(buffer, presentationTimeUs)
+        }
+        val taken = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (taken) until = lastEnds else if (until != Long.MIN_VALUE && deep(until)) filling = false
+        return taken
+    }
+
+    /** Full, and not merely slow to begin. */
+    private fun deep(until: Long): Boolean {
+        val at = super.getCurrentPositionUs(false)
+        return at != AudioSink.CURRENT_POSITION_NOT_SET && until - at > LOW_US + 500_000L
     }
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
@@ -127,12 +161,38 @@ internal class Listened(out: AudioSink) : ForwardingAudioSink(out) {
         return us
     }
 
-    override fun flush() { super.flush(); last = Long.MIN_VALUE; Ear.clear() }
-    override fun reset() { super.reset(); last = Long.MIN_VALUE; Ear.clear() }
+    private fun anew() { last = Long.MIN_VALUE; until = Long.MIN_VALUE; filling = true; Ear.clear() }
+    override fun handleDiscontinuity() { super.handleDiscontinuity(); filling = true }
+    override fun flush() { super.flush(); anew() }
+    override fun reset() { super.reset(); anew() }
+
+    companion object { const val DEEP = 8; const val LOW_US = 2_000_000L }
 }
 
 @OptIn(UnstableApi::class)
 internal class Heard(context: Context) : DefaultRenderersFactory(context) {
-    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
-        super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let(::Listened)
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+        Listened(
+            DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioTrackBufferSizeProvider { least, encoding, mode, frame, rate, bits, speed ->
+                    val usual = DefaultAudioSink.AudioTrackBufferSizeProvider.DEFAULT.getBufferSizeInBytes(least, encoding, mode, frame, rate, bits, speed)
+                    // all apps' sound shares one small shelf: very fine recordings get fewer seconds, not more room
+                    if (mode != DefaultAudioSink.OUTPUT_MODE_PCM) usual else maxOf(usual, minOf(Listened.DEEP * rate * frame, SHELF) / frame * frame)
+                }
+                .setAudioTrackProvider { config, attributes, session, ctx ->
+                    DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(config, attributes, session, ctx).also {
+                        // Android would wait until all of it is full; a quarter of a second is plenty to begin with
+                        if (Build.VERSION.SDK_INT >= 31 && it.state == AudioTrack.STATE_INITIALIZED) runCatching { it.setStartThresholdInFrames((it.sampleRate / 4).coerceIn(1, it.bufferCapacityInFrames)) }
+                    }
+                }
+                .build()
+        )
+
+    private companion object { const val SHELF = 1_600_000 }
 }
+
+/** The player, as Pearl always makes it: it wakes the phone only when there is something to do. */
+@OptIn(UnstableApi::class)
+internal fun player(context: Context): ExoPlayer = ExoPlayer.Builder(context, Heard(context)).experimentalSetDynamicSchedulingEnabled(true)
+    // while there is sound Android keeps the phone awake by itself
+    .setWakeMode(C.WAKE_MODE_NONE).build()

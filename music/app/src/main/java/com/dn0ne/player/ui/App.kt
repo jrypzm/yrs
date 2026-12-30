@@ -1,6 +1,7 @@
 // Pearl: modified from Lotus by dn0ne (GPL-3.0). The whole app in one place.
 package com.dn0ne.player.ui
 
+import android.os.SystemClock
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -123,6 +124,7 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
                     awaitPointerEventScope {
                         while (true) {
                             awaitPointerEvent(PointerEventPass.Initial)
+                            ui.touched = SystemClock.uptimeMillis()
                             // up to speed when the finger lands, so the first moment of a scroll is already smooth
                             val calm = ui.panel != null || (ui.expand.value == 0f && (ui.page == Page.Settings || ui.page == Page.Folders))
                             if (calm) pacer.steady() else pacer.fast()

@@ -38,7 +38,7 @@ abstract class PearlWidget : AppWidgetProvider() {
     private fun redraw(context: Context, ids: IntArray) {
         val hold = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { Widgets.draw(context, PlaybackService.running?.front?.now ?: Now.kept(context), ids) } finally { hold.finish() }
+            try { Widgets.draw(context, PlaybackService.running?.front?.now ?: Now.kept(context), ids); PlaybackService.running?.front?.appeared() } finally { hold.finish() }
         }
     }
 }

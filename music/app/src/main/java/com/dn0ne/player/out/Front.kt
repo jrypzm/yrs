@@ -52,7 +52,7 @@ class Front(
     private fun locked() = !power.isInteractive || keys.isKeyguardLocked
 
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { swap(); if (i.action != Intent.ACTION_SCREEN_OFF) step() }
+        override fun onReceive(c: Context, i: Intent) { swap(); if (locked()) hand.removeCallbacks(walk) else if (now?.playing == true) { hand.removeCallbacks(walk); walk.run() } }
     }
 
     /** Locked, with only Pearl's own widget wanted there: the phone's player has to go for that long. */
@@ -139,7 +139,7 @@ class Front(
             if (shown != key(n)) { shown = key(n); scope.launch(Dispatchers.IO) { Widgets.busy().let { if (it > 0) delay(it + 60) }; Widgets.draw(ctx, now, ids) } }
         }
         hand.removeCallbacks(walk)
-        if (n.playing) hand.postDelayed(walk, Widgets.step(ctx))
+        if (n.playing && !locked()) hand.postDelayed(walk, Widgets.step(ctx))
     }
 
     /** A widget's switch was turned: it is left alone for a moment, and then told how things really are. */
@@ -150,7 +150,10 @@ class Front(
 
     private val truth = Runnable { now?.let { n -> Widgets.touch(ctx, if (player.currentMediaItem?.mediaId == n.song) n.live() else n.copy(playing = playing()), Widgets.ids(ctx)) } }
 
-    private val walk = object : Runnable { override fun run() { step(); if (now?.playing == true) hand.postDelayed(this, Widgets.step(ctx)) } }
+    /** A widget was just put on the screen: from now on there is a line to move. */
+    fun appeared() { hand.post { hand.removeCallbacks(walk); if (now?.playing == true && !locked()) hand.postDelayed(walk, Widgets.step(ctx)) } }
+
+    private val walk = object : Runnable { override fun run() { step(); if (now?.playing == true && !locked() && Widgets.ids(ctx).isNotEmpty()) hand.postDelayed(this, Widgets.step(ctx)) } }
 
     /** The line moves on, but only while someone could be looking. */
     private fun step() {

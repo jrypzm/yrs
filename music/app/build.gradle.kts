@@ -12,7 +12,7 @@ val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" 
 
 android {
     namespace = "com.dn0ne.player"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         // its own id, so it installs beside Lotus

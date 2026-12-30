@@ -57,7 +57,7 @@ class PulseTest : Screens() {
             for (i in 0 until (sec * 60).toInt()) {
                 // now and then the phone is late; the light must not leap
                 now += if (i % 97 == 50) 200_000_000L else 16_666_667L
-                p.step(now, playing, level(i / 60f))
+                p.step(now, playing, playing, level(i / 60f))
                 val v = p.bass - was
                 assertTrue("a leap of $v", abs(v) < 0.1f); assertTrue("a jerk of ${v - speed}", abs(v - speed) < 0.05f)
                 speed = v; was = p.bass; seen = maxOf(seen, p.bass)
@@ -66,7 +66,7 @@ class PulseTest : Screens() {
         run(6f, true) { t -> if (t % 0.7f < 0.2f) 1f else 0.05f }
         assertTrue("it does move: $seen", seen > 0.5f); assertTrue(p.live > 0.99f)
         run(5f, false) { 0f }
-        assertEquals(0f, p.live, 0.003f); assertFalse(p.step(now + 16_666_667L, false, 0f)); assertEquals(0f, p.live, 0f)
+        assertEquals(0f, p.live, 0.003f); assertFalse(p.step(now + 16_666_667L, false, false, 0f)); assertEquals(0f, p.live, 0f)
         // never heard: it breathes by itself
         seen = 0f; run(8f, true) { -1f }; assertTrue(seen in 0.3f..0.55f)
     }
@@ -80,7 +80,7 @@ class PulseTest : Screens() {
         repeat(6) { Thread.sleep(700); settle(500) }
         shot("$name-0", 0)
         var now = 1L
-        fun go(sec: Float, level: Float) { rule.runOnUiThread { repeat((sec * 60).toInt()) { now += 16_666_667L; p.step(now, true, level) } }; settle(100) }
+        fun go(sec: Float, level: Float) { rule.runOnUiThread { repeat((sec * 60).toInt()) { now += 16_666_667L; p.step(now, true, true, level) } }; settle(100) }
         go(4f, 0f); shot("$name-1", 0); go(0.6f, 1f); shot("$name-2", 0); go(5f, 0.6f); shot("$name-3", 0)
         val a = android.graphics.BitmapFactory.decodeFile("build/screens/$name-0.png"); val b = android.graphics.BitmapFactory.decodeFile("build/screens/$name-2.png")
         fun sum(m: android.graphics.Bitmap, x: Int, y: Int) = m.getPixel(x, y).let { (it shr 16 and 255) + (it shr 8 and 255) + (it and 255) }

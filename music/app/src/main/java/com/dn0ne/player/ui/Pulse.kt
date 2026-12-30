@@ -2,10 +2,16 @@
 package com.dn0ne.player.ui
 
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,13 +20,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.dn0ne.player.Ear
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -32,23 +43,26 @@ class Pulse {
     val beat = mutableLongStateOf(0L)
     var time = 2f; private set
     var bass = 0f; private set
-    /** 0 paused, 1 playing, and softly from one to the other. */
+    /** 0 still, 1 moving, and softly from one to the other. */
     var live = 0f; private set
-    private var toLive = 0f; private var swell = 0f; private var last = 0L
+    /** 0 while the music plays, 1 when it is paused: then it is darker as well. */
+    var dark = 0f; private set
+    private var toLive = 0f; private var toDark = 0f; private var swell = 0f; private var last = 0L
 
     /** One step. Everything is eased twice, so nothing ever starts, stops or turns with a jerk. False once it has come to rest. */
-    fun step(now: Long, playing: Boolean, heard: Float): Boolean {
+    fun step(now: Long, playing: Boolean, moves: Boolean, heard: Float): Boolean {
         // after a hiccup the light goes on from where it was; it never leaps to catch up
-        val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0f, 0.034f); last = now
-        val want = if (playing) 1f else 0f
-        toLive += (want - toLive) * near(dt, 0.28f); live += (toLive - live) * near(dt, 0.28f)
+        val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0f, 0.05f); last = now
+        toDark += ((if (playing) 0f else 1f) - toDark) * near(dt, 0.28f); dark += (toDark - dark) * near(dt, 0.28f)
+        toLive += ((if (moves) 1f else 0f) - toLive) * near(dt, 0.28f); live += (toLive - live) * near(dt, 0.28f)
         time += dt * live
         // where nothing can be heard it breathes by itself
-        val b = if (!playing) 0f else if (heard < 0f) 0.34f + 0.16f * sin(time * 0.9f) else heard
+        val b = if (!moves) 0f else if (heard < 0f) 0.34f + 0.16f * sin(time * 0.9f) else heard
         swell += (b - swell) * near(dt, if (b > swell) 0.10f else 0.62f)
         bass += (swell - bass) * near(dt, 0.10f)
-        val rests = !playing && live < 0.002f && bass < 0.002f
-        if (rests) { live = 0f; toLive = 0f; bass = 0f; swell = 0f; last = 0L }
+        val wants = if (playing) 0f else 1f
+        val rests = !moves && live < 0.002f && bass < 0.002f && abs(dark - wants) < 0.002f
+        if (rests) { live = 0f; toLive = 0f; dark = wants; toDark = wants; bass = 0f; swell = 0f; last = 0L }
         beat.longValue++
         return !rests
     }
@@ -58,33 +72,56 @@ class Pulse {
 
 val LocalPulse = staticCompositionLocalOf { Pulse() }
 
-/** Runs only while a player is on the screen, once for each picture the screen shows. */
+/** Is the phone told to save its battery? Then the light keeps still. */
+private fun saving(ctx: Context) = callbackFlow {
+    val power = ctx.getSystemService(PowerManager::class.java)
+    val told = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { trySend(power.isPowerSaveMode) } }
+    ContextCompat.registerReceiver(ctx, told, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    trySend(power.isPowerSaveMode)
+    awaitClose { ctx.unregisterReceiver(told) }
+}.distinctUntilChanged()
+
+/** How long after the last touch the light slows its steps, and what the steps are. */
+private const val ALONE = 30_000L
+private const val SIXTY = 16_666_667L
+private const val THIRTY = 33_333_333L
+
+/** Runs only while a player is on the screen. */
 @Composable
 internal fun rememberPulse(ui: Ui, pacer: Pacer): Pulse {
     val pulse = remember { Pulse() }
     val owner = LocalLifecycleOwner.current
+    val ctx = LocalContext.current
     LaunchedEffect(ui, owner) {
-        if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            ui.touched = SystemClock.uptimeMillis()
             try {
                 combine(
                     ui.calm.map { it.isPlaying }.distinctUntilChanged(),
                     snapshotFlow { ui.focus || (ui.expand.value > 0f && ui.layer == Layer.None) }.distinctUntilChanged(),
-                ) { playing, seen -> playing to seen }.collectLatest { (playing, seen) ->
-                    Ear.listening = playing && seen
-                    pulse.waits()
+                    saving(ctx),
+                ) { playing, seen, saves -> Triple(playing, seen, saves) }.collectLatest { (playing, seen, saves) ->
+                    pulse.waits(); ui.lit = false
                     if (!seen) return@collectLatest
-                    var asked = 0L
+                    val moves = playing && !saves && ValueAnimator.areAnimatorsEnabled()
+                    ui.lit = moves
+                    var asked = 0L; var drawn = 0L
                     while (true) {
                         val more = withFrameNanos { now ->
-                            // sixty even steps a second: more would cost battery and look the same on a light this soft
+                            // Sixty even steps a second while someone is there. Left alone it takes thirty: it moves so slowly that
+                            // the eye finds no difference, and the phone does half the work.
+                            val step = if (SystemClock.uptimeMillis() - ui.touched > ALONE) THIRTY else SIXTY
+                            if (now - drawn < step - 4_000_000L) return@withFrameNanos true
+                            drawn = now
                             if (now - asked > 400_000_000L) { asked = now; pacer.steady() }
-                            pulse.step(now, playing, if (playing) Ear.level(now) else 0f)
+                            // the line goes along, in the same picture
+                            ui.tick?.invoke(now)
+                            pulse.step(now, playing, moves, if (moves) Ear.level(now) else 0f)
                         }
                         if (!more) break
                     }
                 }
-            } finally { Ear.listening = false }
+            } finally { ui.lit = false }
         }
     }
     return pulse
@@ -114,7 +151,7 @@ internal class Living(still: Bitmap, soft: Bitmap, most: Float, high: Int, side:
         shader.setFloatUniform("two", 178f + 16f * cos(t * 0.31f), 76f + 16f * cos(t * 0.47f))
         shader.setFloatUniform("three", 120f + 10f * sin(t * 0.6f), 88f)
         shader.setFloatUniform("swell", l * (0.12f + 0.85f * b), l * 0.10f)
-        shader.setFloatUniform("dim", if (dims) 0.32f * (1f - l) else 0f)
+        shader.setFloatUniform("dim", if (dims) 0.32f * p.dark else 0f)
     }
 }
 

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
@@ -53,9 +54,12 @@ class PlaybackService : MediaSessionService() {
     private val keep = object : Runnable {
         override fun run() {
             saveMoment()
-            if (mediaSession?.player?.isPlaying == true) handler.postDelayed(this, KEEP_MS)
+            if (mediaSession?.player?.isPlaying == true) handler.postDelayed(this, keepFor())
         }
     }
+
+    /** With the screen off nobody jumps about, and a pause is remembered at once anyway. */
+    private fun keepFor() = if (getSystemService(PowerManager::class.java).isInteractive) KEEP_MS else 60_000L
 
     private fun saveMoment() {
         val player = mediaSession?.player ?: return
@@ -73,17 +77,17 @@ class PlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this, Heard(this))
-            .setAudioAttributes(audioAttributes, shouldHandleAudioFocus)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
+        val player = player(this).apply {
+            setAudioAttributes(audioAttributes, shouldHandleAudioFocus)
+            setHandleAudioBecomingNoisy(true)
+        }
 
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
                 if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY)) {
                     saveMoment()
                     handler.removeCallbacks(keep)
-                    if (p.isPlaying) { broken = 0; handler.postDelayed(keep, KEEP_MS) }
+                    if (p.isPlaying) { broken = 0; handler.postDelayed(keep, keepFor()) }
                 }
             }
 
@@ -161,6 +165,7 @@ class PlaybackService : MediaSessionService() {
         override fun createNotification(s: MediaSession, b: ImmutableList<CommandButton>, a: MediaNotification.ActionFactory, c: MediaNotification.Provider.Callback) =
             if (front.quiet()) MediaNotification(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, hidden()) else usual.createNotification(s, b, a, c)
         override fun handleCustomCommand(s: MediaSession, action: String, extras: Bundle) = usual.handleCustomCommand(s, action, extras)
+        override fun getNotificationChannelInfo() = usual.notificationChannelInfo
     }
 
     /** Playing needs a sign to Android, but not one that anybody sees: it is no music card, and Pearl may not post others. */
