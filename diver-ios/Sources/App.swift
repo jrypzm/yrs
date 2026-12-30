@@ -37,7 +37,7 @@ final class Screen: UIViewController, UITableViewDataSource, UITableViewDelegate
         super.viewDidLoad(); view.backgroundColor = .black
         word.contentMode = .scaleAspectFit; word.isAccessibilityElement = true; word.accessibilityLabel = "Diver"
         bar.backgroundColor = UIColor(red: 0.067, green: 0.078, blue: 0.094, alpha: 1); bar.layer.cornerRadius = 14; bar.layer.cornerCurve = .continuous
-        field.attributedPlaceholder = NSAttributedString(string: "Search a song, or paste a link", attributes: [.foregroundColor: UIColor(red: 0.44, green: 0.46, blue: 0.50, alpha: 1), .font: Look.font(18)])
+        field.attributedPlaceholder = NSAttributedString(string: "Search anything, or paste a link", attributes: [.foregroundColor: UIColor(red: 0.44, green: 0.46, blue: 0.50, alpha: 1), .font: Look.font(18)])
         field.font = Look.font(18, "Medium"); field.textColor = .white; field.tintColor = Look.blue; field.returnKeyType = .search; field.autocorrectionType = .no; field.autocapitalizationType = .none; field.spellCheckingType = .no; field.keyboardAppearance = .dark; field.delegate = self
         field.addTarget(self, action: #selector(typed), for: .editingChanged); field.addTarget(self, action: #selector(turned), for: [.editingDidBegin, .editingDidEnd])
         cross.setImage(Screen.mark(20) { $0.move(to: CGPoint(x: 4, y: 4)); $0.addLine(to: CGPoint(x: 16, y: 16)); $0.move(to: CGPoint(x: 16, y: 4)); $0.addLine(to: CGPoint(x: 4, y: 16)) }, for: .normal); cross.tintColor = Look.grey; cross.accessibilityLabel = "Clear the search"; cross.isHidden = true; cross.addTarget(self, action: #selector(home), for: .touchUpInside)
@@ -69,7 +69,7 @@ final class Screen: UIViewController, UITableViewDataSource, UITableViewDelegate
     func fill() { open = nil; shown = searching ? found : Jobs.shared.list.map { $0.song }; table.reloadData(); tell() }
     private func tell() {
         let n = Jobs.shared.going; cross.isHidden = (field.text ?? "").isEmpty
-        say.text = n > 0 ? "Downloading \(n) \(n == 1 ? "song" : "songs")" : searching ? note ?? (found.isEmpty ? "Searching" : "Tap a song to download it") : Jobs.shared.list.isEmpty ? "" : "Latest"
+        say.text = n > 0 ? "Downloading \(n)" : searching ? note ?? (found.isEmpty ? "Searching" : "Tap to download") : Jobs.shared.list.isEmpty ? "" : "Latest"
         clear.isHidden = searching || !Jobs.shared.list.contains { $0.state == .done }
     }
     @objc private func moved() { for c in table.visibleCells { (c as? Row)?.look(true) }; tell() }

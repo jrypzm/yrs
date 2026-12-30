@@ -9,7 +9,7 @@ struct Song: Codable, Equatable {
     /// The cover in any size; YouTube cuts it on demand.
     func cover(_ side: Int) -> URL? {
         if let r = art.range(of: "=w\\d+-h\\d+.*$", options: .regularExpression) { return URL(string: art.replacingCharacters(in: r, with: "=w\(side)-h\(side)-l90-rj")) }
-        return URL(string: art)
+        return URL(string: side > 600 && art.contains("ytimg.com") ? "https://i.ytimg.com/vi/\(id)/maxresdefault.jpg" : art.hasPrefix("//") ? "https:" + art : art)
     }
     var file: String {
         let s = (artist.isEmpty ? name : "\(artist) - \(name)").components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|\n\r\t")).joined(separator: " ")
@@ -53,21 +53,60 @@ enum Tube {
 
     // MARK: finding
 
+    /// Everything YouTube has for these words: songs, mixes, podcasts, talks. Songs come first only when they are what was asked for.
     static func search(_ q: String) async throws -> [Song] {
+        async let a = songs(q), b = videos(q)
+        var all: Error?, m: [Song] = [], v: [Song] = []
+        do { m = try await a } catch { all = error }; do { v = try await b } catch { if m.isEmpty { throw all ?? error } }
+        let words = plainly(q).split(separator: " ")
+        // every word of the search is in its name, artist or album
+        let hits = m.filter { let t = plainly("\($0.name) \($0.artist) \($0.album)"); return words.allSatisfy { t.contains($0) } }
+        var out: [Song] = []; for s in hits.prefix(6) + v + m where !out.contains(where: { $0.id == s.id }) { out.append(s) }
+        return out
+    }
+    private static func plainly(_ s: String) -> String { String(s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).map { $0.isLetter || $0.isNumber ? $0 : " " }) }
+
+    private static func videos(_ q: String) async throws -> [Song] {
+        let v = try? await visitor(), head = ["User-Agent": mac, "Origin": "https://www.youtube.com", "Accept-Language": "en-US,en;q=0.9"].merging(v.map { ["X-Goog-Visitor-Id": $0] } ?? [:]) { a, _ in a }
+        // only videos: no channels, no playlists
+        let body: [String: Any] = ["context": ["client": ["clientName": "WEB", "clientVersion": "2.20260708.00.00", "hl": "en", "gl": "US"]], "query": q, "params": "EgIQAQ=="]
+        let j = try await sure { try await ask(line, "https://www.youtube.com/youtubei/v1/search?prettyPrint=false", head, body) }
+        var a: [Song] = []; walk(at(j, "contents") ?? j, ["videoRenderer", "lockupViewModel"]) { if let s = video($0), !a.contains(where: { $0.id == s.id }) { a.append(s) } }
+        return a
+    }
+    /// Something live has no length and no end, so it can't be downloaded and isn't shown.
+    private static func video(_ r: Any) -> Song? {
+        func words(_ k: String) -> String { (at(r, k, "simpleText") as? String) ?? (at(r, k, "runs") as? [Any] ?? []).compactMap { at($0, "text") as? String }.joined() }
+        if let id = at(r, "videoId") as? String, id.count == 11 {
+            let n = seconds(words("lengthText")); guard n > 0 else { return nil }
+            let by = words("ownerText"), pic = (at(r, "thumbnail", "thumbnails") as? [Any])?.last.flatMap { at($0, "url") as? String } ?? ""
+            return Song(id: id, name: words("title"), artist: by.isEmpty ? words("longBylineText") : by, secs: n, art: pic)
+        }
+        // the newer shape YouTube is moving to
+        guard let id = at(r, "contentId") as? String, id.count == 11, let name = at(r, "metadata", "lockupMetadataViewModel", "title", "content") as? String else { return nil }
+        var n = 0; look(at(r, "contentImage") ?? 0) { if n == 0 { n = seconds($0) } }; guard n > 0 else { return nil }
+        let by = at(r, "metadata", "lockupMetadataViewModel", "metadata", "contentMetadataViewModel", "metadataRows", 0, "metadataParts", 0, "text", "content") as? String ?? ""
+        return Song(id: id, name: name, artist: by, secs: n, art: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
+    }
+    private static func look(_ o: Any, _ f: (String) -> Void) { if let s = o as? String { f(s) } else if let d = o as? [String: Any] { d.values.forEach { look($0, f) } } else if let l = o as? [Any] { l.forEach { look($0, f) } } }
+    /// "3:22" or "1:02:33"; anything else is no length.
+    private static func seconds(_ s: String) -> Int { s.range(of: "^\\d+(:\\d\\d)+$", options: .regularExpression) == nil ? 0 : s.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) } }
+
+    private static func songs(_ q: String) async throws -> [Song] {
         let v = try? await visitor()
         let head = ["User-Agent": mac, "Origin": "https://music.youtube.com", "Accept-Language": "en-US,en;q=0.9"].merging(v.map { ["X-Goog-Visitor-Id": $0] } ?? [:]) { a, _ in a }
         let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "yyyyMMdd"
         let j = try await sure { try await ask(line, "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", head, ["context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.\(day.string(from: Date().addingTimeInterval(-3 * 86400))).01.00", "hl": "en", "gl": "US"]], "query": q, "params": "EgWKAQIIAWoMEA4QChADEAQQCRAF"]) }
-        var a: [Song] = []; walk(j) { if let s = song($0), !a.contains(where: { $0.id == s.id }) { a.append(s) } }
+        var a: [Song] = []; walk(j, ["musicResponsiveListItemRenderer"]) { if let s = song($0), !a.contains(where: { $0.id == s.id }) { a.append(s) } }
         return a
     }
     /// A pasted link's song, with its album and square cover if YouTube Music has the very same one.
     static func known(_ id: String) async throws -> Song {
-        let s = try await link(id).1; return (try? await search("\(s.artist) \(s.name)"))?.first { $0.id == id } ?? s
+        let s = try await link(id).1; return (try? await songs("\(s.artist) \(s.name)"))?.first { $0.id == id } ?? s
     }
     /// Every row of the answer, wherever YouTube has put it this month.
-    private static func walk(_ o: Any, _ f: (Any) -> Void) {
-        if let d = o as? [String: Any] { if let r = d["musicResponsiveListItemRenderer"] { f(r) } else { for k in d.keys.sorted() { walk(d[k]!, f) } } } else if let l = o as? [Any] { for x in l { walk(x, f) } }
+    private static func walk(_ o: Any, _ names: [String], _ f: (Any) -> Void) {
+        if let d = o as? [String: Any] { if let n = names.first(where: { d[$0] != nil }) { f(d[n]!) } else { for k in d.keys.sorted() { walk(d[k]!, names, f) } } } else if let l = o as? [Any] { for x in l { walk(x, names, f) } }
     }
     private static func song(_ r: Any) -> Song? {
         func words(_ n: Int) -> [String] { (at(r, "flexColumns", n, "musicResponsiveListItemFlexColumnRenderer", "text", "runs") as? [Any] ?? []).compactMap { at($0, "text") as? String } }

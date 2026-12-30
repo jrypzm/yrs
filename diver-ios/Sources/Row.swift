@@ -47,7 +47,7 @@ final class Row: UITableViewCell {
 
     func look(_ moving: Bool) {
         guard let s = song else { return }
-        var line = [s.artist, s.album].filter { !$0.isEmpty }.joined(separator: ", "), right = s.secs > 0 ? "\(s.secs / 60):" + String(format: "%02d", s.secs % 60) : "", c = Look.quiet, now: CGFloat = 0, deep = false, here = false, dim = false; let was = long; long = false
+        var line = [s.artist, s.album].filter { !$0.isEmpty }.joined(separator: ", "), right = s.secs >= 3600 ? String(format: "%d:%02d:%02d", s.secs / 3600, s.secs / 60 % 60, s.secs % 60) : s.secs > 0 ? String(format: "%d:%02d", s.secs / 60, s.secs % 60) : "", c = Look.quiet, now: CGFloat = 0, deep = false, here = false, dim = false; let was = long; long = false
         if let j = Jobs.shared.job(s.id) {
             switch j.state {
             case .wait: line = "Waiting"; right = ""; deep = true; dim = true

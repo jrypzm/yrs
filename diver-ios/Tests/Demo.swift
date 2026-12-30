@@ -27,8 +27,13 @@ enum Demo {
         s.field.becomeFirstResponder(); await nap(0.8); shot("2-typing", s)
         var t = Date(); s.field.text = "pearls sade"; s.find(0); ok(await until(12) { !s.found.isEmpty }, String(format: "search in %.2f s, %d songs", Date().timeIntervalSince(t), s.found.count))
         if let a = s.found.first { ok(a.name == "Pearls" && a.artist == "Sade" && a.album == "Love Deluxe" && a.secs > 200, "\(a.name) by \(a.artist), \(a.album), \(a.secs) s") }
-        s.field.resignFirstResponder(); await nap(2.5); shot("3-found", s); ok(row(0, s).art.image != nil, "covers in the results"); ok(s.say.text == "Tap a song to download it", "says what to do")
+        s.field.resignFirstResponder(); await nap(2.5); shot("3-found", s); ok(row(0, s).art.image != nil, "covers in the results"); ok(s.say.text == "Tap to download", "says what to do")
         s.field.text = "asdkjhqwelkjhzxcmnb qpwoeiruty zmxncbv"; s.find(0); _ = await until(10) { s.say.text != "Searching" }; say("   for nonsense: \(s.say.text ?? "-"), \(s.found.count) songs")
+        // anything, not only songs
+        for q in ["lofi rain 1 hour", "joe rogan podcast", "steve jobs stanford speech", "tum hi ho", "how to weld steel"] {
+            let t = Date(); let a = (try? await Tube.search(q)) ?? []; ok(a.count > 10, String(format: "%@: %d found in %.2f s", q, a.count, Date().timeIntervalSince(t))); for x in a.prefix(4) { say("   \(x.name.prefix(60)) | \(x.artist) | \(x.album) | \(x.secs) s") }
+        }
+        s.field.text = "lofi rain 1 hour"; s.find(0); _ = await until(12) { s.asked.hasPrefix("lofi") && !s.found.isEmpty && s.found[0].id != "" }; await nap(3); shot("3b-anything", s)
         // a pasted link, and a tap on it
         s.field.text = "https://youtu.be/dQw4w9WgXcQ?si=abc"; t = Date(); s.find(0); ok(await until(15) { s.found.count == 1 && s.found[0].id == rick.id }, String(format: "a pasted link in %.2f s: %@ by %@", Date().timeIntervalSince(t), s.found.first?.name ?? "-", s.found.first?.artist ?? "-"))
         guard !s.found.isEmpty else { return }

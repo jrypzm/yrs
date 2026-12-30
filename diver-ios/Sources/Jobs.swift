@@ -131,7 +131,14 @@ final class Jobs {
     private static let lock = NSLock()
     @discardableResult private func cover(_ s: Song) async -> Data? {
         if let d = try? Data(contentsOf: Jobs.large(s.id)), d.count > 500 { return d }
-        guard let u = s.cover(1200), let d = try? await Tube.sure({ () async throws -> Data in let (d, a) = try await Tube.line.data(from: u); if (a as? HTTPURLResponse)?.statusCode != 200 { throw Tube.Trouble.nothing }; return d }), d.count > 500 else { return nil }
+        // not every video has the large picture; the small one always is there
+        var found: Data?
+        for u in [s.cover(1200), s.cover(300)] {
+            guard found == nil, let u else { continue }
+            let d = try? await Tube.sure { () async throws -> Data in let (d, a) = try await Tube.line.data(from: u); return (a as? HTTPURLResponse)?.statusCode == 200 ? d : Data() }
+            if let d, d.count > 500 { found = d }
+        }
+        guard let d = found else { return nil }
         try? d.write(to: Jobs.large(s.id)); return d
     }
     /// A video's picture is wide; a cover is square.
