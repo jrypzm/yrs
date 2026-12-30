@@ -76,6 +76,9 @@ android {
         }
     }
 
+    // this version of the checker cannot read the newer libraries yet
+    lint { checkReleaseBuilds = false }
+
     buildTypes {
         release {
             isMinifyEnabled = true
