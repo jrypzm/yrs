@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { api: [34, 35], light: ["on", "off"] }
+      matrix: { api: [34, 35], light: ["old", "new", "plain"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -35,4 +35,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "film-${{ matrix.api }}-${{ matrix.light }}", path: film/ }
-# run 1798594153
+# run 1798595745
