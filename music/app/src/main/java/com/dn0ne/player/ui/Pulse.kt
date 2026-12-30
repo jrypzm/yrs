@@ -92,6 +92,9 @@ internal fun rememberPulse(ui: Ui, pacer: Pacer): Pulse {
 /** How many dots of the small, soft copy one side of the cover is. All distances below are in these. */
 internal const val DOTS = 103
 
+/** Only a test ever turns it off. */
+internal var shines = true
+
 /** Drawn by the phone's graphics chip. Left alone, it is the picture it was given. */
 @RequiresApi(33)
 internal class Living(still: Bitmap, soft: Bitmap, most: Float, high: Int, side: Boolean) {

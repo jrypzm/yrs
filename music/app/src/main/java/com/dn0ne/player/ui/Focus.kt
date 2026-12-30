@@ -408,7 +408,7 @@ internal fun Light(t: Track, w: Int, h: Int, playing: Boolean, even: Boolean = f
             val living = remember(p) { lazy(LazyThreadSafetyMode.NONE) { if (Build.VERSION.SDK_INT >= 33) runCatching { Living(p.still.asAndroidBitmap(), p.soft, p.most, high, side).let { it to ShaderBrush(it.shader) } }.onFailure { Log.w("Pearl", "No living light", it) }.getOrNull() else null } }
             Box(shown.drawBehind {
                 pulse.beat.longValue
-                val alive = if (Build.VERSION.SDK_INT >= 33 && drawContext.canvas.nativeCanvas.isHardwareAccelerated) living.value else null
+                val alive = if (shines && Build.VERSION.SDK_INT >= 33 && drawContext.canvas.nativeCanvas.isHardwareAccelerated) living.value else null
                 if (Build.VERSION.SDK_INT >= 33 && alive != null) { alive.first.set(pulse, dims = even); drawRect(alive.second) } else {
                     drawImage(p.still, dstSize = IntSize(p.still.width, p.still.height), filterQuality = if (even) FilterQuality.Low else FilterQuality.None)
                     // an older Android: the same light, laid over the picture, swelling with the bass
