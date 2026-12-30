@@ -61,6 +61,15 @@ enum Demo {
         }
         // one YouTube doesn't give
         Jobs.shared.get(Song(id: "aaaaaaaaaaa", name: "No such song", artist: "Nobody")); ok(await until(25) { if case .wrong = Jobs.shared.job("aaaaaaaaaaa")?.state { return true }; return false }, "a song that isn't there says so: \(row(0, s).who.text ?? "")"); shot("9-wrong", s); Jobs.shared.delete("aaaaaaaaaaa")
+        // ten at once, over one line each, over four each, and as Diver decides
+        if let l = Tube.ready(rick.id) {
+            for round in 0 ..< 2 { for f in [1, 2, 4, nil] as [Int?] {
+                Tube.force = f; let t = Date(); for n in 0 ..< 10 { var x = rick; x.id = "TEN\(round)\(f ?? 9)0000\(10 + n)"; Tube.pretend(x.id, l); Jobs.shared.get(x) }
+                _ = await until(60) { Jobs.shared.going == 0 }; say(String(format: "   ten at once, %@: %.2f s", f.map { "\($0) lines each" } ?? "as Diver decides", Date().timeIntervalSince(t))); for j in Jobs.shared.all { Jobs.shared.delete(j.song.id) }
+            } }
+            for f in [1, 2, 4, nil] as [Int?] { Tube.force = f; let u = FileManager.default.temporaryDirectory.appendingPathComponent("o.part"); var a: [Double] = []; for _ in 0 ..< 8 { Tube.pretend(rick.id, l); let t = Date(); _ = try? await Tube.fetch(rick.id, to: u, part: { _ in }); a.append(Date().timeIntervalSince(t)) }; a.sort(); say(String(format: "   one alone, %@: %.2f s, slowest %.2f s", f.map { "\($0) lines" } ?? "as Diver decides", a[4], a[7])) }
+            Tube.force = nil
+        }
         // a long one: large, in pieces, stopped in the middle, and gone on with
         if let big = Tube.largest {
             func sum(_ u: URL) -> String { (try? Data(contentsOf: u, options: .mappedIfSafe)).map { SHA256.hash(data: $0).prefix(6).map { String(format: "%02x", $0) }.joined() } ?? "-" }

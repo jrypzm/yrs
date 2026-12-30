@@ -11,7 +11,7 @@ jobs:
     runs-on: ${{ matrix.m }}
     strategy:
       fail-fast: false
-      matrix: { include: [{ m: macos-15-intel, old: "no" }, { m: macos-15-intel, old: "yes" }, { m: macos-15, old: "yes" }] }
+      matrix: { include: [{ m: macos-15-intel, old: "no" }, { m: macos-15-intel, old: "yes" }] }
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

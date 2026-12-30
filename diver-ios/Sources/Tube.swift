@@ -139,7 +139,7 @@ enum Tube {
     static func ready(_ id: String) -> Link? { lock.lock(); defer { lock.unlock() }; return kept[id].flatMap { $0.good ? $0 : nil } }
     static func forget(_ id: String) { keep(id, nil) }
     #if DEMO
-    static var trouble: [String] = [], largest: Link?
+    static var trouble: [String] = [], largest: Link?, force: Int?
     /// The same link under another number: many songs for the tests, though YouTube gives test machines only one.
     static func pretend(_ id: String, _ l: Link) { keep(id, l) }
     #endif
@@ -189,7 +189,12 @@ enum Tube {
     /// The song in pieces, several at a time. Asked for more than some eleven megabytes at once, YouTube slows down to a trickle, so no piece
     /// is larger than four. What has come is written down: broken off, or closed, a long one goes on where it was.
     private static func load(_ l: Link, _ file: URL, _ part: @escaping (Double) -> Void) async throws -> Int {
-        let fm = FileManager.default, map = file.appendingPathExtension("map"), lanes = busy > 2 ? 2 : l.size > 12 << 20 ? 6 : 4
+        let fm = FileManager.default, map = file.appendingPathExtension("map"), others = busy
+        // alone, a song comes over many lines at once; among others over one, for opening lines takes longer than they save
+        var lanes = l.size > 12 << 20 ? (others == 0 ? 6 : 3) : others == 0 ? 4 : others == 1 ? 2 : 1
+        #if DEMO
+        if let f = force { lanes = f }
+        #endif
         let old = (try? JSONDecoder().decode(Map.self, from: Data(contentsOf: map))).flatMap { $0.size == l.size && fm.fileExists(atPath: file.path) ? $0 : nil }
         let piece = old?.piece ?? min(max((l.size + lanes - 1) / lanes, 384 << 10), 4 << 20), n = (l.size + piece - 1) / piece
         if old == nil { fm.createFile(atPath: file.path, contents: nil); try? fm.removeItem(at: map) }

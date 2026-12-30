@@ -7,7 +7,7 @@ else RT=$(xcrun simctl list runtimes | grep -E "^iOS" | tail -1 | grep -oE "com.
 echo "on $RT"; xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b > /dev/null; sleep 20
 xcrun simctl install "$D" build/sim/Diver.app; C=$(xcrun simctl get_app_container "$D" com.yrs.diver data)
 wait_() { for i in $(seq 1 "$2"); do grep -q "$3" "$C/tmp/$1.txt" 2>/dev/null && return; sleep 1; done; }
-xcrun simctl launch "$D" com.yrs.diver; wait_ first 240 END; xcrun simctl io "$D" screenshot build/screen.png
+xcrun simctl launch "$D" com.yrs.diver; wait_ first 330 END; xcrun simctl io "$D" screenshot build/screen.png
 xcrun simctl terminate "$D" com.yrs.diver; sleep 2
 xcrun simctl launch "$D" com.yrs.diver -many; wait_ many 40 GO; sleep 0.4; xcrun simctl launch "$D" com.apple.Preferences; sleep 25
 echo "songs on the phone after 25 s with Diver closed: $(ls "$C"/Documents/*.m4a | wc -l)" | tee build/closed.txt
