@@ -15,8 +15,7 @@ final class App: UIResponder, UIApplicationDelegate {
         w.makeKeyAndVisible()
         window = w
         Front.wake { Player.shared.front() }
-        Doctor.heal { Front.wake { Player.shared.front(); Front.knockUp() } }
-        Doctor.hopeless { [root] in root.say("Widgets are switched off on this iPhone. See Settings") }
+        Front.renew { Front.wake { Player.shared.front(); Front.knockUp() } }
         #if DEMO
         if Demo.start(root) { return true }
         #endif
@@ -34,12 +33,13 @@ final class App: UIResponder, UIApplicationDelegate {
         away = true
         root.sleep()
         root.hide()
-        Art.forget()
         Front.rest(Player.shared.current)
         // the lily opens the app when you come back to it, not when the screen was only off
         errand = a.beginBackgroundTask { [weak self] in self?.finish() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            if a.applicationState == .background, Date().timeIntervalSince(App.locked) < 3 { self?.away = false; self?.root.unhide() }
+            if a.applicationState == .background {
+                if Date().timeIntervalSince(App.locked) < 3 { self?.away = false; self?.root.unhide() } else { self?.root.shed() }
+            }
             malloc_zone_pressure_relief(nil, 0)
             self?.finish()
         }
@@ -47,12 +47,13 @@ final class App: UIResponder, UIApplicationDelegate {
     private func finish() { UIApplication.shared.endBackgroundTask(errand); errand = .invalid }
 
     func applicationWillEnterForeground(_ a: UIApplication) {
-        if away { root.lily(fresh: false) } else { root.unhide() }
+        if !away { root.unhide() }
         away = false
         root.wake()
         Front.wake { Player.shared.front() }
         if Settings.lookOnOpen { Library.shared.scan() }
     }
+    func applicationDidBecomeActive(_ a: UIApplication) { root.bloom() }
     func applicationDidReceiveMemoryWarning(_ a: UIApplication) { Art.forget() }
 
     /// A song opened from Files or another app plays right away.
@@ -96,7 +97,7 @@ final class Root: UIViewController, UIGestureRecognizerDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: Player.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(trouble), name: Player.trouble, object: nil)
         deck.changed(); changed()
-        lily(fresh: true)
+        hide()
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
@@ -165,10 +166,10 @@ final class Root: UIViewController, UIGestureRecognizerDelegate {
         RunLoop.main.add(c, forMode: .common)
         clock = c
     }
-    func sleep() { clock?.invalidate(); clock = nil; Player.shared.unheard(); Melted.forget() }
+    func sleep() { clock?.invalidate(); clock = nil; Melted.forget() }
     func wake() {
         only?.tick(); deck.tick()
-        DispatchQueue.main.async { if let o = self.only { o.woke() } else { self.deck.woke() }; self.beat() }
+        DispatchQueue.main.async { self.deck.woke(); self.only?.woke(); self.beat() }
     }
 
     private var tinted: Track?
@@ -210,86 +211,88 @@ final class Root: UIViewController, UIGestureRecognizerDelegate {
         beat()
     }
 
-    /// The lily that opens the app, every time it is opened. A touch sends it off early.
-    func lily(fresh: Bool) {
-        #if DEMO
-        if Demo.quick { return }
-        #endif
-        let l: Lily
-        if let w = waiting { l = w; waiting = nil } else {
-            view.subviews.filter { $0 is Lily }.forEach { $0.removeFromSuperview() }
-            l = Lily(fresh)
-            l.frame = view.bounds
-            view.addSubview(l)
-        }
-        l.bloom()
-    }
-    private var waiting: Lily?
-    /// The app leaves the screen. iOS takes a photo of it now and shows that photo while the app opens again, so the lily is already
-    /// on it: the way back begins with the lily, not with a flash of the songs.
+    private weak var lily: Lily?
+    /// Black over everything, with the lily waiting in it. iOS takes its photo of the app now, and shows it while the app opens again.
     func hide() {
         #if DEMO
         if Demo.quick { return }
         #endif
-        view.subviews.filter { $0 is Lily }.forEach { $0.removeFromSuperview() }
-        let l = Lily(false)
+        lily?.removeFromSuperview()
+        let l = Lily()
         l.frame = view.bounds; view.addSubview(l); l.layoutIfNeeded()
-        waiting = l
+        lily = l
     }
+    /// The app has the screen: now the lily may begin. A touch sends it off early.
+    func bloom() { if let l = lily, !l.blooming { l.bloom() } }
     /// Only the screen was off: what was there is there again.
-    func unhide() { waiting?.removeFromSuperview(); waiting = nil }
+    func unhide() { if let l = lily, !l.blooming { l.removeFromSuperview() } }
+    /// Nobody will look for a while.
+    func shed() { deck.shed(); only?.shed(); Melted.forget(); Art.forget() }
 }
 
-/// The lily opens a little, turns a little, and dissolves. Every step is worked out from the time since the first picture that was
-/// really shown: a slow start can't swallow the beginning, and nothing that speeds up or slows down the phone's own animations
-/// can pull the flower and the black apart.
+/// The flower itself, on its own black. It is a picture made of dots, so each of its dots is one dot of the screen (or two, or three,
+/// where the screen is that much finer), and it never moves: then every one of them is sharp.
+enum Flower {
+    static let dots = CGSize(width: 611, height: 651)
+    static func size(_ room: CGSize) -> CGSize {
+        let k = UIScreen.main.scale, w = room.width * k, h = room.height * k
+        let n = max(1, min((w * 0.74 / dots.width).rounded(), (w * 0.88 / dots.width).rounded(.down), (h * 0.56 / dots.height).rounded(.down)))
+        return CGSize(width: dots.width * n / k, height: dots.height * n / k)
+    }
+    static func picture(_ n: String) -> UIImage? { Bundle.main.path(forResource: n, ofType: "png").flatMap(UIImage.init(contentsOfFile:)) }
+    static func view() -> UIImageView {
+        let v = UIImageView(image: picture("lily"))
+        v.contentMode = .scaleToFill; v.layer.magnificationFilter = .nearest; v.layer.minificationFilter = .nearest; v.isOpaque = true
+        return v
+    }
+    /// The nearest place where its dots and the screen's are the same.
+    static func dot(_ v: CGFloat) -> CGFloat { (v * UIScreen.main.scale).rounded() / UIScreen.main.scale }
+}
+
+/// The lily that opens the app: out of black, there for a moment, and gone. iOS stretches its own picture of an app out of the icon
+/// while it opens, so that picture is only black, and the one lily there is begins when iOS has finished.
 final class Lily: UIView {
-    private let flower = UIImageView(), fresh: Bool
+    private let flower = Flower.view()
     private var link: CADisplayLink?, begun = 0.0, seen = 0, left = 0.0, quick = false
-    /// Opened once and kept while it may be needed: it is the first thing to be seen.
-    private static var picture: UIImage? = Bundle.main.path(forResource: "lily", ofType: "png").flatMap(UIImage.init(contentsOfFile:)).flatMap { $0.preparingThumbnail(of: CGSize(width: 780, height: 780)) ?? $0 }
-    init(_ fresh: Bool) {
-        self.fresh = fresh
+    init() {
         super.init(frame: .zero)
         backgroundColor = .black; autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        flower.image = Lily.picture; flower.contentMode = .scaleAspectFit
-        flower.bounds = CGRect(x: 0, y: 0, width: 288, height: 288)       // as large as in iOS's own opening picture: one goes over into the other
+        flower.alpha = 0
         addSubview(flower)
-        pose(0)
         accessibilityElementsHidden = true
     }
     required init?(coder: NSCoder) { fatalError() }
-    override func layoutSubviews() { super.layoutSubviews(); flower.center = CGPoint(x: bounds.midX, y: bounds.midY) }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let s = Flower.size(bounds.size)
+        flower.frame = CGRect(x: Flower.dot((bounds.width - s.width) / 2), y: Flower.dot((bounds.height - s.height) / 2), width: s.width, height: s.height)
+    }
 
+    var blooming: Bool { link != nil }
     func bloom() {
         guard link == nil else { return }
         let l = CADisplayLink(target: self, selector: #selector(step(_:)))
         l.add(to: .main, forMode: .common)
         link = l
     }
+    private static func soft(_ v: Double) -> CGFloat { let t = CGFloat(min(max(v, 0), 1)); return t * t * (3 - 2 * t) }
+    /// Worked out from the time since the first picture that was really shown, so a slow start can't swallow the beginning.
     @objc private func step(_ l: CADisplayLink) {
-        // the first pictures of a fresh start take the longest; the lily waits for them, then moves smoothly
         seen += 1
-        if seen < (fresh ? 4 : 2) { return }
+        if seen < 4 { return }
         let now = l.targetTimestamp
         if begun == 0 { begun = now }
-        let t = now - begun
-        if left == 0, t >= 1.1 || quick { left = now }
-        pose(t)
-        guard left > 0 else { return }
+        let t = now - begun - 0.10
+        if left == 0, t >= 1.25 || (quick && t > 0) { left = now }
+        let here = Lily.soft(t / 0.55)
+        guard left > 0 else { flower.alpha = here; return }
         // the flower goes a little ahead of the black, so no song shows through it
         let out = now - left
-        let f = clamp(1 - CGFloat(out / (quick ? 0.10 : 0.28)))
-        flower.alpha = f * f * (3 - 2 * f)
-        let k = clamp(CGFloat((out - (quick ? 0.06 : 0.20)) / (quick ? 0.14 : 0.36)))
-        alpha = 1 - k * k * (3 - 2 * k)
+        flower.alpha = here * (1 - Lily.soft(out / (quick ? 0.10 : 0.30)))
+        let k = Lily.soft((out - (quick ? 0.06 : 0.22)) / (quick ? 0.14 : 0.34))
+        alpha = 1 - k
         if k >= 1 { link?.invalidate(); link = nil; removeFromSuperview() }
     }
-    /// Quick at first, then ever slower.
-    private func pose(_ t: Double) {
-        let k = CGFloat(1 - pow(1 - min(t / 1.6, 1), 3.4)), from: CGFloat = fresh ? 1 : 0.92, big = from + (1.35 - from) * k
-        flower.transform = CGAffineTransform(rotationAngle: .pi / 18 * k).scaledBy(x: big, y: big)
-    }
     override func willMove(toWindow w: UIWindow?) { if w == nil { link?.invalidate(); link = nil } }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { if begun > 0 { quick = true } }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { quick = true }
 }

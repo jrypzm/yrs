@@ -26,8 +26,8 @@ final class Glide: UIView, CAAnimationDelegate {
 
     /// `left` is where the first letter stands, `base` the line it stands on, `room` how wide it may be: beyond that it fades.
     func put(_ t: String, left: CGFloat, base: CGFloat, room: CGFloat, scale: CGFloat = 1, turn: Bool = false) {
-        var size: CGFloat = 30, style = Style.display(30 * scale, -0.022), wide: CGFloat = 0
-        repeat { style = Style.display(size * scale, -0.022); one.style = style; one.say(t); wide = one.size().width; size -= 0.5 } while wide > room + 4 && size >= 25
+        var size: CGFloat = 28, style = Style.display(28 * scale, -0.028), wide: CGFloat = 0
+        repeat { style = Style.display(size * scale, -0.028); one.style = style; one.say(t); wide = one.size().width; size -= 0.5 } while wide > room + 4 && size >= 23.5
         let air = style.air(t).0, high = one.size().height, up = (high - style.font.lineHeight) / 2 + style.font.ascender
         let f = CGRect(x: px(left - Glide.before), y: px(base - up), width: px(room + Glide.before + 2), height: high)
         let same = t == said && f == frame

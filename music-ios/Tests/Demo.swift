@@ -12,23 +12,17 @@ enum Demo {
     static func start(_ r: Root) -> Bool {
         let a = ProcessInfo.processInfo.arguments
         root = r
-        guard a.contains("-shots") || a.contains("-checks") || a.contains("-wide") || a.contains("-widgets") || a.contains("-play") || a.contains("-player") || a.contains("-focus") else { return false }
+        guard a.contains("-shots") || a.contains("-checks") || a.contains("-wide") || a.contains("-widgets") || a.contains("-play") || a.contains("-player") || a.contains("-focus") || a.contains("-stand") else { return false }
         quick = true
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         r.view.subviews.filter { $0 is Lily }.forEach { $0.removeFromSuperview() }
         Library.shared.scan {
             if a.contains("-shots") { shots() } else if a.contains("-wide") { wide() } else if a.contains("-widgets") { widgets() } else if a.contains("-checks") { checks() } else {
                 let l = Library.shared.tracks
-                Player.shared.play(l.first { a.contains("-drum") ? $0.id.hasSuffix("drum.wav") : $0.title == "Lantern Hours" } ?? l[0], from: l)
+                Player.shared.play(l.first { $0.title == "Lantern Hours" } ?? l[0], from: l)
                 if a.contains("-player") { r.deck.go(1) }
-                if a.contains("-drum") {
-                    var s = ""
-                    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-                        s += String(format: "%.2f %.2f %@\n", Player.shared.position, Player.shared.loud(), r.deck.lives ? "lives" : "still")
-                        try? s.write(to: out.deletingLastPathComponent().appendingPathComponent("loud.txt"), atomically: true, encoding: .utf8)
-                    }
-                }
                 if a.contains("-focus") { r.alone(.focus) }
+                if a.contains("-stand") { r.alone(.stand) }
             }
             if !steps.isEmpty { next() }
         }
@@ -53,19 +47,48 @@ enum Demo {
         }))
     }
     private static func eq<T: Equatable>(_ want: T, _ got: T, _ what: String) { if want == got { good += 1 } else { bad += 1; log += "\(what): wanted \(want), got \(got)\n" } }
+    /// Everything in `v` that can be pressed and is there to be seen: a finger in its middle has to reach it and nothing else.
+    private static func reach(_ v: UIView, _ on: String, low: CGFloat = 0) {
+        let w = root.view.window!
+        var n = 0
+        func look(_ x: UIView) {
+            guard !x.isHidden, x.alpha > 0.01, x.isUserInteractionEnabled else { return }
+            if let c = x as? UIControl {
+                let p = c.convert(CGPoint(x: c.bounds.midX, y: c.bounds.midY), to: w)
+                if w.bounds.contains(p), p.y > 20, p.y < w.bounds.height - low {
+                    n += 1
+                    let hit = w.hitTest(p, with: nil), ok = hit === c || hit?.isDescendant(of: c) == true
+                    eq(true, ok, "\(on): a finger on \(c.accessibilityLabel ?? "\(type(of: c))") meets \(hit.map { "\(type(of: $0))" } ?? "nothing")")
+                }
+                return
+            }
+            x.subviews.forEach(look)
+        }
+        look(v)
+        log += "\(on): \(n) things to press\n"
+        if n == 0 { eq(true, false, "\(on): something to press") }
+    }
+    private static func press(_ v: UIView, _ name: String) {
+        var done = false
+        func look(_ x: UIView) { if done { return }; if let c = x as? UIControl, c.accessibilityLabel == name, !c.isHidden { c.sendActions(for: .touchUpInside); done = true; return }; x.subviews.forEach(look) }
+        look(v); eq(true, done, "there is a \(name)")
+    }
     private static func song(_ t: String) -> Track { Library.shared.tracks.first { $0.name == t }! }
 
     private static func shots() {
         let p = Player.shared, l = Library.shared, d = root.deck!
         do_(1.2) {}
         shot("01-songs")
+        do_(0.1) { reach(root.pages[0], "songs") }
         do_ { p.play(song("Lantern Hours"), from: l.tracks) }
         do_(0.6) { p.pause(); p.seek(0) }
         shot("02-songs-playing")
         do_(0.12) { d.go(1) }
         shot("05a-opening")
+        do_(0.1) { reach(d, "player, still on its way") }
         do_(1.2) { l.toggleLoved(p.current!) }
         shot("05-player")
+        do_(0.1) { reach(d, "player") }
         do_ { d.openQueue() }
         shot("06-up-next-empty")
         do_(1.0) { d.openAdd() }
@@ -73,24 +96,25 @@ enum Demo {
         shot("06b-add")
         do_ { d.back() }
         shot("06d-up-next")
+        do_(0.1) { reach(d, "up next") }
         do_ { p.loopUpNext(true); p.next(); p.pause(); p.seek(0) }
         shot("06e-went-round")
         do_ { p.clearUpNext(); d.back() }
         do_ { root.panels.show(.info(p.current!)) }
         shot("08-details")
+        do_(0.1) { reach(root.panels, "details") }
         do_ { root.panels.hide() }
         do_(2.5) { p.toggle() }
         shot("05c-playing")
-        do_(0.3) { eq(!ProcessInfo.processInfo.isLowPowerModeEnabled, root.deck.lives, "the light lives while it plays") }
-        for i in 0..<4 { do_(0.35) {}; shot("L\(i)-light") }
         do_(1.2) { p.play(song("Petals"), from: l.tracks) }
         shot("05d-next")
         // the battery saver: another player at once, and back
         do_(1.6) { Settings.saver = true }
         shot("P1-saver")
-        do_(0.2) { eq(false, root.deck.lives, "nothing lives with the battery saver") }
+        do_(0.1) { reach(d, "player, battery saver") }
         do_(1.4) { root.alone(.stand) }
         shot("P2-saver-side")
+        do_(0.1) { reach(root.only!, "landscape, battery saver") }
         do_(0.6) { root.alone(nil) }
         do_(1.4) { root.alone(.focus) }
         shot("P3-saver-focus")
@@ -99,36 +123,57 @@ enum Demo {
         shot("P4-back")
         do_(1.6) { p.play(song("Salt"), from: l.tracks); p.seek(12); root.alone(.focus) }
         shot("F1-focus")
+        do_(0.1) { reach(root.only!, "focus") }
         do_(1.2) { p.pause() }
         shot("F2-focus-paused")
         do_ { root.alone(nil) }
         do_(1.6) { p.play(song("Lantern Hours"), from: l.tracks); root.alone(.stand) }
         shot("S1-stand")
+        do_(0.4) { reach(root.only!, "landscape"); press(root.only!, "Pause") }
+        do_(0.2) { eq(false, p.isPlaying, "landscape: pause pauses") }
+        shot("S1b-stand-paused")
+        do_(0.4) { press(root.only!, "Play") }
+        do_(0.2) { eq(true, p.isPlaying, "landscape: play plays") }
         do_(4.5) {}
         shot("S2-stand-later")
+        // after a while only the song, its line and its button are left, and they still work
+        do_(0.2) { reach(root.only!, "landscape, later") }
         do_ { root.alone(nil); d.go(0) }
         do_ { root.pages[0].table.setContentOffset(CGPoint(x: 0, y: 900), animated: false) }
         shot("08b-scrolled")
         do_ { root.panels.show(.menu) }
         shot("09-menu")
+        do_(0.1) { reach(root.panels, "menu") }
         do_ { root.panels.show(.sort) }
         shot("10-sort")
+        do_(0.1) { reach(root.panels, "sort") }
         do_ { root.panels.hide(); l.toggleLoved(song("Bloom")); l.toggleLoved(song("Haze")); root.go(LovedPage(root)) }
         shot("11-loved")
+        do_(0.1) { reach(root.pages.last!, "loved", low: 90) }
         do_ { root.back(); root.go(SettingsPage(root)) }
         shot("13-settings")
+        do_(0.1) { reach(root.pages.last!, "settings", low: 90); let t = root.pages.last!.table; t.contentOffset.y = max(t.contentSize.height + t.contentInset.bottom - t.bounds.height, -t.contentInset.top) }
+        shot("13b-settings-end")
+        do_(0.9) { press(root.pages.last!, "About") }
+        shot("13c-about")
+        do_(0.1) { reach(root.pages.last!, "about", low: 90) }
+        do_ { press(root.pages.last!, "Back") }
+        do_(0.1) { eq(true, root.pages.last is SettingsPage, "and back") }
         do_ { root.go(FoldersPage(root)) }
         shot("14-folders")
+        do_(0.1) { reach(root.pages.last!, "folders", low: 90) }
         do_ { root.back() }
         do_ { root.back() }
         do_ { let s = SearchPage(root); root.go(s); (s.bar as! SearchBar).field.text = "mara"; s.ask("mara") }
         shot("15-search")
+        do_(0.1) { reach(root.pages.last!, "search", low: 340) }
         do_ { (root.pages.last as! SearchPage).ask("zzz") }
         shot("15c-nothing")
         do_ { root.back() }
         do_ { root.panels.show(.song(song("Afterglow"))) }
         shot("16-song")
-        do_ { root.panels.hide(); quick = false; root.lily(fresh: true) }
+        do_(0.1) { reach(root.panels, "a song") }
+        do_ { root.panels.hide(); quick = false; root.hide(); root.bloom() }
         shot("00-lily")
         do_(1.2) { quick = true }
         shot("00-after")
@@ -208,7 +253,6 @@ enum Demo {
                 photo("salt", z, s, i)
             }
         }
-        do_(0.2) { var x = Sign(); x.step = .asked; x.left = 21; x.when = 1_798_640_000; x.leave(); eq(x, Sign.read(), "the widget's sign gets through"); Sign().leave() }
         do_(0.8) { p.seek(100) }
         do_(0.2) { eq(100, Int(Shelf.read()!.moment(Date()).rounded(.down)), "a jump"); p.pause() }
         do_(0.8) {}

@@ -9,12 +9,12 @@
 	<key>CFBundleIdentifier</key><string>com.yrs.music.widget</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>XPC!</string>
-	<key>CFBundleShortVersionString</key><string>2.2.1</string>
-	<key>CFBundleVersion</key><string>221</string>
+	<key>CFBundleShortVersionString</key><string>2.3</string>
+	<key>CFBundleVersion</key><string>230</string>
 	<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
 	<key>MinimumOSVersion</key><string>15.0</string>
 	<key>UIDeviceFamily</key><array><integer>1</integer></array>
-	<key>UIAppFonts</key><array><string>dmsans_medium.ttf</string><string>dmsans_title_bold.ttf</string></array>
+	<key>UIAppFonts</key><array><string>inter_medium.ttf</string><string>interdisplay_bold.ttf</string></array>
 	<key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict>
 </dict>
 </plist>

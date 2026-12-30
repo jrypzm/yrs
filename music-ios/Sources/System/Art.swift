@@ -73,7 +73,7 @@ enum Art {
         cut(side, radius) { r in
             Ink.tile.setFill(); UIRectFill(r)
             let l = (t.album.isBlank ? "Unknown album" : t.album).first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? "♪"
-            let a: [NSAttributedString.Key: Any] = [.font: UIFont(name: "DMSansTitle-Bold", size: side * 0.42) ?? .boldSystemFont(ofSize: side * 0.42), .foregroundColor: Ink.letter]
+            let a: [NSAttributedString.Key: Any] = [.font: UIFont(name: "InterDisplay-Bold", size: side * 0.42) ?? .boldSystemFont(ofSize: side * 0.42), .foregroundColor: Ink.letter]
             let s = (l as NSString).size(withAttributes: a)
             (l as NSString).draw(at: CGPoint(x: (r.width - s.width) / 2, y: (r.height - s.height) / 2), withAttributes: a)
         }

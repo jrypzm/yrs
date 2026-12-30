@@ -9,11 +9,9 @@ enum Settings {
     static var lookOnOpen: Bool { get { on("lookOnOpen") } set { d.set(newValue, forKey: "lookOnOpen") } }
     static var restart: Bool { get { on("restart") } set { d.set(newValue, forKey: "restart") } }
     static var colour: Bool { get { on("colour") } set { d.set(newValue, forKey: "colour") } }
-    /// A boxed cover on black, no moving light, and everything that still moves takes fewer steps.
+    /// A boxed cover on black, and everything that still moves takes fewer steps.
     static var saver: Bool { get { d.bool(forKey: "saver") } set { d.set(newValue, forKey: "saver"); NotificationCenter.default.post(name: saverChanged, object: nil) } }
     static let saverChanged = Notification.Name("pearl.saver")
-    /// Pearl's own saver, or the phone's: then the light keeps still.
-    static var still: Bool { saver || ProcessInfo.processInfo.isLowPowerModeEnabled }
     static var clean: Bool { get { on("clean") } set { d.set(newValue, forKey: "clean"); Names.clean = newValue; Library.shared.renamed() } }
     static var folders: Set<String> {
         get { Set(d.stringArray(forKey: "folders") ?? [Places.own]) }

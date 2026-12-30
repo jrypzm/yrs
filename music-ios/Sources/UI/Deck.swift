@@ -1,5 +1,5 @@
 // Pearl. The playing strip and the player are one surface. Drag it, tap it, fling it: the cover
-// travels from the strip up the screen and back, on a spring. Open, it fills the top and melts into its own light; with the
+// travels from the strip up the screen and back, on a spring. Open, it fills the top and melts into its own colour; with the
 // battery saver it stands in a box on black.
 import UIKit
 
@@ -57,10 +57,10 @@ final class Toggle: Tap {
 
 final class Deck: UIView, UIGestureRecognizerDelegate {
     unowned let root: Root
-    private let veil = UIView(), sheet = UIView(), strip = UIView(), open = UIView()
+    private let veil = UIView(), sheet = UIView(), strip = UIView(), open = UIView(), crown = Clear()
     private let rail = CALayer(), run = CALayer()
     // the strip
-    private let sName = Word(.sans("Medium", 15, -0.02)), sWho = Word(.sub13), sWords = UIView()
+    private let sName = Word(.sans("Medium", 15, -0.013)), sWho = Word(.sub13), sWords = UIView()
     private let sPlay = PlayPause(72, inset: 24, scale: 0.75)
     private let sTap: Tap
     // the player
@@ -74,7 +74,7 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
     private let cover = UIImageView(), hint = UIView(), hintWord = Word(.big), dusk = CAGradientLayer()
     private var spots = Spots(375, 667, top: 20, nav: 0, boxed: false)
     // what the cover becomes, and the place on it that can be touched like the cover it was
-    private let glow = Living(.player), pic = UIView(), halo = CAGradientLayer()
+    private let glow = Melting(.player), pic = UIView(), halo = CAGradientLayer()
 
     private(set) var track: Track?
     private var f: CGFloat = 0, sink: CGFloat = 1, slip: CGFloat = 0
@@ -116,8 +116,9 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         loopWord = Toggle("Repeat") { Player.shared.cycleMode(); Tick.flip(Player.shared.mode != .off) }
         heart.go = { [weak self] in if let t = self?.track { Tick.love(!Library.shared.isLoved(t)); Library.shared.toggleLoved(t) } }
         open.addSubview(pic)
-        for v in [bar, name, who, play, time, nextWord, loopWord, heart, foot] as [UIView] { open.addSubview(v) }
-        open.isHidden = true
+        for v in [name, who, play, time, nextWord, loopWord, heart, foot] as [UIView] { open.addSubview(v) }
+        crown.addSubview(bar)          // over the cover, which fills the top: these two can always be seen and pressed
+        open.isHidden = true; crown.isHidden = true
         sheet.addSubview(open); sheet.addSubview(strip)
 
         cover.backgroundColor = Ink.tile; cover.clipsToBounds = true; cover.isUserInteractionEnabled = true
@@ -129,7 +130,7 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         halo.colors = [UIColor(white: 0, alpha: 0.5).cgColor, UIColor(white: 0, alpha: 0.22).cgColor, UIColor(white: 0, alpha: 0).cgColor]; halo.locations = [0, 0.5, 1]
         hint.layer.addSublayer(dusk); hint.layer.addSublayer(halo); hint.addSubview(hintWord); hint.alpha = 0; hint.isUserInteractionEnabled = false
         cover.addSubview(hint)
-        for v in [veil, sheet, cover] { addSubview(v) }
+        for v in [veil, sheet, cover, crown] as [UIView] { addSubview(v) }
 
         pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:))); pan.delegate = self; addGestureRecognizer(pan)
         single = UITapGestureRecognizer(target: self, action: #selector(tapped)); cover.addGestureRecognizer(single)
@@ -137,7 +138,6 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         twice = UITapGestureRecognizer(target: self, action: #selector(doubled(_:))); twice.numberOfTapsRequired = 2; pic.addGestureRecognizer(twice)
         let n = NotificationCenter.default
         n.addObserver(self, selector: #selector(spared), name: Settings.saverChanged, object: nil)
-        n.addObserver(self, selector: #selector(light), name: .NSProcessInfoPowerStateDidChange, object: nil)
         n.addObserver(self, selector: #selector(changed), name: Player.changed, object: nil)
         n.addObserver(self, selector: #selector(moved), name: Player.moved, object: nil)
         n.addObserver(self, selector: #selector(hearted), name: Library.lovedChanged, object: nil)
@@ -157,7 +157,7 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         let w = bounds.width, h = bounds.height
         spots = Spots(w, h, top: top, nav: nav, boxed: Settings.saver)
         veil.frame = bounds
-        open.bounds = bounds
+        open.bounds = bounds; crown.bounds = bounds
         bar.frame = CGRect(x: 0, y: 0, width: w, height: top + Bar.high)
         strip.frame = CGRect(x: 0, y: 0, width: w, height: 72)
         sTap.frame = CGRect(x: 0, y: 0, width: w - 72, height: 72)
@@ -200,10 +200,11 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         let a = clamp(1 - f * 4)
         rail.opacity = Float(a); run.opacity = Float(a)
         strip.alpha = clamp(1 - f * 3.5); strip.isHidden = f > 0.3
-        if open.isHidden != (f == 0) { open.isHidden = f == 0; if f > 0 { time.tick() } }
+        if open.isHidden != (f == 0) { open.isHidden = f == 0; crown.isHidden = f == 0; if f > 0 { time.tick() } }
         if f > 0 {
             open.alpha = clamp((f - 0.42) / 0.58)
             open.center = CGPoint(x: bounds.width / 2, y: h / 2 + (1 - f) * 90 - y)
+            crown.alpha = open.alpha; crown.center = CGPoint(x: open.center.x, y: open.center.y + y)
         }
         let s = mix(50, spots.cover, f)
         cover.bounds = CGRect(x: 0, y: 0, width: s, height: s)
@@ -352,22 +353,19 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
     }
     /// The melting picture is made a moment after a song begins, so that it is there when the player opens; if not, when a finger asks for it.
     private func prepare() { if spots.melts, let t = track { glow.show(t) } }
-    /// Does the light live? Only while someone can see it, and the music plays.
+    /// What follows from being seen, and from the music playing.
     @objc func light() {
         guard Thread.isMainThread else { DispatchQueue.main.async { self.light() }; return }
         let seen = f == 1 && !layered && root.only == nil && UIApplication.shared.applicationState != .background, playing = Player.shared.isPlaying
         if f > 0 { prepare() }
         glow.dim(!playing)
-        glow.live(seen && playing && spots.melts && !Settings.still)
-        if !glow.alive, root.only == nil { Player.shared.unheard() }
         name.open = f == 1 && root.only == nil; name.moves = seen && playing
         root.beat()
     }
-    #if DEMO
-    var lives: Bool { glow.alive }
-    #endif
+    /// Nobody will look for a while: the large pictures go. They are there again before the lily has left.
+    func shed() { glow.forget(); cover.image = nil }
     /// The app is back on the screen.
-    func woke() { glow.wake(); light(); if let t = track { ahead(t) } }
+    func woke() { if let t = track { if cover.image == nil { load(t, fade: false) }; if isOpen { prepare() } else { ahead(t) } }; light() }
     private func ahead(_ t: Track) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in if let s = self, s.track == t, UIApplication.shared.applicationState == .active { s.prepare() } }
     }
@@ -391,14 +389,10 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
             let p = Player.shared
             run.frame = CGRect(x: 0, y: 0, width: bounds.width * clamp(CGFloat(p.position / max(p.duration, 0.1))), height: 1)
         }
-        if f > 0, !layered {
-            time.tick()
-            if glow.alive { let now = CACurrentMediaTime(); glow.breathe(Player.shared.loud(), CGFloat(clamp(CGFloat(now - told), 0.02, 0.2))); told = now }
-        }
+        if f > 0, !layered { time.tick() }
     }
     /// How long the next step can wait; nil when nothing here moves.
-    var pace: TimeInterval? { layered || track == nil ? nil : f > 0 ? (glow.alive ? 1.0 / 12 : time.step) : Settings.saver ? 1 : 0.5 }
-    private var told = 0.0
+    var pace: TimeInterval? { layered || track == nil ? nil : f > 0 ? time.step : Settings.saver ? 1 : 0.5 }
 
     // ---------- up next, over the player ----------
 

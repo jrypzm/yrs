@@ -91,8 +91,6 @@ enum Shelf {
     // a widget says that it is there, so that nothing is drawn for widgets nobody has
     static func wanted(_ s: Size) -> Bool { sign("has " + s.rawValue) }
     static func want(_ s: Size) { leave("has " + s.rawValue) }
-    /// ...and what it found, for Pearl to read when someone asks why it is black.
-    @discardableResult static func ran(_ s: String) -> Bool { folders.map { (try? Data(s.utf8).write(to: $0.appendingPathComponent("ran"))) != nil }.contains(true) }
     // and the app says that it was, so that a widget which can't see it asks for the right thing
     static var met: Bool { sign("here") }
     static func here() { leave("here") }

@@ -203,37 +203,4 @@ enum Melt {
         }
         return out
     }
-
-    // ---------- the light that moves over it ----------
-
-    /// Where a spot of light lies and how large it is, in covers: along the way from the cover, and across it.
-    struct Spot { let along, across, size: Float }
-    static let spots = [Spot(along: 1.22, across: 0.28, size: 0.64), Spot(along: 1.38, across: 0.74, size: 0.60), Spot(along: 1.10, across: 0.90, size: 0.50)]
-
-    /// The colour of a finished picture around a place, made as bright as a word on it can bear.
-    static func colour(_ p: [UInt8], w: Int, h: Int, x: Float, y: Float, r: Float) -> (Float, Float, Float) {
-        var a: Float = 0, b: Float = 0, c: Float = 0, k: Float = 0
-        for v in stride(from: max(Int(y - r), 0), to: min(Int(y + r), h), by: 6) { for u in stride(from: max(Int(x - r), 0), to: min(Int(x + r), w), by: 6) {
-            let q = (v * w + u) * 4; a += Float(p[q]); b += Float(p[q + 1]); c += Float(p[q + 2]); k += 1
-        } }
-        if k == 0 { return (0, 0, 0) }
-        a /= k; b /= k; c /= k
-        let g = max(grey(a, b, c), 0.5), to = min(g * 2.5 + 8, 100), m = to / g
-        return (min(a * m, 255), min(b * m, 255), min(c * m, 255))
-    }
-
-    /// A round, soft light of one colour: `n` by `n` dots, premultiplied, dithered so that it has no rings.
-    static func pool(_ n: Int, _ c: (Float, Float, Float)) -> [UInt8] {
-        var o = [UInt8](repeating: 0, count: n * n * 4), seed: UInt32 = 2463534242
-        let m = Float(n) / 2
-        for y in 0..<n { for x in 0..<n {
-            let dx = (Float(x) + 0.5 - m) / m, dy = (Float(y) + 0.5 - m) / m, d = max(1 - dx * dx - dy * dy, 0), a = d * d * d * 0.6
-            if a <= 0 { continue }
-            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5
-            let die = Float(seed & 255) / 256, p = (y * n + x) * 4, al = UInt8(min(a * 255 + die, 255))
-            // no colour may be stronger than its own cover, or the edges would shine
-            o[p] = min(UInt8(min(c.0 * a + die, 255)), al); o[p + 1] = min(UInt8(min(c.1 * a + die, 255)), al); o[p + 2] = min(UInt8(min(c.2 * a + die, 255)), al); o[p + 3] = al
-        } }
-        return o
-    }
 }

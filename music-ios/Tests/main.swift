@@ -25,8 +25,6 @@ eq("3:07", Names.clock(187.9)); eq("1:00:05", Names.clock(3605)); eq("0:00", Nam
 eq("1,204 songs", Names.songs(1204)); eq("1 song", Names.songs(1)); eq("1,234,567", Names.count(1234567))
 eq("44.1 KHZ", Names.khz(44100)); eq("48 KHZ", Names.khz(48000))
 
-var sg = Sign(); sg.step = .given; sg.writes = true; sg.picture = true; sg.left = 17; sg.when = 1_798_640_000
-eq(sg, Sign(number: sg.number), "the widget's sign")
 
 // the queue: the same story as the Android test
 var q = Queue().start(all, 4)

@@ -1,5 +1,5 @@
 // Pearl. Only the song. Focus: the phone upright, the cover from edge to edge, going out of focus on its way down until it is a glow of
-// its own colours that sinks into black. Landscape: the phone on its side, the cover dissolving sideways into its light, and the
+// its own colours that sinks into black. Landscape: the phone on its side, the cover dissolving sideways into its colour, and the
 // song standing in it; after a few seconds the small things leave, and a touch brings them back.
 import UIKit
 
@@ -8,10 +8,10 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
     let mode: Mode
     unowned let root: Root
     let stage = UIView()                  // turned on its side for landscape
-    private let whole = UIView(), words = UIView(), small = UIView()
+    private let whole = UIView(), words = UIView(), small = Clear()
     private let name = Glide(), who = Word(.artist.with(Ink.soft)), foot = Word(.caps)
     private let play: PlayPause, time: Timeline, heart = Heart()
-    private let glow: Living, box = UIImageView()
+    private let glow: Melting, box = UIImageView()
     private var loop: Toggle!, down_: MarkTap!
     private var track: Track?
     private var slip: CGFloat = 0, down: CGFloat = 0, minute = 0, turned = false
@@ -26,7 +26,7 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
     init(_ root: Root, _ mode: Mode) {
         self.root = root; self.mode = mode
         u = root.view.bounds.width / 412; s = clamp(u, 0.84, 1.5)
-        glow = Living(mode == .focus ? .focus : .side)
+        glow = Melting(mode == .focus ? .focus : .side)
         if mode == .focus { time = Timeline(.time); play = PlayPause(76, inset: 38 - Glyph.mark / 2) }
         else {
             time = Timeline(.sans("Medium", 12.5 * s, 0, Ink.dim, even: true))
@@ -55,7 +55,6 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
         n.addObserver(self, selector: #selector(changed), name: Player.changed, object: nil)
         n.addObserver(self, selector: #selector(tick), name: Player.moved, object: nil)
         n.addObserver(self, selector: #selector(hearted), name: Library.lovedChanged, object: nil)
-        n.addObserver(self, selector: #selector(light), name: .NSProcessInfoPowerStateDidChange, object: nil)
         if mode == .stand {
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             n.addObserver(self, selector: #selector(flipped), name: UIDevice.orientationDidChangeNotification, object: nil)
@@ -68,7 +67,7 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
     required init?(coder: NSCoder) { fatalError() }
     func end() {
         hour?.invalidate(); still?.invalidate()
-        glow.live(false); name.moves = false; Player.shared.unheard()
+        name.moves = false
         if mode == .stand { UIDevice.current.endGeneratingDeviceOrientationNotifications() }
         UIApplication.shared.isIdleTimerDisabled = false
     }
@@ -153,10 +152,14 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
             UIView.animate(withDuration: 0.9, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseInOut]) { self?.small.alpha = 0 }
         }
     }
+    /// iOS asks twice about every touch. The first answer counts: a touch that only brings the small things back must not press one of them.
+    private var asked = (at: -1.0, p: CGPoint.zero)
+    private weak var answer: UIView?
     override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? {
-        if e?.type == .touches { stay() }
-        let v = super.hitTest(p, with: e)
-        return v === small || v === words || v === whole ? self : v
+        if let e = e, e.timestamp == asked.at, p == asked.p { return answer }
+        let v = super.hitTest(p, with: e), to = v === words || v === whole || v === stage ? self : v
+        if let e = e { asked = (e.timestamp, p); answer = to; if e.type == .touches { stay() } }
+        return to
     }
 
     // ---------- the song ----------
@@ -191,22 +194,18 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
         Art.big(t, px: box.bounds.width * UIScreen.main.scale) { [weak self] i, _ in if let s = self, s.track == t { s.box.image = i } }
     }
 
-    /// Does the light live? Paused, it dims and waits.
+    /// Paused it is a little darker, and a long name rests.
     @objc func light() {
         guard Thread.isMainThread else { DispatchQueue.main.async { self.light() }; return }
         let playing = Player.shared.isPlaying, seen = root.only === self && UIApplication.shared.applicationState != .background
         glow.dim(!playing)
-        glow.live(seen && playing && !Settings.still)
         name.open = seen; name.moves = playing
         root.beat()
     }
-    func woke() { glow.wake(); light(); stay() }
-    private var told = 0.0
-    @objc func tick() {
-        time.tick()
-        if glow.alive { let now = CACurrentMediaTime(); glow.breathe(Player.shared.loud(), clamp(CGFloat(now - told), 0.02, 0.2)); told = now }
-    }
-    var pace: TimeInterval { glow.alive ? 1.0 / 12 : time.step }
+    func woke() { if let t = track { picture(t) }; light(); stay() }
+    func shed() { glow.forget(); box.image = nil }
+    @objc func tick() { time.tick() }
+    var pace: TimeInterval { time.step }
 
     // ---------- fingers ----------
 

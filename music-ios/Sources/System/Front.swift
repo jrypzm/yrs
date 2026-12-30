@@ -122,6 +122,42 @@ enum Front {
         for u in old.dropFirst(6) { try? FileManager.default.removeItem(at: u) }
     }
 
+    // ---------- once after an update ----------
+
+    /// After an update the widget's old program may still be running, and iOS goes on with what it knew of it: a black square, until the
+    /// phone is restarted. So once after every update, and never otherwise, both are asked to begin anew.
+    static func renew(_ then: @escaping () -> Void) {
+        let d = UserDefaults.standard, mark = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") + "|" + Bundle.main.bundlePath
+        guard d.string(forKey: "healed") != mark else { return }
+        d.set(mark, forKey: "healed")
+        guard Places.wide else { return }
+        work.async {
+            pids("PearlWidget").forEach { kill($0, SIGKILL) }
+            if placed { pids("chronod").forEach { kill($0, SIGTERM) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: then)
+        }
+    }
+    private static func pids(_ name: String) -> [pid_t] {
+        var q: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL], size = 0
+        guard sysctl(&q, 3, nil, &size, nil, 0) == 0, size > 0 else { return [] }
+        size += size / 8
+        var all = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
+        size = all.count * MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&q, 3, &all, &size, nil, 0) == 0 else { return [] }
+        return all.prefix(size / MemoryLayout<kinfo_proc>.stride).compactMap { p in
+            var c = p.kp_proc.p_comm
+            let n = withUnsafeBytes(of: &c) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            return n == name ? p.kp_proc.p_pid : nil
+        }
+    }
+    /// Is one of Pearl's widgets on the home screen?
+    private static var placed: Bool {
+        for f in ["IconState.plist", "DesiredIconState.plist"] {
+            if let d = try? Data(contentsOf: URL(fileURLWithPath: "/var/mobile/Library/SpringBoard/" + f)), let p = try? PropertyListSerialization.propertyList(from: d, options: [], format: nil), "\(p)".contains(Shelf.widget) { return true }
+        }
+        return false
+    }
+
     // ---------- the knock on the door ----------
 
     private static var call: (@convention(c) () -> Void)?

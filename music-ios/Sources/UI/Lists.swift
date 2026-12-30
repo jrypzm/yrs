@@ -614,33 +614,49 @@ class RowsPage: Page {
 }
 
 final class SettingsPage: RowsPage {
-    private var widget = ("Finds out why it is blank, if it is", "Check"), found = ""
-    private func check() {
-        if !found.isEmpty { UIPasteboard.general.string = found; root.say("Copied"); return }
-        if widget.1.isEmpty { return }
-        widget = ("Looking…", ""); fill()
-        Doctor.look { [weak self] f in self?.found = f.all; self?.widget = (f.say, "Copy"); self?.fill() }
-    }
     init(_ root: Root) { super.init(root, "Settings") }
     required init?(coder: NSCoder) { fatalError() }
     override func rows() -> [UIView] {
         let names = Settings.folders.sorted { ($0 == Places.own ? "" : $0) < ($1 == Places.own ? "" : $1) }.map(Places.name)
         let folders = names.isEmpty ? "None chosen" : names.count > 3 ? "\(names[0]), \(names[1]) and \(names.count - 2) more" : names.joined(separator: ", ")
         func flip(_ t: String, _ s: String?, _ on: Bool, _ go: @escaping () -> Void) -> SetRow { SetRow(t, s, on ? "On" : "Off", on: on) { [weak self] in Tick.flip(!on); go(); self?.fill() } }
-        let all: [UIView?] = [
+        return [
             SetRow("Folders", folders, "Edit", on: false) { [unowned root] in root.go(FoldersPage(root)) },
-            flip("Battery saver", "The cover in a box on black, no moving light", Settings.saver) { Settings.saver.toggle() },
+            flip("Battery saver", "The cover in a box on black", Settings.saver) { Settings.saver.toggle() },
             flip("Skip short files", "Under 30 seconds", Settings.skipShort) { Settings.skipShort.toggle() },
             flip("Look for new music on open", nil, Settings.lookOnOpen) { Settings.lookOnOpen.toggle() },
             flip("Previous starts the song again", "After the first three seconds", Settings.restart) { Settings.restart.toggle() },
             flip("Colour from the cover", "One tone from the artwork", Settings.colour) { [unowned root] in Settings.colour.toggle(); root.tint() },
             flip("Clean song names", "Only on screen. Files never change", Settings.clean) { Settings.clean.toggle() },
-            Places.wide ? SetRow("Widget", widget.0, widget.1, on: false) { [weak self] in self?.check() } : nil,
+            SetRow("About", nil, Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", on: false) { [unowned root] in root.go(AboutPage(root)) },
             Word(.small, "Pearl never goes online.", lines: 0),
         ]
-        return all.compactMap { $0 }
     }
     override func arrived() { fill() }
+}
+
+/// The lily, the name in chalk, and which Pearl this is.
+final class AboutPage: Page {
+    private let flower = Flower.view(), name = UIImageView(image: Flower.picture("name"))
+    private let version = Word(.small, Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+    init(_ root: Root) {
+        super.init(root, Bar())
+        bar.start = MarkTap(.back, "Back") { [unowned root] in root.back() }
+        table.isHidden = true
+        for v in [flower, name, version] as [UIView] { insertSubview(v, belowSubview: bar) }
+        name.isAccessibilityElement = true; name.accessibilityLabel = "Pearl"; name.accessibilityTraits = .staticText
+        bar.backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let low = bounds.height - max(strip, 24), f = Flower.size(bounds.size), i = name.image?.size ?? CGSize(width: 1, height: 1)
+        let w: CGFloat = 220, h = w * i.height / i.width, gap: CGFloat = 46
+        let y = max((low - 30 - f.height - gap - h) * 0.46, top + 24)
+        flower.frame = CGRect(x: Flower.dot((bounds.width - f.width) / 2), y: Flower.dot(y), width: f.width, height: f.height)
+        name.frame = CGRect(x: Flower.dot((bounds.width - w) / 2), y: Flower.dot(flower.frame.maxY + gap), width: w, height: h)
+        version.spot(bounds.width / 2, low - 14, 0.5)
+    }
 }
 
 final class FoldersPage: RowsPage, UIDocumentPickerDelegate {

@@ -88,21 +88,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         tell()
     }
 
-    // ---------- how loud it is, for the light ----------
-
-    private var most: Float = 0.02, least: Float = 0
-    /// 0 to 1, against the loudest and the quietest of the last while: a quiet song moves the light as much as a loud one.
-    func loud() -> CGFloat {
-        guard isPlaying, let a = audio else { return 0 }
-        if !a.isMeteringEnabled { a.isMeteringEnabled = true }
-        a.updateMeters()
-        let v = pow(10, max(a.averagePower(forChannel: 0), a.numberOfChannels > 1 ? a.averagePower(forChannel: 1) : -160) / 20)
-        most = max(v, most - (most - v) * 0.006, 0.02); least = min(v, least + (most - least) * 0.012)
-        return CGFloat(min(max((v - least) / max(most - least, 0.015), 0), 1))
-    }
-    /// Nobody looks at the light: nothing is measured.
-    func unheard() { audio?.isMeteringEnabled = false }
-
     func seek(_ to: TimeInterval) {
         guard current != nil else { return }
         // never past the end: that would skip to the next song

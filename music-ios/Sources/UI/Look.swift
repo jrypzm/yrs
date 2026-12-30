@@ -19,18 +19,18 @@ struct Style {
         // figures that are all as wide as each other, so a running clock never trembles
         return even ? UIFont(descriptor: f.fontDescriptor.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.featureIdentifier: kNumberSpacingType, UIFontDescriptor.FeatureKey.typeIdentifier: kMonospacedNumbersSelector]]]), size: size) : f
     }
-    static func display(_ s: CGFloat, _ em: CGFloat, _ line: CGFloat = 0) -> Style { Style(font: f("DMSansTitle-Bold", s), kern: em * s, line: line) }
-    static func sans(_ w: String, _ s: CGFloat, _ em: CGFloat = 0, _ c: UIColor = .white, even: Bool = false, line: CGFloat = 0) -> Style { Style(font: f("DMSans-" + w, s, even: even), kern: em * s, color: c, line: line) }
+    static func display(_ s: CGFloat, _ em: CGFloat, _ line: CGFloat = 0) -> Style { Style(font: f("InterDisplay-Bold", s), kern: em * s, line: line) }
+    static func sans(_ w: String, _ s: CGFloat, _ em: CGFloat = 0, _ c: UIColor = .white, even: Bool = false, line: CGFloat = 0) -> Style { Style(font: f("Inter-" + w, s, even: even), kern: em * s, color: c, line: line) }
     func with(_ c: UIColor) -> Style { var s = self; s.color = c; return s }
 
-    static let big = display(27, -0.022, 32)
+    static let big = display(26, -0.028, 30)
     static let meta = sans("SemiBold", 11, 0.12, Ink.dim, even: true)
     static let caps = sans("SemiBold", 10.5, 0.14, Ink.dim, even: true)
     static let act = sans("SemiBold", 15, -0.01)
-    static let title = sans("Medium", 16.5, -0.02)
-    static let sub = sans("Regular", 14.5, -0.012, Ink.mute)
+    static let title = sans("Medium", 16, -0.013)
+    static let sub = sans("Regular", 14, 0, Ink.mute)
     static let sub13 = sans("Regular", 13, 0, Ink.mute)
-    static let artist = sans("Medium", 17.5, -0.015, Ink.mute)
+    static let artist = sans("Medium", 17, -0.01, Ink.mute)
     static let time = sans("Medium", 12.5, 0, Ink.dim, even: true)
     static let rowTime = sans("Medium", 13, 0, Ink.dim, even: true)
     static let body = sans("Regular", 15, 0, Ink.mute, line: 22)
@@ -136,6 +136,11 @@ enum Tick {
     static func tick() { light(0.6) }
     static func hold() { hard() }
     static func gone() { hard() }
+}
+
+/// Holds things, and is not there itself: a touch that meets none of them goes on to what lies below.
+final class Clear: UIView {
+    override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? { let v = super.hitTest(p, with: e); return v === self ? nil : v }
 }
 
 /// The only touch feedback in the app: the thing you press softens and, for symbols, gives a little.
