@@ -8,8 +8,7 @@
 
     <style name="Theme.Music.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/black</item>
-        <!-- nothing but black: the one lily there is begins when Android has finished opening the app -->
-        <item name="windowSplashScreenAnimatedIcon">@drawable/nothing</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/opening</item>
         <item name="postSplashScreenTheme">@style/Theme.Music</item>
     </style>
 </resources>

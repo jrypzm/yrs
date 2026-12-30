@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the lily as Android shows it while it opens the app: 172 of 288 dp wide and leaning, just as ui/Opening.kt begins -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android" android:fromDegrees="-10" android:toDegrees="-10" android:pivotX="50%" android:pivotY="50%">
+    <inset android:drawable="@drawable/lily" android:insetLeft="20.14%" android:insetRight="20.14%" android:insetTop="18.18%" android:insetBottom="18.18%" />
+</rotate>

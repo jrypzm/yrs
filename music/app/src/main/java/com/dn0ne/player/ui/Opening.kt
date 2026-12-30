@@ -3,6 +3,7 @@ package com.dn0ne.player.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,8 +33,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -43,6 +48,7 @@ import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -51,7 +57,6 @@ import com.dn0ne.player.R
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -64,14 +69,17 @@ class Opener {
     /** Counts the openings; 0 is none yet. */
     var times by mutableIntStateOf(0)
         private set
+    /** The first one takes over from Android's own opening picture, so the lily is already there. */
+    var fresh = false
+        private set
     private var left = false
     private var errand = false
 
-    fun started() { times++ }
+    fun started() { fresh = true; times++ }
     fun sentAway() { errand = true }
     fun hidden(turning: Boolean, screenOn: Boolean) { left = screenOn && !turning && !errand }
     fun shown() {
-        if (left) times++
+        if (left) { fresh = false; times++ }
         left = false
     }
     fun returned() { errand = false }
@@ -79,12 +87,12 @@ class Opener {
 
 @Composable
 fun Opening(opener: Opener) {
-    if (opener.times > 0) key(opener.times) { Lily() }
+    if (opener.times > 0) key(opener.times) { Lily(opener.fresh) }
 }
 
 /**
  * The flower. It is a picture made of dots, so each of its dots is one dot of the screen, or two, or three, and it is put down exactly
- * on them: then every one is sharp. It is never made larger or turned, only shown.
+ * on them: then every one is sharp.
  */
 @Composable
 fun Flower(modifier: Modifier = Modifier) {
@@ -100,34 +108,57 @@ fun Flower(modifier: Modifier = Modifier) {
 internal fun dots(w: Int, h: Int, pw: Int, ph: Int): Int =
     max(1, min((w * 0.74f / pw).roundToInt(), min((w * 0.88f / pw).toInt(), (h * 0.72f / ph).toInt())))
 
-/** Out of black, there for a moment, and gone. */
+/**
+ * It grows and turns a little while it is there, quick at first, then ever slower, and comes to rest upright with every dot of it exactly
+ * on the dots of the screen: moving it is soft, at rest it is as sharp as it can be.
+ */
 @Composable
-private fun Lily() {
+private fun Lily(fresh: Boolean) {
     var over by remember { mutableStateOf(false) }
     if (over) return
-    val night = remember { Animatable(1f) }                        // the black behind, and everything with it
-    val flower = remember { Animatable(0f) }
+    val night = remember { Animatable(if (fresh) 1f else 0f) }     // the black behind, and everything with it
+    val flower = remember { Animatable(if (fresh) 1f else 0f) }
+    val bloom = remember { Animatable(0f) }
     var hurry by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        // the first pictures after a start take the longest; the lily waits for them
-        repeat(3) { withFrameNanos { } }
-        launch { flower.animateTo(1f, tween(550, easing = Gently)) }
-        withTimeoutOrNull(1250) { snapshotFlow { hurry }.first { it } }     // a touch sends it off early
+        // the first pictures of a fresh start take the longest; the lily waits for them, then moves smoothly
+        repeat(if (fresh) 3 else 1) { withFrameNanos { } }
+        launch { bloom.animateTo(1f, tween(1300, easing = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f))) }
+        launch { night.animateTo(1f, tween(110, easing = LinearEasing)) }
+        launch { flower.animateTo(1f, tween(260)) }
+        withTimeoutOrNull(1200) { snapshotFlow { hurry }.first { it } }     // a touch sends it off early
         // the flower goes a little ahead of the black, so no song shows through it
-        launch { flower.animateTo(0f, tween(if (hurry) 110 else 300, easing = Gently)) }
-        delay(if (hurry) 60 else 220)
-        night.animateTo(0f, tween(if (hurry) 140 else 340, easing = Gently))
+        launch { flower.animateTo(0f, tween(if (hurry) 110 else 260, easing = LinearEasing)) }
+        night.animateTo(0f, tween(if (hurry) 180 else 440, easing = CubicBezierEasing(0.6f, 0f, 0.6f, 1f)))
         over = true
     }
+    val small = ImageBitmap.imageResource(R.drawable.lily)
+    val first = with(LocalDensity.current) { SPLASH.dp.toPx() }
+    val end = remember(first) { rest(first, small.width) }
+    // where the end is larger than the picture, its dots are made larger first, so they stay dots
+    val picture = remember(end) { if (end <= small.width * 1.05f) small else android.graphics.Bitmap.createScaledBitmap(small.asAndroidBitmap(), small.width * 2, small.height * 2, false).asImageBitmap() }
     Box(
         Modifier.fillMaxSize().testTag("opening").graphicsLayer { alpha = night.value }.background(Ink.Black).pointerInput(Unit) {
             awaitEachGesture { awaitFirstDown().consume(); hurry = true }
+        }.drawBehind {
+            val k = bloom.value; val from = first * (if (fresh) 1f else 0.85f) / end
+            val w = end.roundToInt(); val h = (end * small.height / small.width).roundToInt()
+            val x = ((size.width - w) / 2).roundToInt(); val y = ((size.height - h) / 2).roundToInt()
+            withTransform({ val c = Offset(x + w / 2f, y + h / 2f); rotate(-TURN * (1 - k), c); (from + (1 - from) * k).let { scale(it, it, c) } }) {
+                drawImage(picture, dstOffset = IntOffset(x, y), dstSize = IntSize(w, h), alpha = flower.value, filterQuality = FilterQuality.Low)
+            }
         },
-        Alignment.Center,
-    ) { Flower(Modifier.graphicsLayer { alpha = flower.value }) }
+    )
 }
-private val Gently = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)
+/** How wide the flower is in Android's own opening picture (res/drawable/opening.xml): one goes over into the other without a jump. */
+private const val SPLASH = 172
+private const val TURN = 10f
+/** How wide it is in the end: a third larger, or what is near that and gives each of its dots one dot of the screen, or one and a half, or two… */
+internal fun rest(first: Float, picture: Int): Float {
+    val whole = picture * ((first * 1.35f / picture * 2).roundToInt() / 2f).coerceAtLeast(1f)
+    return if (whole / first in 1.2f..1.6f) whole else first * 1.35f
+}
 
 /** The lily, the name in chalk, and which Pearl this is. */
 @Composable

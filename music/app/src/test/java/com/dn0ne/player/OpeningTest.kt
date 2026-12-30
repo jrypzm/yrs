@@ -20,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The lily: when it shows, how it looks on the way, and that it always gets out of the way. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi", application = Application::class)
+@Config(sdk = [34], qualifiers = "w384dp-h832dp-600dpi", application = Application::class)
 class OpeningTest : Screens() {
     @Test fun lily() {
         rule.mainClock.autoAdvance = false
@@ -33,7 +33,7 @@ class OpeningTest : Screens() {
         rule.onAllNodesWithTag("opening").assertCountEquals(0)
 
         rule.runOnUiThread { opener.started() }
-        shot("L1", 50); shot("L2", 300); shot("L3", 650); shot("L4", 350)
+        shot("L1", 50); shot("L2", 150); shot("L3", 850); shot("L4", 350)
         settle(600); rule.onAllNodesWithTag("opening").assertCountEquals(0)
 
         rule.runOnUiThread { opener.hidden(turning = false, screenOn = true); opener.shown(); opener.returned() }
