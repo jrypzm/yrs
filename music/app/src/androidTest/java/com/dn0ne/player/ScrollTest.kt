@@ -39,7 +39,7 @@ class ScrollTest {
         val a = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ComponentActivity; Thread.sleep(3000)
         val art = listOf("fog", "bloom", "dunes").map { n -> File(ctx.cacheDir, "$n.jpg").also { f -> ins.context.assets.open("$n.jpg").use { i -> f.outputStream().use { i.copyTo(it) } } }.let(Uri::fromFile) }
         val words = "Lantern Petals Heat Lines Tomorrow Haze Mirage Dunes Kindling Embers Golden Velvet Ocean Silver Paper Moon".split(" ")
-        val all = List(600) { i -> val u = Uri.parse("file:///data/none/$i.flac"); Track(uri = u, mediaItem = mediaItemOf(u), coverArtUri = art[i % 3], duration = 60_000 + i * 700, size = 1, dateModified = 1, data = u.path!!, title = "${words[i % 17]} ${words[i * 7 % 17]} $i", artist = "Mara ${words[i * 3 % 17]}", album = "Album ${i / 9}", albumArtist = "Mara") }
+        val all = List(600) { i -> val u = Uri.parse("file:///data/none/$i.flac"); Track(uri = u, mediaItem = mediaItemOf(u), coverArtUri = art[i % 3], duration = 60_000 + i * 700, size = 1, dateModified = 1, data = u.path!!, title = "${words[i % words.size]} ${words[i * 7 % words.size]} $i", artist = "Mara ${words[i * 3 % words.size]}", album = "Album ${i / 9}", albumArtist = "Mara") }
         lateinit var ui: com.dn0ne.player.ui.Ui
         ins.runOnMainSync {
             val f = LightFilm.Fakes(all); val set = Settings(ctx)
