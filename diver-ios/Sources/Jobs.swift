@@ -9,8 +9,9 @@ import UIKit
 final class Awake {
     private var hush: AVAudioPlayer?, grace = UIBackgroundTaskIdentifier.invalid
     private static let silence: Data = {
-        let n = 8000; func le(_ v: Int, _ b: Int) -> Data { Data((0 ..< b).map { UInt8(v >> (8 * $0) & 255) }) }
-        return Data("RIFF".utf8) + le(36 + n * 2, 4) + Data("WAVEfmt ".utf8) + le(16, 4) + le(1, 2) + le(1, 2) + le(8000, 4) + le(16000, 4) + le(2, 2) + le(16, 2) + Data("data".utf8) + le(n * 2, 4) + Data(count: n * 2)
+        let n = 8000; var d = Data(); func le(_ v: Int, _ b: Int) { for k in 0 ..< b { d.append(UInt8(v >> (8 * k) & 255)) } }
+        d.append(Data("RIFF".utf8)); le(36 + n * 2, 4); d.append(Data("WAVEfmt ".utf8)); le(16, 4); le(1, 2); le(1, 2); le(8000, 4); le(16000, 4); le(2, 2); le(16, 2)
+        d.append(Data("data".utf8)); le(n * 2, 4); d.append(Data(count: n * 2)); return d
     }()
     func stay() {
         if grace == .invalid { grace = UIApplication.shared.beginBackgroundTask { [weak self] in self?.letGo() } }
