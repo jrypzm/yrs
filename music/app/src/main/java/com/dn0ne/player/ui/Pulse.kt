@@ -52,7 +52,7 @@ class Pulse {
     /** One step. Everything is eased twice, so nothing ever starts, stops or turns with a jerk. False once it has come to rest. */
     fun step(now: Long, playing: Boolean, moves: Boolean, heard: Float): Boolean {
         // after a hiccup the light goes on from where it was; it never leaps to catch up
-        val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0f, 0.05f); last = now
+        val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0f, 0.036f); last = now
         toDark += ((if (playing) 0f else 1f) - toDark) * near(dt, 0.28f); dark += (toDark - dark) * near(dt, 0.28f)
         toLive += ((if (moves) 1f else 0f) - toLive) * near(dt, 0.28f); live += (toLive - live) * near(dt, 0.28f)
         time += dt * live

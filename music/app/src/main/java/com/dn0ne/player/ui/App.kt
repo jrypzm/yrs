@@ -86,6 +86,7 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     LaunchedEffect(clean) { Names.clean = clean }
     val saver by vm.settings.batterySaver.collectAsState()
     SideEffect { Saver.on = saver }
+    LaunchedEffect(saver) { if (saver) Melted.forget() }
     val position = rememberPosition(ui)
 
     // the screen's speed follows what is happening: any list that scrolls, and the player on its way up or down

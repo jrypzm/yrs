@@ -42,6 +42,8 @@ object Ear {
     private const val FLOOR = 0.03f
 
     @Synchronized fun format(rate: Int, channels: Int, encoding: Int) {
+        // the next song is prepared seconds before this one is over: what was heard of this one still counts until then
+        if (rate == this.rate && channels == this.channels && encoding == this.encoding) return
         this.rate = rate; this.channels = channels; this.encoding = encoding
         every = (rate / 40_000).coerceAtLeast(1)
         group = (rate / every / 5000).coerceAtLeast(1)
@@ -49,7 +51,7 @@ object Ear {
         soft = 1f - exp(-2f * Math.PI.toFloat() * 150f / slow)
         perStep = (slow / STEP).toInt().coerceAtLeast(1)
         fall = exp(-1f / (STEP * 9f))
-        clear()
+        held = 0; sum = 0f; one = 0f; two = 0f; energy = 0f; counted = 0
     }
 
     @Synchronized fun clear() {
