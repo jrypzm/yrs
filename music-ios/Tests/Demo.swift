@@ -208,6 +208,7 @@ enum Demo {
                 photo("salt", z, s, i)
             }
         }
+        do_(0.2) { var x = Sign(); x.step = .asked; x.left = 21; x.when = 1_798_640_000; x.leave(); eq(x, Sign.read(), "the widget's sign gets through"); Sign().leave() }
         do_(0.8) { p.seek(100) }
         do_(0.2) { eq(100, Int(Shelf.read()!.moment(Date()).rounded(.down)), "a jump"); p.pause() }
         do_(0.8) {}

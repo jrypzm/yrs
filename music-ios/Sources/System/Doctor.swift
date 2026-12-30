@@ -57,36 +57,58 @@ enum Doctor {
         work.async { if off, placed { DispatchQueue.main.async(execute: then) } }
     }
 
-    static func look(_ then: @escaping (Finding) -> Void) {
-        Front.wake { Player.shared.front(); Front.knockUp() }
-        work.asyncAfter(deadline: .now() + 4) {
-            let fm = FileManager.default, runs = !pids("chronod").isEmpty, dead = off, there = placed
-            var drawn: [String] = [], notes: [(Date, String)] = []
-            for f in Shelf.folders {
-                if let s = try? String(contentsOf: f.appendingPathComponent("ran"), encoding: .utf8) { notes.append(((try? fm.attributesOfItem(atPath: f.appendingPathComponent("ran").path)[.modificationDate]) as? Date ?? .distantPast, s)) }
-                let c = f.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("SystemData/com.apple.chrono")
-                if let e = fm.enumerator(atPath: c.path) { for case let n as String in e where n.hasSuffix("timeline") { drawn.append("\(n.suffix(70)) \(((try? fm.attributesOfItem(atPath: c.appendingPathComponent(n).path)[.size]) as? Int ?? 0) / 1024) KB") } }
-            }
-            let ran = notes.max { $0.0 < $1.0 }
-            let crashes = mobile + "/Library/Logs/CrashReporter"
-            let fall = ((try? fm.contentsOfDirectory(atPath: crashes)) ?? []).filter { $0.hasPrefix("PearlWidget") }.map { ($0, (try? fm.attributesOfItem(atPath: crashes + "/" + $0)[.modificationDate]) as? Date ?? .distantPast) }.max { $0.1 < $1.1 }
-            let why = fall.flatMap { try? String(contentsOfFile: crashes + "/" + $0.0, encoding: .utf8) }.map { s in s.components(separatedBy: "\n").filter { l in ["\"termination\"", "\"exception\"", "\"reason", "Termination", "Exception", "Library not", "Symbol not", "\"asi\""].contains { l.contains($0) } }.prefix(6).map { String($0.prefix(300)) }.joined(separator: "\n") } ?? ""
+    /// What iOS itself has on file about the widget: where the program is, and which folder belongs to it.
+    private static var filed: (path: String, box: String, version: String)? {
+        guard let k = NSClassFromString("LSPlugInKitProxy") as? NSObject.Type, k.responds(to: NSSelectorFromString("pluginKitProxyForIdentifier:")),
+              let p = k.perform(NSSelectorFromString("pluginKitProxyForIdentifier:"), with: Shelf.widget)?.takeUnretainedValue() as? NSObject else { return nil }
+        func get(_ n: String) -> Any? { p.responds(to: NSSelectorFromString(n)) ? p.value(forKey: n) : nil }
+        return ((get("bundleURL") as? URL)?.path ?? "?", (get("dataContainerURL") as? URL)?.path ?? "?", get("bundleVersion") as? String ?? "?")
+    }
 
+    /// Begins from nothing: the old program and iOS's service are stopped, the widget is asked for, and then it is seen how far it comes.
+    static func look(_ then: @escaping (Finding) -> Void) {
+        let begun = UInt64(Date().timeIntervalSince1970)
+        work.async {
+            Sign().leave()
+            pids("PearlWidget").forEach { kill($0, SIGKILL) }
+            if placed { pids("chronod").forEach { kill($0, SIGTERM) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { Front.wake { Player.shared.front(); Front.knockUp() } }
+            Thread.sleep(forTimeInterval: 9)
+            let fm = FileManager.default, sign = Sign.read(), runs = !pids("chronod").isEmpty, dead = off, there = placed, file = filed
+            var drawn: [String] = [], tales: [(Date, String)] = []
+            for f in Shelf.folders { let u = f.appendingPathComponent("ran"); if let s = try? String(contentsOf: u, encoding: .utf8) { tales.append(((try? fm.attributesOfItem(atPath: u.path)[.modificationDate]) as? Date ?? .distantPast, s)) } }
+            // every folder a widget of Pearl may own
+            let boxes = Set(Shelf.folders.map { $0.deletingLastPathComponent().deletingLastPathComponent().path } + [file?.box ?? ""]).filter { $0.contains("PluginKitPlugin") }
+            for b in boxes { let c = b + "/SystemData/com.apple.chrono"; if let e = fm.enumerator(atPath: c) { for case let n as String in e where n.hasSuffix("timeline") {
+                let a = try? fm.attributesOfItem(atPath: c + "/" + n)
+                drawn.append("\(n.contains("timelines/") ? "timeline" : "placeholder") \((n as NSString).lastPathComponent.prefix(12)) \((a?[.size] as? Int ?? 0) / 1024) KB \((a?[.modificationDate] as? Date).map { Int($0.timeIntervalSince1970) } ?? 0)")
+            } } }
+            // what stopped it, if iOS wrote that down: a fall of its own, or too little memory
+            let reports = mobile + "/Library/Logs/CrashReporter", all = (try? fm.contentsOfDirectory(atPath: reports)) ?? []
+            func newest(_ n: [String]) -> (String, Date)? { n.map { ($0, (try? fm.attributesOfItem(atPath: reports + "/" + $0)[.modificationDate]) as? Date ?? .distantPast) }.max { $0.1 < $1.1 } }
+            let fall = newest(all.filter { $0.hasPrefix("PearlWidget") })
+            let short = newest(all.filter { $0.hasPrefix("JetsamEvent") }.filter { (try? String(contentsOfFile: reports + "/" + $0, encoding: .utf8))?.contains("PearlWidget") == true })
+            let why = fall.flatMap { try? String(contentsOfFile: reports + "/" + $0.0, encoding: .utf8) }.map { s in s.components(separatedBy: "\n").filter { l in ["\"termination\"", "\"exception\"", "\"reason", "Termination", "Exception", "Library not", "Symbol not", "\"asi\""].contains { l.contains($0) } }.prefix(6).map { String($0.prefix(300)) }.joined(separator: "\n") } ?? ""
+
+            let fresh = sign.when >= begun && sign.step != .none, made = drawn.contains { $0.hasPrefix("timeline") }
             let say: String, good: Bool
-            if dead { good = false; say = "iOS’s widget service (chronod) is switched off on this iPhone, so every widget stays blank. Turn it on again in iCleaner, then restart." }
-            else if !runs { good = false; say = "iOS’s widget service (chronod) isn’t running, so no widget can be drawn. If a cleaner switched it off, turn it on again, then restart." }
-            else if let f = fall, f.1 > (ran?.0 ?? .distantPast) { good = false; say = "The widget stops while it opens. Tap Copy and send what it says." }
-            else if ran == nil { good = false; say = there ? "iOS has not opened the widget yet. Restart the iPhone, or take the widget off and add it again." : "No Pearl widget on the home screen yet. iOS’s widget service is running." }
-            else if drawn.isEmpty { good = false; say = "The widget was opened but nothing was drawn. Tap Copy and send what it says." }
-            else { good = true; say = "It works: iOS opened the widget and drew it." }
+            if dead { good = false; say = "iOS’s widget service (chronod) is switched off on this iPhone, so every widget stays blank." }
+            else if !there { good = false; say = "There is no Pearl widget on the home screen. Add it, then check again." }
+            else if !fresh { good = false; say = "iOS does not open Pearl’s widget. Tap Copy and send what it says." }
+            else if sign.step != .given && sign.step != .snapshot { good = false; say = "The widget is opened but stops on the way. Tap Copy and send what it says." }
+            else if !made { good = false; say = "The widget does its work, but iOS does not keep it. Tap Copy and send what it says." }
+            else { good = true; say = "The widget was opened, and iOS drew it. If it is still black, tap Copy and send what it says." }
 
             var s = utsname(); uname(&s)
             let model = withUnsafeBytes(of: &s.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            let all = ["Pearl \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "") on \(model), iOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
-                       "service runs \(runs), switched off \(dead), widget on the home screen \(there), widget program runs \(!pids("PearlWidget").isEmpty)",
-                       "opened: \(ran.map { "\($0.0) \($0.1)" } ?? "never")", "drawn: \(drawn.isEmpty ? "nothing" : drawn.prefix(6).joined(separator: "; "))",
-                       "stopped: \(fall.map { "\($0.1) \($0.0)" } ?? "never")", why, "places: " + Shelf.folders.map(\.path).joined(separator: "; ")].filter { !$0.isEmpty }.joined(separator: "\n")
-            DispatchQueue.main.async { then(Finding(good: good, say: say, all: all)) }
+            let lines = ["Pearl \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "") on \(model), iOS \(ProcessInfo.processInfo.operatingSystemVersionString), check began \(begun)",
+                         "service runs \(runs), switched off \(dead), widget on the home screen \(there), widget program runs \(!pids("PearlWidget").isEmpty)",
+                         "sign: \(sign.step) at \(sign.when), writes \(sign.writes), shared folder \(sign.shared), song \(sign.song), picture \(sign.picture), \(sign.left) MB left",
+                         "filed: \(file.map { "\($0.version) \($0.path) | \($0.box)" } ?? "nothing")", "me: \(Bundle.main.bundlePath)",
+                         "drawn: \(drawn.isEmpty ? "nothing" : drawn.suffix(8).joined(separator: "; "))",
+                         "fell: \(fall.map { "\(Int($0.1.timeIntervalSince1970)) \($0.0)" } ?? "never written down"), short of memory: \(short.map { "\(Int($0.1.timeIntervalSince1970)) \($0.0)" } ?? "never written down")", why,
+                         "places: " + Shelf.folders.map(\.path).joined(separator: "; "), "its own words:", tales.max { $0.0 < $1.0 }?.1 ?? "none"].filter { !$0.isEmpty }.joined(separator: "\n")
+            DispatchQueue.main.async { then(Finding(good: good, say: say, all: lines)) }
         }
     }
 }

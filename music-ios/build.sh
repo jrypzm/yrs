@@ -30,7 +30,7 @@ widget() {   # sdk target dir rights : the widgets, inside the app, and the litt
     # the simulator reads its rights from inside the program, not from the signature
     [ "$sdk" = iphonesimulator ] && ents="-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker $rights"
     xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -application-extension -module-name PearlWidget -DWIDGET ${mix:-} $ents -Xlinker -e -Xlinker _NSExtensionMain \
-        Widget/Card.swift Widget/Widgets.swift Sources/Core/Show.swift Sources/System/Shelf.swift -o "$x/PearlWidget"
+        Widget/Card.swift Widget/Widgets.swift Sources/Core/Show.swift Sources/Core/Sign.swift Sources/System/Shelf.swift -o "$x/PearlWidget"
     xcrun -sdk "$sdk" swiftc -swift-version 5 -target "$target" -Osize -wmo -parse-as-library -module-name Reach ${mix:-} -emit-library Reach/Reach.swift -Xlinker -install_name -Xlinker @rpath/Reach.dylib -o "$a/Frameworks/Reach.dylib"
     xcrun strip -x "$x/PearlWidget" "$a/Frameworks/Reach.dylib" 2>/dev/null || true
     cp Widget/Info.plist "$x/Info.plist"
