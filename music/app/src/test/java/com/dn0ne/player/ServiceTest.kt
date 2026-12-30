@@ -86,9 +86,10 @@ class ServiceTest {
         assertEquals(3, player.mediaItemCount); assertEquals(1, player.currentMediaItemIndex); assertTrue(player.playWhenReady)
         assertEquals(42_000L, player.currentPosition); assertEquals(Player.REPEAT_MODE_ALL, player.repeatMode)
         assertNotNull("comes forward", shadowOf(service).lastForegroundNotification)
-        until("follows the player") { service.front.now?.song == songs[1].uri.toString() }
+        // these songs have no files, so the player steps through them until it gives up; Pearl goes along
+        until("follows the player") { service.front.now != null && service.front.now?.song == player.currentMediaItem?.mediaId }
         val now = service.front.now!!
-        assertEquals("Song 2", now.name)
+        assertEquals(songs.first { it.uri.toString() == now.song }.title, now.name)
 
         // one card only, and it is the phone's own music card
         val cards = notes.allNotifications

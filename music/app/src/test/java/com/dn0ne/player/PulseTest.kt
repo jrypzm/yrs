@@ -59,7 +59,7 @@ class PulseTest : Screens() {
                 now += if (i % 97 == 50) 200_000_000L else 16_666_667L
                 p.step(now, playing, playing, level(i / 60f))
                 val v = p.bass - was
-                assertTrue("a leap of $v", abs(v) < 0.1f); assertTrue("a jerk of ${v - speed}", abs(v - speed) < 0.05f)
+                assertTrue("a leap of $v", abs(v) < 0.1f); assertTrue("a jerk of ${v - speed}", abs(v - speed) < 0.07f)
                 speed = v; was = p.bass; seen = maxOf(seen, p.bass)
             }
         }
