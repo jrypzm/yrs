@@ -14,14 +14,15 @@ timeout 60 adb pull /sdcard/Android/data/app.years.music/files/film film/shots |
 pkill -f "logcat -v time" || true
 # the very program people get, squeezed and signed: it opens, lists the songs on the phone, plays one and opens the player
 P=app.years.music
+adb shell settings put global hide_error_dialogs 1; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS; adb shell input keyevent BACK
 adb uninstall $P.test; adb uninstall $P; adb install -r -g music/app/build/outputs/apk/release/*.apk; adb logcat -c
 adb push music/app/src/androidTest/assets/tune.flac /sdcard/Music/Tune.flac; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/Tune.flac; sleep 4
 snap() { adb exec-out screencap -p > film/release-$1.png; }
 adb shell am start -W -n $P/com.dn0ne.player.MainActivity; sleep 9; snap 1
-adb shell input tap 360 1150; sleep 1; for i in 1 2 3 4; do adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml > film/release-ui$i.xml; T=$(python3 - film/release-ui$i.xml <<'PY'
+for i in 1 2 3 4 5 6; do adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml > film/release-ui$i.xml; T=$(python3 - film/release-ui$i.xml <<'PY'
 import re,sys
 s=open(sys.argv[1]).read()
-for w in ("Allow access to music","Start listening","Continue","Done","Next","Tune","Now playing"):
+for w in ("Wait","Allow access to music","Start listening","Continue","Done","Next","Tune","Now playing"):
     m=re.search(r'(?:text|content-desc)="%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'%w,s)
     if m: a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2); break
 PY
