@@ -130,7 +130,7 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
                             awaitPointerEvent(PointerEventPass.Initial)
                             ui.touched = SystemClock.uptimeMillis()
                             // up to speed when the finger lands, so the first moment of a scroll is already smooth
-                            val calm = ui.panel != null || (ui.expand.value == 0f && (ui.page == Page.Settings || ui.page == Page.Folders))
+                            val calm = ui.panel != null || (ui.expand.value == 0f && (ui.page == Page.Settings || ui.page == Page.Folders || ui.page == Page.About))
                             if (calm) pacer.steady() else pacer.fast()
                         }
                     }
@@ -167,6 +167,7 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
                         Page.Search -> SearchPage(ui, bottom)
                         Page.Settings -> SettingsPage(ui, bottom)
                         Page.Folders -> FoldersPage(ui, bottom, findFolders)
+                        Page.About -> AboutPage(ui, bottom)
                     }
                 }
                 PlayerLayer(ui, position, sideways, whole)

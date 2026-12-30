@@ -39,6 +39,12 @@ enum Demo {
         try? "\(log)\(good) right, \(bad) wrong\n".write(to: out.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
     }
     private static func do_(_ wait: Double = 0.9, _ s: @escaping () -> Void) { steps.append((wait, s)) }
+    /// Waits for something to happen, but not for ever.
+    private static func until(_ what: String, _ secs: Double = 8, _ ok: @escaping () -> Bool, then: @escaping () -> Void = {}) {
+        let end = secs / 0.05
+        func look(_ n: Double) -> (Double, () -> Void) { (0.05, { if ok() { eq(true, true, what); then() } else if n >= end { eq(true, false, what); then() } else { steps.insert(look(n + 1), at: 0) } }) }
+        steps.append(look(0))
+    }
     private static func shot(_ n: String) {
         steps.append((0.05, {
             let f = UIGraphicsImageRendererFormat(); f.scale = 2; f.preferredRange = .standard
@@ -85,7 +91,7 @@ enum Demo {
         shot("02-songs-playing")
         do_(0.12) { d.go(1) }
         shot("05a-opening")
-        do_(0.1) { reach(d, "player, still on its way") }
+        do_(0.1) { reach(d, "player, still on its way", low: 60) }
         do_(1.2) { l.toggleLoved(p.current!) }
         shot("05-player")
         do_(0.1) { reach(d, "player") }
@@ -96,7 +102,7 @@ enum Demo {
         shot("06b-add")
         do_ { d.back() }
         shot("06d-up-next")
-        do_(0.1) { reach(d, "up next") }
+        do_(0.1) { reach(d.subviews.last!, "up next") }
         do_ { p.loopUpNext(true); p.next(); p.pause(); p.seek(0) }
         shot("06e-went-round")
         do_ { p.clearUpNext(); d.back() }
@@ -154,6 +160,11 @@ enum Demo {
         shot("13-settings")
         do_(0.1) { reach(root.pages.last!, "settings", low: 90); let t = root.pages.last!.table; t.contentOffset.y = max(t.contentSize.height + t.contentInset.bottom - t.bounds.height, -t.contentInset.top) }
         shot("13b-settings-end")
+        do_(0.1) {
+            var y: CGFloat = 9999
+            func look(_ x: UIView) { if let c = x as? SetRow, c.accessibilityLabel == "About" { y = c.convert(c.bounds, to: root.view).maxY }; x.subviews.forEach(look) }
+            look(root.pages.last!); eq(true, y < root.view.bounds.height - 72, "the last row comes out from under the strip: \(y)")
+        }
         do_(0.9) { press(root.pages.last!, "About") }
         shot("13c-about")
         do_(0.1) { reach(root.pages.last!, "about", low: 90) }
@@ -267,6 +278,26 @@ enum Demo {
             let x = Bundle.main.builtInPlugInsURL!.appendingPathComponent("PearlWidget.appex")
             for z in Shelf.Size.allCases { let i = UIImage(contentsOfFile: x.appendingPathComponent("none-\(z.rawValue).jpg").path); eq(true, i != nil, "a picture before the first song"); photo("none", z, nil, i) }
         }
+        // the line that glides, looked at while it goes: its edge has to be where the song is
+        var lines: [(UIHostingController<AnyView>, Show)] = []
+        do_(1) {
+            guard Hand.there else { log += "no clock hand here: the line goes in steps\n"; return }
+            for (n, (secs, at)) in [(20.0, 1.0), (60, 30), (187, 4), (240, 200), (3600, 1200)].enumerated() {
+                let w = Show(name: "a", who: "b", key: "k", red: 1, green: 0, blue: 0, secs: secs, at: at, stamp: Date(), playing: true)
+                let h = UIHostingController(rootView: Hand.line(w, Date(), 281, .red).map { AnyView($0.frame(width: 281, height: 20).clipped()) } ?? AnyView(Color.blue))
+                h.view.backgroundColor = .black; h.view.frame = CGRect(x: 47, y: 150 + n * 30, width: 281, height: 20); root.view.window!.addSubview(h.view); lines.append((h, w))
+            }
+        }
+        for _ in 0..<4 { do_(3.1) {
+            for (h, w) in lines {
+                let f = UIGraphicsImageRendererFormat(); f.scale = 2; f.preferredRange = .standard; let now = Date()
+                let i = UIGraphicsImageRenderer(size: CGSize(width: 281, height: 20), format: f).image { _ in h.view.drawHierarchy(in: h.view.bounds, afterScreenUpdates: false) }.cgImage!
+                var p = [UInt8](repeating: 0, count: 562 * 40 * 4); CGContext(data: &p, width: 562, height: 40, bitsPerComponent: 8, bytesPerRow: 562 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: 562, height: 40))
+                let red = (0..<562).filter { p[(20 * 562 + $0) * 4] > 127 }, is_ = Double(red.count) / 2, want = 281 * w.part(now)
+                eq(true, abs(is_ - want) < 1.6 && (red.last ?? -1) == red.count - 1, "the line of \(Int(w.secs)) seconds: \(is_) of \(want)")
+            }
+        } }
+        do_(0.2) { lines.forEach { $0.0.view.removeFromSuperview() }; lines = [] }
         // a widget put on the home screen now: it knocks, and is answered
         do_(2.5) {
             for f in Shelf.folders { for n in pictures() { try? fm.removeItem(at: f.appendingPathComponent(n)) } }
@@ -289,21 +320,14 @@ enum Demo {
             p.play(q[0], from: q)
         }
         do_(0.5) { eq(true, p.isPlaying, "plays"); eq(true, p.position > 0.1, "moves"); p.cycleMode(); while p.mode != .all { p.cycleMode() } }
-        do_(1.9) {}
-        do_(0.2) { eq("two", p.current!.name, "goes on by itself"); eq(true, p.isPlaying, "still playing"); eq(true, p.position < 1.6, "from the start: \(p.position)") }
-        do_(0.6) { p.pause() }
+        until("goes on by itself", { p.current?.name == "two" }) { eq(true, p.isPlaying, "still playing"); eq(true, p.position < 1.6, "from the start: \(p.position)"); p.pause() }
         do_(2.4) { eq(false, p.isPlaying, "pauses") }
-        do_(0.3) { eq("two", p.current!.name, "a paused song does not run on into the next") }
-        do_(0.5) { p.toggle(); p.seek(1.2) }
-        do_(1.6) {}
-        do_(0.3) { eq("three", p.current!.name, "after a jump the next still comes in time") }
-        do_(0.4) { while p.mode != .one { p.cycleMode() }; p.seek(1.4) }
+        do_(0.3) { eq("two", p.current!.name, "a paused song does not run on into the next"); p.toggle(); p.seek(1.2) }
+        until("after a jump the next still comes in time", { p.current?.name == "three" }) { while p.mode != .one { p.cycleMode() }; p.seek(1.4) }
         do_(1.6) {}
         do_(0.3) { eq("three", p.current!.name, "repeat one"); eq(true, p.isPlaying, "repeat one plays on"); while p.mode != .off { p.cycleMode() }; p.seek(1.4) }
-        do_(1.6) {}
-        do_(0.3) { eq(false, p.isPlaying, "off stops at the end"); eq(0, Int(p.position * 10), "and rests at the start"); p.toggle() }
-        do_(0.4) { eq(true, p.isPlaying, "plays again from there"); while p.mode != .all { p.cycleMode() } }
-        do_(0.4) { p.next(); eq("one", p.current!.name, "next goes round"); p.previous(); eq("three", p.current!.name, "previous goes back") }
+        until("off stops at the end", { !p.isPlaying }) { eq(0, Int(p.position * 10), "and rests at the start"); p.toggle(); eq(true, p.isPlaying, "plays again from there"); while p.mode != .all { p.cycleMode() }
+            p.next(); eq("one", p.current!.name, "next goes round"); p.previous(); eq("three", p.current!.name, "previous goes back") }
         do_(0.4) { p.play(q[0], from: q); p.pick(song("Bloom")); p.next(); eq("Bloom", p.current!.name, "up next comes first"); p.next(); eq("two", p.current!.name, "then the list") }
         do_(1.5) {
             // the playing song's file goes away

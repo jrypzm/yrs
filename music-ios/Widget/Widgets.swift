@@ -24,13 +24,14 @@ struct Source: TimelineProvider {
         let (w, p) = now(s), date = Date()
         // Pearl may be playing right now; if so it draws what is missing and calls again
         if w == nil || p == nil { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Shelf.knock), nil, nil, true) }
-        // each of these is kept by iOS as a picture, so the larger the widget the fewer
         // Pearl calls when something changes. Should a call ever get lost, the widget looks for itself: when the song is over, or now and then
         let met = Shelf.met, left = w.map { $0.secs - $0.moment(date) } ?? 0
         let next = date.addingTimeInterval(w?.playing == true && p != nil ? max(left, 60) + 3 : w == nil || p == nil ? 600 : 1800)
-        // iOS refuses a timeline that is too heavy and leaves a blank square instead, so there are never many
-        let most = s == .small ? 1 : s == .medium ? 8 : 5
-        completion(Timeline(entries: (w?.beats(date, most: most) ?? [date]).map { Moment(date: $0, show: w, size: s, picture: p, met: met) }, policy: .after(next)))
+        // the line glides by itself: only its beginning and its end are told. Where it can't, it goes in small steps, never too many: iOS
+        // refuses a timeline that is too heavy and leaves a blank square instead
+        let glides = Hand.there && s != .small && w?.playing == true && left > 1
+        let dates = glides ? [date, date.addingTimeInterval(left)] : w?.beats(date, most: s == .small ? 1 : s == .medium ? 24 : 12) ?? [date]
+        completion(Timeline(entries: dates.map { Moment(date: $0, show: w, size: s, picture: p, met: met) }, policy: .after(next)))
     }
 }
 

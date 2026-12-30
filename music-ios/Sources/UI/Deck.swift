@@ -204,7 +204,7 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         if f > 0 {
             open.alpha = clamp((f - 0.42) / 0.58)
             open.center = CGPoint(x: bounds.width / 2, y: h / 2 + (1 - f) * 90 - y)
-            crown.alpha = open.alpha; crown.center = CGPoint(x: open.center.x, y: open.center.y + y)
+            crown.alpha = clamp((f - 0.8) / 0.2); crown.center = CGPoint(x: open.center.x, y: open.center.y + y)
         }
         let s = mix(50, spots.cover, f)
         cover.bounds = CGRect(x: 0, y: 0, width: s, height: s)

@@ -591,7 +591,6 @@ class RowsPage: Page {
     init(_ root: Root, _ name: String) {
         super.init(root, Bar(name))
         bar.start = MarkTap(.back, "Back") { [unowned root] in root.back() }
-        table.addSubview(box)
         table.dataSource = nil
         fill()
     }
@@ -608,9 +607,9 @@ class RowsPage: Page {
             y += h
         }
         box.frame = CGRect(x: 0, y: 0, width: bounds.width, height: y + 24)
-        table.contentSize = box.frame.size
+        // the table's own way to hold something that is no song: it knows how tall this is, and lets one scroll to its end
+        table.tableHeaderView = box
     }
-    override func layoutSubviews() { super.layoutSubviews(); if table.contentSize != box.frame.size { table.contentSize = box.frame.size } }
 }
 
 final class SettingsPage: RowsPage {

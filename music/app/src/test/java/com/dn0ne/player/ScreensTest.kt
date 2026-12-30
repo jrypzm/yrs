@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
@@ -221,6 +223,8 @@ class ScreensTest : Screens() {
 
         rule.onNodeWithContentDescription("More").performClick(); settle(600)
         rule.onNodeWithText("Settings").performClick(); settle(1200); shot("13-settings")
+        rule.onNodeWithText("About").performScrollTo().performClick(); settle(1200); shot("13b-about")
+        rule.onNodeWithContentDescription("Pearl").assertExists(); rule.onNodeWithContentDescription("Back").performTouchInput { click() }; settle(1200)
         rule.onNodeWithText("Folders").performClick(); settle(1500); shot("14-folders")
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)
         rule.onNodeWithContentDescription("Back").performClick(); settle(900)

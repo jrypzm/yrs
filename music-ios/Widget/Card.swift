@@ -17,8 +17,8 @@ struct Front_: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Rectangle().fill(Color.white.opacity(0.2))
-                Rectangle().fill(tint).frame(width: g.size.width * CGFloat(show?.part(now) ?? 0))
-            }
+                if let s = show, let l = Hand.line(s, now, g.size.width, tint) { l } else { Rectangle().fill(tint).frame(width: g.size.width * CGFloat(show?.part(now) ?? 0)) }
+            }.clipped()
         }.frame(height: 2.5).opacity(show == nil ? 0 : 1)
     }
     var body: some View {
@@ -41,5 +41,38 @@ struct Front_: View {
                 if let p = picture { Image(uiImage: p).resizable().aspectRatio(contentMode: .fill).frame(width: g.size.width, height: g.size.height).clipped() }
             }
         }
+    }
+}
+
+/// A line that glides. iOS 15 gives a widget only still pictures, one after another, but there is one thing it moves by itself: the hands
+/// of its own clock. So the line is the edge of a very large, very slow hand. It turns around a point far below the widget, and of its
+/// circle one sees only the few points that pass behind the line: there it goes straight on. The phone does this without asking anyone.
+enum Hand {
+    private static let kind: Any.Type? = { if #available(iOS 16, *) { return nil }; return _typeByName("9WidgetKit24_ClockHandRotationEffectV") }()
+    static var there: Bool { kind != nil }
+    private static let day = 86_400.0
+
+    /// How often it goes round in a day, and how far away its middle is, so that its edge goes `speed` points a second.
+    static func plan(_ speed: Double) -> (turns: Double, far: Double) {
+        let turns = max((speed * day / (2 * .pi * 1500)).rounded(), 1)
+        return (turns, speed * day / (2 * .pi * turns))
+    }
+    static func line(_ s: Show, _ now: Date, _ w: CGFloat, _ tint: Color) -> AnyView? {
+        guard let k = kind as? Decodable.Type, s.playing, s.calm != true, s.secs > 0, s.moment(now) < s.secs, w > 1 else { return nil }
+        let (turns, far) = plan(Double(w) / s.secs)
+        guard far > 400 else { return nil }                                       // hours long: it would not go straight, and nobody sees it move
+        // where the hand of the clock is when the song is half over: there the edge has to stand in the middle
+        let half = s.stamp.addingTimeInterval(s.secs / 2 - s.at).timeIntervalSince1970, round = day / turns
+        let at = half.truncatingRemainder(dividingBy: round) / round * 2 * .pi
+        let high: CGFloat = 120, wide = w * 1.4, middle = UnitPoint(x: 1, y: 0.5 + CGFloat(far) / high)
+        let json = "{\"anchor\":[1,\(Double(middle.y))],\"period\":\(round),\"timeZone\":{\"identifier\":\"GMT\"}}"
+        func make<T: Decodable>(_ t: T.Type) -> Any? { try? JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+        guard let m = _openExistential(k, do: make) as? any ViewModifier else { return nil }
+        func with<M: ViewModifier>(_ m: M) -> AnyView {
+            AnyView(Color.clear.frame(width: w).overlay(
+                Rectangle().fill(tint).frame(width: wide, height: high).rotationEffect(.radians(-at), anchor: middle).modifier(m).offset(x: w / 2 - wide)
+            , alignment: .leading))
+        }
+        return with(m)
     }
 }

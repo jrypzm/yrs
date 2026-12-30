@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dn0ne.player.BuildConfig
 import com.dn0ne.player.app.domain.track.Playlist
 import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.app.domain.track.filterTracks
@@ -60,7 +61,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Composable
-private fun BackTap(ui: Ui) = IconTap(Glyph.Back, "Back") { ui.back() }
+internal fun BackTap(ui: Ui) = IconTap(Glyph.Back, "Back") { ui.back() }
 
 @Composable
 private fun Hair() = Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(1.dp).background(Ink.Hair))
@@ -355,6 +356,7 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
                 SetRow("Phone's player on the lock screen", "Off leaves only Pearl's widget there", if (bar) "On" else "Off", bar) { bar = !bar; s.phonePlayerWhenLocked = bar }
                 SetRow("Colour from the cover", "One tone from the artwork", if (cover) "On" else "Off", cover) { s.updateUseAlbumArtColor(!cover) }
                 SetRow("Clean song names", "Only on screen. Files never change", if (clean) "On" else "Off", clean) { s.updateCleanNames(!clean) }
+                SetRow("About", null, BuildConfig.VERSION_NAME, false) { ui.go(Page.About) }
                 Txt(
                     "Pearl has no internet permission.",
                     Type.small, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp),
