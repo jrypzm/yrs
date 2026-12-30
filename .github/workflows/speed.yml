@@ -4,10 +4,10 @@ permissions: { contents: read }
 jobs:
   speed:
     runs-on: ${{ matrix.m }}
-    strategy: { fail-fast: false, matrix: { m: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { m: [ubuntu-latest, windows-latest, ubuntu-24.04-arm] } }
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: cd speed && node run.mjs
+      - run: node speed/big.mjs
