@@ -43,9 +43,16 @@ enum Demo {
         s.hold(0); await nap(0.4); shot("8-delete", s); row(0, s).del.sendActions(for: .touchUpInside); await nap(0.5); ok(files.isEmpty && s.shown.isEmpty && Jobs.shared.job(rick.id) == nil, "deleted from the phone and the list")
         // cancelled on the way
         Jobs.shared.get(rick); s.hold(0); ok(row(0, s).del.title(for: .normal) == "Cancel", "held on its way: Cancel"); row(0, s).del.sendActions(for: .touchUpInside); await nap(3); ok(files.isEmpty && Jobs.shared.all.isEmpty, "cancelled, nothing left behind")
-        // the same by iOS itself, as when Diver is closed
-        t = Date(); Jobs.shared.pretendAway(true); Jobs.shared.get(rick); let byiOS = await until(60) { Jobs.shared.job(rick.id)?.state != .load && Jobs.shared.job(rick.id)?.state != .wait }
-        ok(byiOS && files.count == 1, String(format: "fetched by iOS itself in %.2f s: %@", Date().timeIntervalSince(t), "\(Jobs.shared.job(rick.id)?.state ?? .wait)")); Jobs.shared.delete(rick.id); Jobs.shared.pretendAway(false)
+        // the ways: what each of them answers here
+        for w in Road.allCases { let t = Date(); do { let a = try await Wire.send(URL(string: "https://www.youtube.com/sw.js_data")!, w); say(String(format: "   way %@: %d, %d bytes in %.2f s", w.rawValue, a.code, a.body.count, Date().timeIntervalSince(t))) } catch { say("   way \(w.rawValue): \(error.localizedDescription)") } }
+        // the phone had used the new kind of address, which leads nowhere here: it has to find the other by itself
+        UserDefaults.standard.set("six", forKey: "road"); Tube.forget(rick.id); t = Date(); Jobs.shared.get(rick); _ = await until(40) { Jobs.shared.going == 0 }; ok(Jobs.shared.job(rick.id)?.state == .done, String(format: "finds the other way by itself in %.2f s, by %@", Date().timeIntervalSince(t), Jobs.shared.job(rick.id)?.road ?? "-")); Jobs.shared.delete(rick.id)
+        // a link made for another address, as on his phone: YouTube refuses it, and Diver still brings the song
+        if let l = try? await Tube.link(rick.id).0 {
+            let bad = Link(url: l.url.replacingOccurrences(of: "&ip=[^&]*", with: "&ip=203.0.113.7", options: .regularExpression), size: l.size, rate: l.rate, till: l.till, agent: l.agent, road: l.road, from: l.from, face: l.face)
+            let a = try? await Wire.send(URL(string: bad.url)!, bad.road, head: ["User-Agent": bad.agent, "Range": "bytes=0-99"]); say("   a link for another address: \(a?.code ?? 0)")
+            Tube.pretend(rick.id, bad); t = Date(); Jobs.shared.get(rick); _ = await until(40) { Jobs.shared.going == 0 }; ok(Jobs.shared.job(rick.id)?.state == .done, String(format: "refused with 403 at first, there all the same after %.2f s", Date().timeIntervalSince(t))); Jobs.shared.delete(rick.id)
+        }
         // one YouTube doesn't give
         Jobs.shared.get(Song(id: "aaaaaaaaaaa", name: "No such song", artist: "Nobody")); ok(await until(25) { if case .wrong = Jobs.shared.job("aaaaaaaaaaa")?.state { return true }; return false }, "a song that isn't there says so: \(row(0, s).who.text ?? "")"); shot("9-wrong", s); Jobs.shared.delete("aaaaaaaaaaa")
         // ten at once

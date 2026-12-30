@@ -16,18 +16,19 @@ struct Song: Codable, Equatable {
         let c = String(s.prefix(110)).trimmingCharacters(in: CharacterSet(charactersIn: " .")); return c.isEmpty ? id : c
     }
 }
-struct Link: Codable { let url: String, size: Int, rate: Int, till: Double, agent: String; var good: Bool { till > Date().timeIntervalSince1970 + 60 } }
+struct Link { let url: String, size: Int, rate: Int, till: Double, agent: String, road: Road, from: Double, face: Int; var good: Bool { till > Date().timeIntervalSince1970 + 60 } }
 
 enum Tube {
     enum Trouble: LocalizedError {
-        case refused(String), nothing, web(Int)
-        var errorDescription: String? { switch self { case .refused(let s): return s.contains("bot") ? "YouTube said no for now" : s.contains("unavailable") || s.contains("not available") ? "Not on YouTube" : s; case .nothing: return "YouTube has no sound for it"; case .web(let n): return "YouTube answered \(n)" } }
+        case refused(String), nothing, web(Int), shut(String)
+        var errorDescription: String? { switch self { case .refused(let s): return s.contains("bot") ? "YouTube said no for now" : s.contains("unavailable") || s.contains("not available") ? "Not on YouTube" : s; case .nothing: return "YouTube has no sound for it"; case .web(let n): return "YouTube answered \(n)"; case .shut(let s): return "YouTube refused it (\(s))" } }
     }
     private static let mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-    private struct Face { let version: String, agent: String, more: [String: String] }
+    private struct Face { var name = "VISIONOS", number = "101"; let version: String, agent: String, more: [String: String] }
     private static let faces = [
         Face(version: "1.02", agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", more: ["osName": "visionOS", "osVersion": "26.5.23O471", "deviceMake": "Apple", "deviceModel": "RealityDevice17,1"]),
         Face(version: "0.1", agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", more: ["osName": "VISION_OS", "osVersion": "1.3", "deviceMake": "Apple", "deviceModel": "RealityDevice14,1", "platform": "MOBILE"]),
+        Face(name: "IOS_PRODUCER", number: "92", version: "0.147.945", agent: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)", more: ["osName": "iPhone", "osVersion": "18.3.2.22D82", "deviceMake": "Apple", "deviceModel": "iPhone16,2"]),
     ]
     /// Search and covers: one line to YouTube that stays open, so the second question goes faster than the first.
     static let line: URLSession = { let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 15; c.httpShouldSetCookies = false; c.httpCookieAcceptPolicy = .never; return URLSession(configuration: c) }()
@@ -43,10 +44,9 @@ enum Tube {
     }
     /// The number YouTube knows a visitor by. Asked for once and kept; without it, it takes everyone for a robot.
     private static var guest = UserDefaults.standard.string(forKey: "guest") ?? ""
-    static func visitor(fresh: Bool = false) async throws -> String {
+    static func visitor(fresh: Bool = false, _ way: Road = .any) async throws -> String {
         if !fresh, guest.count > 20 { return guest }
-        var r = URLRequest(url: URL(string: "https://www.youtube.com/sw.js_data")!); r.setValue(mac, forHTTPHeaderField: "User-Agent"); r.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
-        let (d, _) = try await line.data(for: r), t = String(decoding: d, as: UTF8.self)
+        let a = try await Wire.send(URL(string: "https://www.youtube.com/sw.js_data")!, way, head: ["User-Agent": mac, "Accept-Language": "en-US,en;q=0.9"]), t = String(decoding: a.body, as: UTF8.self)
         guard let i = t.firstIndex(of: "["), let j = try? JSONSerialization.jsonObject(with: Data(t[i...].utf8)), let v = at(j, 0, 2, 0, 0, 13) as? String, v.count > 20 else { throw Trouble.refused("YouTube gave no visitor number") }
         guest = v; UserDefaults.standard.set(v, forKey: "guest"); return v
     }
@@ -87,55 +87,120 @@ enum Tube {
         return String(text[r])
     }
 
-    // MARK: the link
+    // MARK: the song itself
 
+    /// The way that brought the last song; the next one takes it first.
+    private static var liked: Road? { get { UserDefaults.standard.string(forKey: "road").flatMap(Road.init) } set { UserDefaults.standard.set(newValue?.rawValue, forKey: "road") } }
+    /// The old kind of address first: YouTube is far kinder to it.
+    private static var roads: [Road] { let a: [Road] = [.four, .six]; return liked.map { l in [l] + a.filter { $0 != l } } ?? a }
     private static var kept: [String: Link] = [:], lock = NSLock()
     private static func keep(_ id: String, _ l: Link?) { lock.lock(); kept[id] = l; lock.unlock() }
-    private static func have(_ id: String) -> Link? { lock.lock(); defer { lock.unlock() }; return kept[id].flatMap { $0.good ? $0 : nil } }
+    static func ready(_ id: String) -> Link? { lock.lock(); defer { lock.unlock() }; return kept[id].flatMap { $0.good ? $0 : nil } }
     static func forget(_ id: String) { keep(id, nil) }
-
-    /// The sound of a song at its best: AAC, which the iPhone plays as it is.
-    static func link(_ id: String, quick: Bool = false) async throws -> (Link, Song) {
-        var said: Error = Trouble.nothing
-        for round in 0 ..< 2 {
-            if Task.isCancelled { throw CancellationError() }
-            let v = try await sure { try await visitor(fresh: round > 0) }
-            for f in faces { do { return try await sure { try await one(id, f, v) } } catch let e as Trouble { said = e } }
-            if quick { break }
-        }
-        throw said
-    }
-    /// A line that breaks is no answer: twice more, a little later. Without internet there is nothing to try.
-    static func sure<T>(_ f: () async throws -> T) async throws -> T {
-        for wait in [0.25, 0.8] {
-            do { return try await f() } catch let e as URLError {
-                #if DEMO
-                trouble.append("\(e.code.rawValue) \((e as NSError).userInfo[NSUnderlyingErrorKey] ?? "")".prefix(260).description)
-                #endif
-                if [.notConnectedToInternet, .cancelled, .dataNotAllowed].contains(e.code) { throw e } }
-            try await Task.sleep(nanoseconds: UInt64(wait * 1e9))
-        }
-        return try await f()
-    }
     #if DEMO
     static var trouble: [String] = []
     /// The same link under another number: many songs for the tests, though YouTube gives test machines only one.
     static func pretend(_ id: String, _ l: Link) { keep(id, l) }
     #endif
-    static func ready(_ id: String) -> Link? { have(id) }
-    private static func one(_ id: String, _ f: Face, _ v: String) async throws -> (Link, Song) {
-        // YouTube turns this question away on a line that was used before, so each one gets a new line
-        let s = URLSession(configuration: { let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 12; c.httpShouldSetCookies = false; return c }()); defer { s.finishTasksAndInvalidate() }
-        var c: [String: Any] = ["clientName": "VISIONOS", "clientVersion": f.version, "hl": "en", "gl": "US", "visitorData": v]; for (k, x) in f.more { c[k] = x }
-        let j = try await ask(s, "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", ["User-Agent": f.agent, "X-YouTube-Client-Name": "101", "X-YouTube-Client-Version": f.version, "X-Goog-Visitor-Id": v, "Origin": "https://www.youtube.com", "Accept-Language": "en-US,en;q=0.9"],
-                                ["context": ["client": c], "videoId": id, "contentCheckOk": true, "racyCheckOk": true, "playbackContext": ["contentPlaybackContext": [String: String]()]])
+
+    /// What YouTube knows about a song, and its link, by whichever way answers.
+    static func link(_ id: String, quick: Bool = false) async throws -> (Link, Song) {
+        var said: Error = Trouble.nothing
+        for (n, _) in faces.enumerated() {
+            for w in roads {
+                do { return try await one(id, n, w, fresh: false) } catch is CancellationError { throw CancellationError() } catch let e as Trouble { said = e; if case .refused(let r) = e, !r.contains("bot") { break } } catch { if !(said is Trouble) || (said as? Trouble).map({ if case .nothing = $0 { return true }; return false }) == true { said = error } }
+            }
+            if quick { break }
+        }
+        throw said
+    }
+    struct Got { var size = 0, link = 0.0, load = 0.0, road = Road.any }
+
+    /// The whole song into a file. Link and song always go the same way; if YouTube still says no, the other way, then another face.
+    static func fetch(_ id: String, to file: URL, part: @escaping (Double) -> Void) async throws -> Got {
+        var got = Got(), notes: [String] = [], tried = Set<String>(), last: Error = Trouble.nothing; let t0 = Date()
+        func take(_ l: Link) async throws -> Bool {
+            tried.insert("\(l.face)\(l.road)"); got.link = Date().timeIntervalSince(t0)
+            // a song with an advert before it is given out only when the advert could be over
+            let wait = l.from - Date().timeIntervalSince1970; if wait > 0 { try await Task.sleep(nanoseconds: UInt64(min(wait, 40) * 1e9)) }
+            let t = Date(), code = try await load(l, file, part)
+            if code == 200 || code == 206 { got.load = Date().timeIntervalSince(t); got.size = l.size; got.road = l.road; liked = l.road; return true }
+            notes.append("\(l.road == .four ? "4" : l.road == .six ? "6" : "-")\("ABC".map(String.init)[l.face]) \(code)"); keep(id, nil); return false
+        }
+        if let l = ready(id) { do { if try await take(l) { return got } } catch is CancellationError { throw CancellationError() } catch { last = error } }
+        for round in 0 ..< 2 {
+            for n in faces.indices {
+                for w in roads where round > 0 || !tried.contains("\(n)\(w)") {
+                    do { let l = try await one(id, n, w, fresh: round > 0 && n == 0).0; if try await take(l) { return got } }
+                    catch is CancellationError { throw CancellationError() }
+                    catch let e as Trouble { last = e; if case .refused(let s) = e { notes.append("\(w == .four ? "4" : "6")\("ABC".map(String.init)[n]) \(s.contains("bot") ? "bot" : "no")"); if !s.contains("bot") { break } } }
+                    catch { last = error; notes.append("\(w == .four ? "4" : "6")\("ABC".map(String.init)[n]) \((error as? Wire.Cut).map { if case .noRoad = $0 { return "-" }; return "cut" } ?? "?")") }
+                }
+            }
+            if round == 0 { try await Task.sleep(nanoseconds: 1_500_000_000) }
+        }
+        #if DEMO
+        trouble.append("\(id): " + notes.joined(separator: ", "))
+        #endif
+        if notes.contains(where: { $0.hasSuffix("403") }) { throw Trouble.shut(notes.prefix(6).joined(separator: ", ")) }
+        throw last
+    }
+    /// A line that breaks in the middle goes on where it broke.
+    private static func load(_ l: Link, _ file: URL, _ part: @escaping (Double) -> Void) async throws -> Int {
+        FileManager.default.createFile(atPath: file.path, contents: nil); let h = try FileHandle(forWritingTo: file); defer { try? h.close() }
+        var have = 0, code = 0, breaks = 0
+        while have < l.size {
+            let from = have
+            do {
+                let a = try await Wire.send(URL(string: l.url)!, l.road, head: ["User-Agent": l.agent, "Range": "bytes=\(from)-\(l.size - 1)"], into: h) { part(Double(from + $0) / Double(l.size)) }
+                code = a.code; if code != 200 && code != 206 { return code }
+                have = Int(try h.offset()); if have < l.size { breaks += 1; if breaks > 4 { throw Wire.Cut.broke("the line broke") } }
+            } catch is CancellationError { throw CancellationError() } catch {
+                breaks += 1; have = Int((try? h.offset()) ?? 0); if breaks > 4 || have == 0 && breaks > 1 { throw error }
+                try await Task.sleep(nanoseconds: 400_000_000)
+            }
+        }
+        return code
+    }
+    private static func one(_ id: String, _ n: Int, _ w: Road, fresh: Bool) async throws -> (Link, Song) {
+        let f = faces[n], v = try await visitor(fresh: fresh, w)
+        var c: [String: Any] = ["clientName": f.name, "clientVersion": f.version, "hl": "en", "gl": "US", "visitorData": v]; for (k, x) in f.more { c[k] = x }
+        let b = try JSONSerialization.data(withJSONObject: ["context": ["client": c], "videoId": id, "contentCheckOk": true, "racyCheckOk": true, "playbackContext": ["contentPlaybackContext": [String: String]()]] as [String: Any])
+        let a = try await Wire.send(URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!, w, method: "POST", head: ["Content-Type": "application/json", "User-Agent": f.agent, "X-YouTube-Client-Name": f.number, "X-YouTube-Client-Version": f.version, "X-Goog-Visitor-Id": v, "Origin": "https://www.youtube.com", "Accept-Language": "en-US,en;q=0.9"], body: b)
+        guard a.code == 200 else { throw Trouble.web(a.code) }
+        let j = try JSONSerialization.jsonObject(with: a.body)
         guard at(j, "playabilityStatus", "status") as? String == "OK" else { throw Trouble.refused(at(j, "playabilityStatus", "reason") as? String ?? "YouTube said no") }
-        guard at(j, "videoDetails", "videoId") as? String == id else { throw Trouble.refused("YouTube sent another song") }
+        guard at(j, "videoDetails", "videoId") as? String == id else { throw Trouble.web(0) }
         let all = (at(j, "streamingData", "adaptiveFormats") as? [Any] ?? []).filter { (at($0, "mimeType") as? String ?? "").hasPrefix("audio/mp4") && at($0, "url") is String && at($0, "isDrc") as? Bool != true && (at($0, "audioTrack") == nil || at($0, "audioTrack", "audioIsDefault") as? Bool == true) }
-        guard let b = all.max(by: { rate($0) < rate($1) }), let u = at(b, "url") as? String, let n = Int(at(b, "contentLength") as? String ?? "") else { throw Trouble.nothing }
-        let till = URLComponents(string: u)?.queryItems?.first { $0.name == "expire" }?.value.flatMap(Double.init) ?? Date().timeIntervalSince1970 + 3600
-        let l = Link(url: u, size: n, rate: rate(b), till: till, agent: f.agent); keep(id, l)
+        guard let b = all.max(by: { rate($0) < rate($1) }), let u = at(b, "url") as? String, let size = Int(at(b, "contentLength") as? String ?? "") else { throw Trouble.nothing }
+        let q = URLComponents(string: u)?.queryItems, now = Date().timeIntervalSince1970, till = q?.first { $0.name == "expire" }?.value.flatMap(Double.init) ?? now + 3600
+        // the link itself says which address it was made for
+        let ip = q?.first { $0.name == "ip" }?.value ?? "", road: Road = ip.contains(":") ? .six : ip.contains(".") ? .four : w
+        let l = Link(url: u, size: size, rate: rate(b), till: till, agent: f.agent, road: road, from: now + adverts(j), face: n); keep(id, l)
         return (l, plain(j, id))
+    }
+    /// How long the adverts before a song last, or until they could be skipped.
+    private static func adverts(_ j: Any) -> Double {
+        func long(_ r: Any?) -> Double {
+            guard let r = r else { return 0 }
+            if let s = at(r, "skipOffsetMilliseconds") { return (s as? Double ?? Double("\(s)") ?? 0) / 1000 }
+            return (at(r, "playerVars") as? String).flatMap { URLComponents(string: "?" + $0)?.queryItems?.first { $0.name == "length_seconds" }?.value }.flatMap(Double.init) ?? 0
+        }
+        var t = 0.0
+        for a in at(j, "adPlacements") as? [Any] ?? [] where at(a, "adPlacementRenderer", "config", "adPlacementConfig", "kind") as? String == "AD_PLACEMENT_KIND_START" { t += long(at(a, "adPlacementRenderer", "renderer", "instreamVideoAdRenderer")) }
+        for a in at(j, "adSlots") as? [Any] ?? [] where at(a, "adSlotRenderer", "adSlotMetadata", "triggerEvent") as? String == "SLOT_TRIGGER_EVENT_BEFORE_CONTENT" {
+            let c = at(a, "adSlotRenderer", "fulfillmentContent", "fulfilledLayout", "playerBytesAdLayoutRenderer", "renderingContent"); t += long(at(c, "instreamVideoAdRenderer"))
+            for x in at(c, "playerBytesSequentialLayoutRenderer", "sequentialLayouts") as? [Any] ?? [] { t += long(at(x, "playerBytesAdLayoutRenderer", "renderingContent", "instreamVideoAdRenderer")) }
+        }
+        return t
+    }
+    /// A line that breaks is no answer: twice more, a little later. Without internet there is nothing to try.
+    static func sure<T>(_ f: () async throws -> T) async throws -> T {
+        for wait in [0.25, 0.8] {
+            do { return try await f() } catch let e as URLError { if [.notConnectedToInternet, .cancelled, .dataNotAllowed].contains(e.code) { throw e } }
+            try await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+        }
+        return try await f()
     }
     private static func rate(_ f: Any) -> Int { at(f, "averageBitrate") as? Int ?? at(f, "bitrate") as? Int ?? 0 }
     /// What YouTube itself knows about a video, for a pasted link: "Artist - Song (Official Video)" by "ArtistVEVO".

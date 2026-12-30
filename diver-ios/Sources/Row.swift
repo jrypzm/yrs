@@ -83,7 +83,7 @@ final class Row: UITableViewCell {
     override func layoutSubviews() {
         super.layoutSubviews(); let w = contentView.bounds.width, h = contentView.bounds.height, room = w - 96 - 24 - 54
         art.frame = CGRect(x: 24, y: (h - 56) / 2, width: 56, height: 56); side.frame = CGRect(x: w - 24 - 60, y: 0, width: 60, height: h)
-        name.frame = CGRect(x: 96, y: h / 2 - 22, width: asked ? w - 96 - 116 : room, height: 22); who.frame = CGRect(x: 96, y: h / 2 + 3, width: asked ? w - 96 - 116 : long ? w - 96 - 24 : room, height: 19)
+        name.frame = CGRect(x: 96, y: h / 2 - 22, width: asked ? w - 96 - 116 : room, height: 22); who.frame = CGRect(x: 96, y: h / 2 + 3, width: asked ? w - 96 - 116 : long ? w - 96 - 24 : room, height: long && !asked ? 34 : 19); who.numberOfLines = long && !asked ? 2 : 1; if long && !asked { name.frame.origin.y -= 8; who.frame.origin.y -= 9 }
         del.frame = CGRect(x: w - 18 - 86, y: (h - 44) / 2, width: 86, height: 44)
         CATransaction.begin(); CATransaction.setDisableActions(true); tick.frame = CGRect(x: w - 24 - 20, y: (h - 16) / 2, width: 20, height: 16); CATransaction.commit()
     }

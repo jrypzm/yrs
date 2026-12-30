@@ -15,7 +15,6 @@ import UIKit
     }
     func applicationDidEnterBackground(_ a: UIApplication) { Jobs.shared.left() }
     func applicationWillEnterForeground(_ a: UIApplication) { Jobs.shared.back() }
-    func application(_ a: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler: @escaping () -> Void) { Jobs.shared.woken = completionHandler }
 }
 
 enum Look {

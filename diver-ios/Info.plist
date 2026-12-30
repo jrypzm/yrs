@@ -9,8 +9,8 @@
 	<key>CFBundleIdentifier</key><string>com.yrs.diver</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleShortVersionString</key><string>1.1</string>
+	<key>CFBundleVersion</key><string>2</string>
 	<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>MinimumOSVersion</key><string>15.0</string>
@@ -24,6 +24,8 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key><true/>
 	<key>UIUserInterfaceStyle</key><string>Dark</string>
 	<!-- the app's folder shows in Files (On My iPhone) -->
+	<!-- goes on downloading while it is closed -->
+	<key>UIBackgroundModes</key><array><string>audio</string></array>
 	<key>UIFileSharingEnabled</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
 	<key>CFBundleIcons</key>

@@ -10,7 +10,6 @@ wait_() { for i in $(seq 1 "$2"); do grep -q "$3" "$C/tmp/$1.txt" 2>/dev/null &&
 xcrun simctl launch "$D" com.yrs.diver; wait_ first 240 END; xcrun simctl io "$D" screenshot build/screen.png
 xcrun simctl terminate "$D" com.yrs.diver; sleep 2
 xcrun simctl launch "$D" com.yrs.diver -many; wait_ many 40 GO; sleep 0.4; xcrun simctl launch "$D" com.apple.Preferences; sleep 25
-xcrun simctl spawn "$D" log show --last 1m --style compact --predicate 'process == "nsurlsessiond" OR (process == "Diver" AND subsystem == "com.apple.CFNetwork")' 2>/dev/null | grep -iE "error|fail|diver|deny|invalid" | tail -60 > build/ios.txt
 echo "songs on the phone after 25 s with Diver closed: $(ls "$C"/Documents/*.m4a | wc -l)" | tee build/closed.txt
 xcrun simctl terminate "$D" com.yrs.diver; sleep 1; xcrun simctl launch "$D" com.yrs.diver -again; wait_ again 40 END
 xcrun simctl terminate "$D" com.yrs.diver; xcrun simctl spawn "$D" launchctl list > /dev/null 2>&1; xcrun simctl io "$D" screenshot build/icon.png
