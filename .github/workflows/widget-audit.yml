@@ -1,0 +1,18 @@
+name: Pearl widget against a real iPhone's iOS 15
+# The simulator has its own copies of Apple's libraries. This looks up every symbol Pearl's widget needs in the lists made from a real iPhone's iOS 15.
+on:
+  push:
+    paths: [".github/workflows/widget-audit.yml"]
+permissions: { contents: read }
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for r in xybp888/iOS-SDKs theos/sdks; do echo "== $r"; curl -s "https://api.github.com/repos/$r/contents" | grep '"name"' | tr -d ' ' | tr '\n' ' '; done
+          mkdir out; git clone -q --depth 1 --filter=blob:none --sparse https://github.com/xybp888/iOS-SDKs a || true
+          cd a && ls; for v in 15.0 15.2 15.4 15.5 15.6; do git sparse-checkout add "iPhoneOS$v.sdk/System/Library/Frameworks/WidgetKit.framework" "iPhoneOS$v.sdk/System/Library/Frameworks/SwiftUI.framework" "iPhoneOS$v.sdk/usr/lib/swift" "iPhoneOS$v.sdk/System/Library/Frameworks/Foundation.framework" "iPhoneOS$v.sdk/System/Library/Frameworks/CoreFoundation.framework" "iPhoneOS$v.sdk/System/Library/Frameworks/UIKit.framework" 2>/dev/null || true; done
+          find . -name "*.tbd" -path "*15*" | head -300 | sed 's/^/  /' | head -60
+          find . -name "*.tbd" -path "*OS15*" | tar czf ../out/tbd.tgz -T -
+      - uses: actions/upload-artifact@v4
+        with: { name: tbd, path: out/ }
