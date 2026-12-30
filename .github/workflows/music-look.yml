@@ -8,7 +8,7 @@ permissions:
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix: { api: [34, 35] }
@@ -29,8 +29,10 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: false
+          cores: 4
+          ram-size: 4096M
           script: sh music/look.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "film-${{ matrix.api }}", path: film/ }
-# run 1798590637
+# run 1798593131
