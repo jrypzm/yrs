@@ -11,7 +11,7 @@ for w in ('Wait','Allow access to music','Start listening','Continue','Done','Ne
     m=re.search('(?:text|content-desc)=\"%s[^\"]*\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]'%w,s)
     if m: a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2); break"); echo "tap $T"; [ -n "$T" ] && adb shell input tap $T; sleep 4; done
 adb exec-out screencap -p > film/list.png
-for n in 1 2 3; do
+for n in 1 2 3 4; do
   adb shell am force-stop $P; adb shell input keyevent HOME; sleep 4
   adb shell "screenrecord --bit-rate 20000000 --time-limit 8 /sdcard/open$n.mp4 & sleep 2; am start -n $P/com.dn0ne.player.MainActivity; wait"; adb pull /sdcard/open$n.mp4 film/
   adb shell dumpsys gfxinfo $P framestats > film/frames$n.txt

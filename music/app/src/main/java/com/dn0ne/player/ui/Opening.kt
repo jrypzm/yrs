@@ -72,10 +72,14 @@ class Opener {
     /** The first one takes over from Android's own opening picture, so the lily is already there. */
     var fresh = false
         private set
+    /** Android's own opening picture is gone; only now is anything that moves here seen. */
+    var uncovered by mutableStateOf(false)
+        private set
     private var left = false
     private var errand = false
 
     fun started() { fresh = true; times++ }
+    fun uncover() { uncovered = true }
     fun sentAway() { errand = true }
     fun hidden(turning: Boolean, screenOn: Boolean) { left = screenOn && !turning && !errand }
     fun shown() {
@@ -87,7 +91,7 @@ class Opener {
 
 @Composable
 fun Opening(opener: Opener) {
-    if (opener.times > 0) key(opener.times) { Lily(opener.fresh) }
+    if (opener.times > 0) key(opener.times) { Lily(opener) }
 }
 
 /**
@@ -113,7 +117,8 @@ internal fun dots(w: Int, h: Int, pw: Int, ph: Int): Int =
  * on the dots of the screen: moving it is soft, at rest it is as sharp as it can be.
  */
 @Composable
-private fun Lily(fresh: Boolean) {
+private fun Lily(opener: Opener) {
+    val fresh = remember { opener.fresh }
     var over by remember { mutableStateOf(false) }
     if (over) return
     val night = remember { Animatable(if (fresh) 1f else 0f) }     // the black behind, and everything with it
@@ -123,6 +128,7 @@ private fun Lily(fresh: Boolean) {
 
     LaunchedEffect(Unit) {
         // the first pictures of a fresh start take the longest; the lily waits for them, then moves smoothly
+        if (fresh) withTimeoutOrNull(700) { snapshotFlow { opener.uncovered }.first { it } }
         repeat(if (fresh) 3 else 1) { withFrameNanos { } }
         launch { bloom.animateTo(1f, tween(1300, easing = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f))) }
         launch { night.animateTo(1f, tween(110, easing = LinearEasing)) }

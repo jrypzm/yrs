@@ -32,7 +32,7 @@ class OpeningTest : Screens() {
         settle(2600)
         rule.onAllNodesWithTag("opening").assertCountEquals(0)
 
-        rule.runOnUiThread { opener.started() }
+        rule.runOnUiThread { opener.started(); opener.uncover() }
         shot("L1", 50); shot("L2", 150); shot("L3", 850); shot("L4", 350)
         settle(600); rule.onAllNodesWithTag("opening").assertCountEquals(0)
 

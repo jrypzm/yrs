@@ -59,7 +59,8 @@ class MainActivity : ComponentActivity() {
     private val opener = Opener()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        // Android would let its picture of the lily fade to black before ours is seen; ours is in the very same place, so it just goes
+        installSplashScreen().setOnExitAnimationListener { it.remove(); opener.uncover() }
         super.onCreate(savedInstanceState)
         if (turning) turning = false else opener.started()
         enableEdgeToEdge(
