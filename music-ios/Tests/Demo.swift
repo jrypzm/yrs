@@ -233,7 +233,7 @@ enum Demo {
             h.view.frame = CGRect(origin: CGPoint(x: 0, y: 100), size: r); h.view.backgroundColor = .darkGray
             root.view.window!.addSubview(h.view); h.view.layoutIfNeeded()
             let f = UIGraphicsImageRendererFormat(); f.scale = 2; f.preferredRange = .standard
-            let d = UIGraphicsImageRenderer(size: r, format: f).image { _ in h.view.drawHierarchy(in: h.view.bounds, afterScreenUpdates: true) }.pngData()
+            let d = UIGraphicsImageRenderer(size: r, format: f).image { _ in _ = h.view.drawHierarchy(in: h.view.bounds, afterScreenUpdates: true) }.pngData()
             try? d?.write(to: out.appendingPathComponent(n + "-" + s.rawValue + ".png")); h.view.removeFromSuperview()
         }
         do_(0.2) {
@@ -291,7 +291,7 @@ enum Demo {
         for _ in 0..<4 { do_(3.1) {
             for (h, w) in lines {
                 let f = UIGraphicsImageRendererFormat(); f.scale = 2; f.preferredRange = .standard; let now = Date()
-                let i = UIGraphicsImageRenderer(size: CGSize(width: 281, height: 20), format: f).image { _ in h.view.drawHierarchy(in: h.view.bounds, afterScreenUpdates: false) }.cgImage!
+                let i = UIGraphicsImageRenderer(size: CGSize(width: 281, height: 20), format: f).image { _ in _ = h.view.drawHierarchy(in: h.view.bounds, afterScreenUpdates: false) }.cgImage!
                 var p = [UInt8](repeating: 0, count: 562 * 40 * 4); CGContext(data: &p, width: 562, height: 40, bitsPerComponent: 8, bytesPerRow: 562 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: 562, height: 40))
                 let red = (0..<562).filter { p[(20 * 562 + $0) * 4] > 127 }, is_ = Double(red.count) / 2, want = 281 * w.part(now)
                 eq(true, abs(is_ - want) < 1.6 && (red.last ?? -1) == red.count - 1, "the line of \(Int(w.secs)) seconds: \(is_) of \(want)")

@@ -64,14 +64,18 @@ enum Hand {
         // where the hand of the clock is when the song is half over: there the edge has to stand in the middle
         let half = s.stamp.addingTimeInterval(s.secs / 2 - s.at).timeIntervalSince1970, round = day / turns
         let at = half.truncatingRemainder(dividingBy: round) / round * 2 * .pi
-        let high: CGFloat = 120, wide = w * 1.4, middle = UnitPoint(x: 1, y: 0.5 + CGFloat(far) / high)
-        let json = "{\"anchor\":[1,\(Double(middle.y))],\"period\":\(round),\"timeZone\":{\"identifier\":\"GMT\"}}"
+        let high: CGFloat = 120, wide = w * 1.4, across = CGFloat(far) * 2 + high
+        // iOS turns it rightly only around its own middle, so the hand lies in an empty square as large as the whole clock
+        let json = "{\"anchor\":[0.5,0.5],\"period\":\(round),\"timeZone\":{\"identifier\":\"GMT\"}}"
         func make<T: Decodable>(_ t: T.Type) -> Any? { try? JSONDecoder().decode(T.self, from: Data(json.utf8)) }
         guard let m = _openExistential(k, do: make) as? any ViewModifier else { return nil }
         func with<M: ViewModifier>(_ m: M) -> AnyView {
-            AnyView(Color.clear.frame(width: w).overlay(
-                Rectangle().fill(tint).frame(width: wide, height: high).rotationEffect(.radians(-at), anchor: middle).modifier(m).offset(x: w / 2 - wide)
-            , alignment: .leading))
+            AnyView(GeometryReader { g in
+                Color.clear.overlay(
+                    ZStack(alignment: .topLeading) { Color.clear; Rectangle().fill(tint).frame(width: wide, height: high).offset(x: across / 2 - wide) }
+                        .frame(width: across, height: across).rotationEffect(.radians(-at)).modifier(m).offset(y: (g.size.height - high) / 2)
+                , alignment: .top)
+            })
         }
         return with(m)
     }
