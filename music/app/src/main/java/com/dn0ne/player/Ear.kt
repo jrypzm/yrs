@@ -8,7 +8,9 @@ import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -50,11 +52,18 @@ object Ear {
     }
 
     @Synchronized fun clear() {
+        momentAt = maxOf(momentAt, System.nanoTime())
         times.fill(Long.MIN_VALUE); next = 0; held = 0; sum = 0f; one = 0f; two = 0f; energy = 0f; counted = 0
     }
 
     /** What is playing out right now, on the sound's own clock. */
     @Synchronized fun at(us: Long, now: Long) { moment = us; momentAt = now }
+
+    private var stopped = 1L
+    /** The sound itself starts or stops, a moment after it was asked to. */
+    @Synchronized fun runs(on: Boolean, now: Long) { stopped = if (on) 0L else now; if (on) momentAt = maxOf(momentAt, now) }
+    /** Milliseconds the sound has gone on since the player last looked: while it rests, that is up to a second. */
+    @Synchronized fun since(now: Long): Long = (((if (stopped != 0L) stopped else now) - momentAt) / 1_000_000L).coerceIn(0L, 1_500L)
 
     @Synchronized fun hear(buffer: ByteBuffer, us: Long) {
         if (rate <= 0 || channels <= 0) return
@@ -161,6 +170,9 @@ internal class Listened(out: AudioSink) : ForwardingAudioSink(out) {
         return us
     }
 
+    override fun play() { super.play(); Ear.runs(true, System.nanoTime()) }
+    override fun pause() { super.pause(); Ear.runs(false, System.nanoTime()) }
+
     private fun anew() { last = Long.MIN_VALUE; until = Long.MIN_VALUE; filling = true; Ear.clear() }
     override fun handleDiscontinuity() { super.handleDiscontinuity(); filling = true }
     override fun flush() { super.flush(); anew() }
@@ -189,6 +201,21 @@ internal class Heard(context: Context) : DefaultRenderersFactory(context) {
         )
 
     private companion object { const val SHELF = 1_600_000 }
+}
+
+/**
+ * A player that rests knows only where the song was when it last looked. This one always knows where it is: everything that shows
+ * a time, or remembers one, asks here.
+ */
+@OptIn(UnstableApi::class)
+internal class Punctual(private val engine: ExoPlayer) : ForwardingPlayer(engine) {
+    override fun getCurrentPosition(): Long {
+        val at = engine.currentPosition
+        if (engine.playbackState != Player.STATE_READY) return at
+        val end = engine.duration
+        return (at + Ear.since(System.nanoTime())).let { if (end != C.TIME_UNSET) minOf(it, maxOf(at, end)) else it }
+    }
+    override fun getContentPosition(): Long = currentPosition
 }
 
 /** The player, as Pearl always makes it: it wakes the phone only when there is something to do. */

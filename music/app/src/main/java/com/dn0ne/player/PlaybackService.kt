@@ -77,10 +77,10 @@ class PlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = player(this).apply {
+        val player = Punctual(player(this).apply {
             setAudioAttributes(audioAttributes, shouldHandleAudioFocus)
             setHandleAudioBecomingNoisy(true)
-        }
+        })
 
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
