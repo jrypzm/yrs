@@ -57,7 +57,7 @@ class LightFilm {
     }
     private fun cover(name: String): Uri { val f = File(ctx.cacheDir, "$name.jpg"); ins.context.assets.open("$name.jpg").use { i -> f.outputStream().use { i.copyTo(it) } }; return Uri.fromFile(f) }
 
-    private class Fakes(val all: List<Track>) : TrackRepository, PlaylistRepository {
+    internal class Fakes(val all: List<Track>) : TrackRepository, PlaylistRepository {
         val lists = MutableStateFlow(listOf(Playlist(LOVED, all.take(1))))
         override fun getTracks() = all
         override fun getFoldersWithAudio() = emptyMap<String, Int>()

@@ -9,6 +9,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -209,11 +210,21 @@ internal class Heard(context: Context) : DefaultRenderersFactory(context) {
  */
 @OptIn(UnstableApi::class)
 internal class Punctual(private val engine: ExoPlayer) : ForwardingPlayer(engine) {
+    private var said = -1L
+    init {
+        engine.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(from: Player.PositionInfo, to: Player.PositionInfo, reason: Int) { said = -1L }
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) { said = -1L }
+        })
+    }
     override fun getCurrentPosition(): Long {
         val at = engine.currentPosition
         if (engine.playbackState != Player.STATE_READY) return at
         val end = engine.duration
-        return (at + Ear.since(System.nanoTime())).let { if (end != C.TIME_UNSET) minOf(it, maxOf(at, end)) else it }
+        val now = (at + Ear.since(System.nanoTime())).let { if (end != C.TIME_UNSET) minOf(it, maxOf(at, end)) else it }
+        // for a blink around a pause the two halves of the player disagree; a song that only plays never goes back
+        if (said < 0L || now >= said || said - now > 1_600L) said = now
+        return said
     }
     override fun getContentPosition(): Long = currentPosition
 }
