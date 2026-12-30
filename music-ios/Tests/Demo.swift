@@ -40,7 +40,7 @@ enum Demo {
     }
     private static func do_(_ wait: Double = 0.9, _ s: @escaping () -> Void) { steps.append((wait, s)) }
     /// Waits for something to happen, but not for ever.
-    private static func until(_ what: String, _ secs: Double = 8, _ ok: @escaping () -> Bool, then: @escaping () -> Void = {}) {
+    private static func until(_ what: String, _ ok: @escaping () -> Bool, secs: Double = 8, then: @escaping () -> Void) {
         let end = secs / 0.05
         func look(_ n: Double) -> (Double, () -> Void) { (0.05, { if ok() { eq(true, true, what); then() } else if n >= end { eq(true, false, what); then() } else { steps.insert(look(n + 1), at: 0) } }) }
         steps.append(look(0))
