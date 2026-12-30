@@ -7,11 +7,8 @@ import UIKit
 final class Job {
     enum State: Equatable { case wait, load, done, wrong(String) }
     let song: Song
-    var state = State.wait, part = 0.0, again = 0, shown = true, file = ""
+    var state = State.wait, part = 0.0, again = 0, alone = false, shown = true, file = ""
     fileprivate var task: URLSessionTask?, asking: Task<Void, Never>?
-    #if DEMO
-    var far: Bool { state == .load && task != nil && UIApplication.shared.applicationState != .active }
-    #endif
     /// How long each step took, in seconds.
     var t = (link: 0.0, load: 0.0, make: 0.0), size = 0, since = Date()
     init(_ s: Song) { song = s }
@@ -68,14 +65,20 @@ final class Jobs: NSObject, URLSessionDownloadDelegate {
         } }
     }
     func left() {
+        guard !away else { return }
         away = true; guard going > 0 else { return }
         // a little time to fetch the links that are still missing
         if grace == .invalid { grace = UIApplication.shared.beginBackgroundTask { self.rest() } }
         for j in all where j.state == .load && j.task != nil { let old = j.task; j.task = nil; old?.cancel(); if let l = Tube.ready(j.song.id) { load(j, l) } else { j.state = .wait } }
         pump()
     }
-    func back() { away = false; rest(); pump() }
+    /// Open again: whatever went wrong while nobody was looking gets another chance by itself.
+    func back() { away = false; rest(); for j in all where j.alone { j.alone = false; if case .wrong = j.state { j.state = .wait; j.again = 0 } }; pump(); tell() }
     private func rest() { if grace != .invalid { UIApplication.shared.endBackgroundTask(grace); grace = .invalid } }
+
+    #if DEMO
+    func pretendAway(_ b: Bool) { away = b }
+    #endif
 
     // MARK: what a finger can do
 
@@ -116,7 +119,7 @@ final class Jobs: NSObject, URLSessionDownloadDelegate {
                 j.t.link = Date().timeIntervalSince(t); load(j, l); pump()
             } catch {
                 j.asking = nil; if Task.isCancelled { return }
-                j.state = .wrong((error as? URLError)?.code == .notConnectedToInternet ? "No internet" : error.localizedDescription); pump()
+                j.alone = away; j.state = .wrong((error as? URLError)?.code == .notConnectedToInternet ? "No internet" : error.localizedDescription); pump()
             }
             tell()
         }
@@ -142,8 +145,11 @@ final class Jobs: NSObject, URLSessionDownloadDelegate {
         let n = min(c.width, c.height); return c.cropping(to: CGRect(x: (c.width - n) / 2, y: (c.height - n) / 2, width: n, height: n)).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.92) } ?? d
     }
     /// Once more with a new link; after the third time it says so.
-    private func stumble(_ j: Job, _ why: String) {
-        j.task = nil; j.again += 1; Tube.forget(j.song.id); j.part = 0
+    private func stumble(_ j: Job, _ why: String, old: Bool = false) {
+        #if DEMO
+        Tube.trouble.append("\(j.song.name): \(why), \(away ? "closed" : "open"), try \(j.again)")
+        #endif
+        j.task = nil; j.again += 1; if old { Tube.forget(j.song.id) }; j.part = 0; j.alone = away
         if j.again < 3 { j.state = .wait } else { j.state = .wrong(why) }
         pump(); tell()
     }
@@ -155,7 +161,7 @@ final class Jobs: NSObject, URLSessionDownloadDelegate {
     func urlSession(_ s: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo u: URL) {
         guard let x = Jobs.song(t), let j = job(x.id), j.state != .done else { return }
         let code = (t.response as? HTTPURLResponse)?.statusCode ?? 0; j.t.load = Date().timeIntervalSince(j.since)
-        guard code == 200 || code == 206 else { stumble(j, "YouTube answered \(code)"); return }
+        guard code == 200 || code == 206 else { stumble(j, "YouTube answered \(code)", old: true); return }
         let raw = Jobs.fm.temporaryDirectory.appendingPathComponent(x.id + ".part"); try? Jobs.fm.removeItem(at: raw)
         do { try Jobs.fm.moveItem(at: u, to: raw) } catch { stumble(j, "No room on the phone"); return }
         j.task = nil; j.part = 1; let t0 = Date(); tell()
@@ -173,7 +179,7 @@ final class Jobs: NSObject, URLSessionDownloadDelegate {
     }
     func urlSession(_ s: URLSession, task t: URLSessionTask, didCompleteWithError e: Error?) {
         guard let e, let x = Jobs.song(t), let j = job(x.id), mine(j, t, s), j.state != .done else { return }
-        stumble(j, (e as? URLError)?.code == .notConnectedToInternet ? "No internet" : e.localizedDescription)
+        stumble(j, (e as? URLError)?.code == .notConnectedToInternet ? "No internet" : "\((e as NSError).code) \(e.localizedDescription)")
     }
     func urlSessionDidFinishEvents(forBackgroundURLSession s: URLSession) {
         // the last song may still be getting its cover

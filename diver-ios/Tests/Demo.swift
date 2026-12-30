@@ -43,6 +43,9 @@ enum Demo {
         s.hold(0); await nap(0.4); shot("8-delete", s); row(0, s).del.sendActions(for: .touchUpInside); await nap(0.5); ok(files.isEmpty && s.shown.isEmpty && Jobs.shared.job(rick.id) == nil, "deleted from the phone and the list")
         // cancelled on the way
         Jobs.shared.get(rick); s.hold(0); ok(row(0, s).del.title(for: .normal) == "Cancel", "held on its way: Cancel"); row(0, s).del.sendActions(for: .touchUpInside); await nap(3); ok(files.isEmpty && Jobs.shared.all.isEmpty, "cancelled, nothing left behind")
+        // the same by iOS itself, as when Diver is closed
+        t = Date(); Jobs.shared.pretendAway(true); Jobs.shared.get(rick); let byiOS = await until(60) { Jobs.shared.job(rick.id)?.state != .load && Jobs.shared.job(rick.id)?.state != .wait }
+        ok(byiOS && files.count == 1, String(format: "fetched by iOS itself in %.2f s: %@", Date().timeIntervalSince(t), "\(Jobs.shared.job(rick.id)?.state ?? .wait)")); Jobs.shared.delete(rick.id); Jobs.shared.pretendAway(false)
         // one YouTube doesn't give
         Jobs.shared.get(Song(id: "aaaaaaaaaaa", name: "No such song", artist: "Nobody")); ok(await until(25) { if case .wrong = Jobs.shared.job("aaaaaaaaaaa")?.state { return true }; return false }, "a song that isn't there says so: \(row(0, s).who.text ?? "")"); shot("9-wrong", s); Jobs.shared.delete("aaaaaaaaaaa")
         // ten at once
@@ -66,9 +69,9 @@ enum Demo {
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
             guard Jobs.shared.all.count < 12 else { return }
             for n in 0 ..< 12 { var x = rick; x.id = "MANY00000\(10 + n)"; x.name = "Away \(n)"; Tube.pretend(x.id, l); Jobs.shared.get(x) }
-            Jobs.shared.left(); say("closing with \(Jobs.shared.going) on their way, \(Jobs.shared.all.filter { $0.far }.count) already with iOS")
+            say("closing with \(Jobs.shared.going) on their way")
         }
-        say("GO"); _ = await until(60) { Jobs.shared.all.count > 12 && Jobs.shared.going == 0 }; ok(Jobs.shared.all.count > 12 && Jobs.shared.going == 0, "all twelve there"); ok(files.count == 22, "\(files.count) files, app \(UIApplication.shared.applicationState == .background ? "closed" : "open")")
+        say("GO"); _ = await until(60) { Jobs.shared.all.count > 12 && Jobs.shared.going == 0 }; ok(Jobs.shared.all.count > 12 && Jobs.shared.going == 0, "all twelve there"); ok(files.count == 22, "\(files.count) files, \(Jobs.shared.all.filter { if case .wrong = $0.state { return true }; return false }.count) wrong, app \(UIApplication.shared.applicationState == .background ? "closed" : "open")")
     }
     @MainActor static func again(_ s: Screen) async { ok(files.count == 22, "\(files.count) songs on the phone"); ok(Jobs.shared.going == 0 && s.shown.count == 13, "\(s.shown.count) in the list, \(Jobs.shared.going) on their way"); shot("1", s) }
 }
