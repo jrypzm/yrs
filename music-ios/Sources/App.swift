@@ -231,7 +231,7 @@ final class Root: UIViewController, UIGestureRecognizerDelegate {
 }
 
 /// The flower itself, on its own black. It is a picture made of dots, so each of its dots is one dot of the screen (or two, or three,
-/// where the screen is that much finer), and it never moves: then every one of them is sharp.
+/// where the screen is that much finer): then every one of them is sharp.
 enum Flower {
     static let dots = CGSize(width: 611, height: 651)
     static func size(_ room: CGSize) -> CGSize {
@@ -242,14 +242,15 @@ enum Flower {
     static func picture(_ n: String) -> UIImage? { Bundle.main.path(forResource: n, ofType: "png").flatMap(UIImage.init(contentsOfFile:)) }
     static func view() -> UIImageView {
         let v = UIImageView(image: picture("lily"))
-        v.contentMode = .scaleToFill; v.layer.magnificationFilter = .nearest; v.layer.minificationFilter = .nearest; v.isOpaque = true
+        v.contentMode = .scaleToFill; v.layer.magnificationFilter = .nearest; v.layer.minificationFilter = .linear; v.isOpaque = true
         return v
     }
     /// The nearest place where its dots and the screen's are the same.
     static func dot(_ v: CGFloat) -> CGFloat { (v * UIScreen.main.scale).rounded() / UIScreen.main.scale }
 }
 
-/// The lily that opens the app: out of black, there for a moment, and gone. iOS stretches its own picture of an app out of the icon
+/// The lily that opens the app: it comes out of black, growing and turning a little, quick at first, then ever slower, and rests upright
+/// with every dot of it exactly on the dots of the screen. Then it is gone. iOS stretches its own picture of an app out of the icon
 /// while it opens, so that picture is only black, and the one lily there is begins when iOS has finished.
 final class Lily: UIView {
     private let flower = Flower.view()
@@ -265,7 +266,13 @@ final class Lily: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let s = Flower.size(bounds.size)
-        flower.frame = CGRect(x: Flower.dot((bounds.width - s.width) / 2), y: Flower.dot((bounds.height - s.height) / 2), width: s.width, height: s.height)
+        flower.bounds.size = s
+        flower.center = CGPoint(x: Flower.dot((bounds.width - s.width) / 2) + s.width / 2, y: Flower.dot((bounds.height - s.height) / 2) + s.height / 2)
+        if begun == 0 { pose(0) }
+    }
+    private func pose(_ t: Double) {
+        let k = CGFloat(1 - pow(1 - min(max(t / 1.3, 0), 1), 3.4))
+        flower.transform = k > 0.9995 ? .identity : CGAffineTransform(rotationAngle: -.pi / 18 * (1 - k)).scaledBy(x: 0.74 + 0.26 * k, y: 0.74 + 0.26 * k)
     }
 
     var blooming: Bool { link != nil }
@@ -282,14 +289,15 @@ final class Lily: UIView {
         if seen < 4 { return }
         let now = l.targetTimestamp
         if begun == 0 { begun = now }
-        let t = now - begun - 0.10
-        if left == 0, t >= 1.25 || (quick && t > 0) { left = now }
-        let here = Lily.soft(t / 0.55)
+        let t = now - begun
+        pose(t)
+        if left == 0, t >= 1.2 || (quick && t > 0) { left = now }
+        let here = Lily.soft(t / 0.30)
         guard left > 0 else { flower.alpha = here; return }
         // the flower goes a little ahead of the black, so no song shows through it
         let out = now - left
-        flower.alpha = here * (1 - Lily.soft(out / (quick ? 0.10 : 0.30)))
-        let k = Lily.soft((out - (quick ? 0.06 : 0.22)) / (quick ? 0.14 : 0.34))
+        flower.alpha = here * (1 - Lily.soft(out / (quick ? 0.10 : 0.28)))
+        let k = Lily.soft((out - (quick ? 0.06 : 0.20)) / (quick ? 0.14 : 0.36))
         alpha = 1 - k
         if k >= 1 { link?.invalidate(); link = nil; removeFromSuperview() }
     }
