@@ -38,7 +38,7 @@ func line(_ n: Int, _ secs: Double, _ at: Double, _ stamp: Date) -> AnyView {
     var window: UIWindow?
     func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let win = UIWindow(frame: UIScreen.main.bounds), r = UIViewController(); win.rootViewController = r; win.backgroundColor = .black; win.makeKeyAndVisible(); window = win
-        let t0 = Date(), songs = [(60.0, 10.0), (187.0, 60.0), (240.0, 200.0)]; var all: [(UIView, Int, Double, Double)] = []
+        note("widgets known: \(WidgetFamily.systemMedium)"); let t0 = Date(), songs = [(60.0, 10.0), (187.0, 60.0), (240.0, 200.0)]; var all: [(UIView, Int, Double, Double)] = []
         for n in 0...6 { for (j, (secs, at)) in songs.enumerated() {
             let h = UIHostingController(rootView: AnyView(line(n, secs, at, t0).frame(width: w, height: 20).clipped())); h.view.backgroundColor = .black
             h.view.frame = CGRect(x: 47, y: 30 + CGFloat(n * 90 + j * 26), width: w, height: 20); r.view.addSubview(h.view); r.addChild(h); all.append((h.view, n, secs, at))

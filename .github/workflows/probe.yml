@@ -5,7 +5,8 @@ on:
 permissions: { contents: read }
 jobs:
   probe:
-    runs-on: macos-15
+    runs-on: ${{ matrix.m }}
+    strategy: { fail-fast: false, matrix: { m: [macos-15, macos-14, macos-15-intel] } }
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -26,4 +27,4 @@ jobs:
           cp ~/Library/Logs/DiagnosticReports/probe* build/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: probe, path: "music-ios/build/probe*" }
+        with: { name: "probe-${{ matrix.m }}", path: "music-ios/build/probe*" }
