@@ -83,8 +83,9 @@ class LightFilm {
     }
 
     @Test fun film() {
+        com.dn0ne.player.ui.which = InstrumentationRegistry.getArguments().getString("light") ?: "new"
         com.dn0ne.player.ui.shines = InstrumentationRegistry.getArguments().getString("light") != "off"
-        Log.i("FILM", "start, light ${com.dn0ne.player.ui.shines}")
+        Log.i("FILM", "start, light ${com.dn0ne.player.ui.which}")
         val a = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ComponentActivity; Thread.sleep(3500)
         Log.i("FILM", "open")
         val names = listOf("Maybe for you there’s a tomorrow (magic by medicine)" to "fog", "Petals" to "bloom", "Heat Lines" to "dunes")
