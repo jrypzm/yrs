@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -83,10 +84,12 @@ fun MusicApp(vm: PlayerViewModel, pins: Pins, outside: Outside, findFolders: sus
     val accent by rememberAccent(state.currentTrack, useCover)
     val clean by vm.settings.cleanNames.collectAsState()
     LaunchedEffect(clean) { Names.clean = clean }
+    val saver by vm.settings.batterySaver.collectAsState()
+    SideEffect { Saver.on = saver }
     val position = rememberPosition(ui)
 
     // the screen's speed follows what is happening: any list that scrolls, and the player on its way up or down
-    val pacer = remember { Pacer(scope) { outside.pace(it) } }
+    val pacer = remember { Pacer(scope) { outside.pace(if (Saver.on && it == Pace.Fast) Pace.Steady else it) } }
     val scrolling = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset { pacer.fast(); return Offset.Zero }

@@ -41,6 +41,9 @@ sealed interface Panel {
     data class Confirm(val title: String, val action: String, val done: () -> Unit) : Panel
 }
 
+/** Pearl's own battery saver: the cover in a box on black, no living light, and everything that still moves takes fewer steps. */
+object Saver { var on by mutableStateOf(false) }
+
 enum class Layer { None, UpNext, Add }
 
 /** Landscape mode turns the phone on its side whatever its own setting; focus mode keeps it upright. */

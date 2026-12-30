@@ -91,6 +91,9 @@ import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.app.presentation.LOVED
 import com.dn0ne.player.app.presentation.PlayerScreenEvent
 import java.util.Locale
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import kotlin.math.max
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -362,6 +365,7 @@ internal object Melted {
 /** The song whose picture is shown. It changes only when the new picture is whole, and the next song's is made ahead, so one light simply becomes the other. */
 @Composable
 internal fun pictured(ui: Ui, t: Track, w: Int, h: Int, side: Boolean): Track {
+    if (Saver.on) return t
     val ctx = LocalContext.current
     var shown by remember { mutableStateOf(t) }
     LaunchedEffect(t.uri, w, h, side) {
@@ -379,9 +383,20 @@ internal fun pictured(ui: Ui, t: Track, w: Int, h: Int, side: Boolean): Track {
     return shown
 }
 
+/** The battery saver's picture: the cover in a box, on black. Black costs this kind of screen nothing. */
+@Composable
+private fun Boxed(t: Track, w: Int, h: Int, side: Boolean) {
+    val d = LocalDensity.current; val px = d.density
+    val s = (if (side) h * 0.76f else min(w - 48f * px, h - 330f * px)).coerceAtLeast(96f * px)
+    val x = if (side) (reach(w, h, true) * 1.08f - s) / 2f else (w - s) / 2f
+    val y = if (side) (h - s) / 2f else max((h - 270f * px - s) / 2f, 30f * px)
+    Box(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(with(d) { s.toDp() }).clip(RoundedCornerShape(12.dp))) { Art(t, s.roundToInt(), Modifier.fillMaxSize()) }
+}
+
 /** The cover and the light it gives. In [Focus] the glow also dims when paused; [even] is the player's, [side] the player's on its side: see [melt]. */
 @Composable
 internal fun Light(t: Track, w: Int, h: Int, playing: Boolean, even: Boolean = false, side: Boolean = false) {
+    if (Saver.on) { Boxed(t, w, h, side); return }
     val ctx = LocalContext.current
     val d = LocalDensity.current
     val pulse = LocalPulse.current

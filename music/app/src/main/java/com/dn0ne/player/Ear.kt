@@ -66,8 +66,11 @@ object Ear {
     /** Milliseconds the sound has gone on since the player last looked: while it rests, that is up to a second. */
     @Synchronized fun since(now: Long): Long = (((if (stopped != 0L) stopped else now) - momentAt) / 1_000_000L).coerceIn(0L, 1_500L)
 
+    /** With the battery saver there is no light to move. */
+    @Volatile var deaf = false
+
     @Synchronized fun hear(buffer: ByteBuffer, us: Long) {
-        if (rate <= 0 || channels <= 0) return
+        if (deaf || rate <= 0 || channels <= 0) return
         val b = buffer.duplicate().order(ByteOrder.nativeOrder())
         val size = when (encoding) { C.ENCODING_PCM_16BIT -> 2; C.ENCODING_PCM_24BIT -> 3; C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4; else -> return }
         val frame = size * channels

@@ -16,6 +16,8 @@ import androidx.media3.common.Player
 import com.dn0ne.player.app.data.repository.TrackRepository
 import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.core.data.Settings
+import com.dn0ne.player.Ear
+import com.dn0ne.player.ui.Saver
 import com.dn0ne.player.ui.Names
 import com.dn0ne.player.ui.pick
 import com.dn0ne.player.ui.square
@@ -65,6 +67,7 @@ class Front(
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch { combine(settings.cleanNames, settings.useAlbumArtColor) { clean, _ -> Names.clean = clean }.collect { known = ""; shown = ""; accents.clear(); Widgets.forget(); follow() } }
+        scope.launch { settings.batterySaver.collect { Saver.on = it; Ear.deaf = it } }
         scope.launch { library.changes().collect { tracks = emptyMap() } }
         // if Pearl was stopped in the middle of a song, the widgets may still say it plays
         // (not at once: it may be that very widget that has just woken it)
@@ -139,7 +142,7 @@ class Front(
             if (shown != key(n)) { shown = key(n); scope.launch(Dispatchers.IO) { Widgets.busy().let { if (it > 0) delay(it + 60) }; Widgets.draw(ctx, now, ids) } }
         }
         hand.removeCallbacks(walk)
-        if (n.playing && !locked()) hand.postDelayed(walk, Widgets.step(ctx))
+        if (n.playing && !locked()) hand.postDelayed(walk, pace())
     }
 
     /** A widget's switch was turned: it is left alone for a moment, and then told how things really are. */
@@ -148,12 +151,15 @@ class Front(
         hand.removeCallbacks(truth); hand.postDelayed(truth, Widgets.HOLD + 30)
     }
 
+    /** How long until the line has moved by a dot. The battery saver lets it stand for longer. */
+    private fun pace() = Widgets.step(ctx).let { if (Saver.on) maxOf(it, 20_000L) else it }
+
     private val truth = Runnable { now?.let { n -> Widgets.touch(ctx, if (player.currentMediaItem?.mediaId == n.song) n.live() else n.copy(playing = playing()), Widgets.ids(ctx)) } }
 
     /** A widget was just put on the screen: from now on there is a line to move. */
-    fun appeared() { hand.post { hand.removeCallbacks(walk); if (now?.playing == true && !locked()) hand.postDelayed(walk, Widgets.step(ctx)) } }
+    fun appeared() { hand.post { hand.removeCallbacks(walk); if (now?.playing == true && !locked()) hand.postDelayed(walk, pace()) } }
 
-    private val walk = object : Runnable { override fun run() { step(); if (now?.playing == true && !locked() && Widgets.ids(ctx).isNotEmpty()) hand.postDelayed(this, Widgets.step(ctx)) } }
+    private val walk = object : Runnable { override fun run() { step(); if (now?.playing == true && !locked() && Widgets.ids(ctx).isNotEmpty()) hand.postDelayed(this, pace()) } }
 
     /** The line moves on, but only while someone could be looking. */
     private fun step() {

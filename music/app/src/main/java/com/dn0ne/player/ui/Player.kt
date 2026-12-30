@@ -178,7 +178,7 @@ fun rememberPosition(ui: Ui): State<Long> {
                 try { ui.tick = { now -> out.longValue = clock.frame(now) }; awaitCancellation() } finally { ui.tick = null }
             } else if (line != Line.Hidden) while (true) {
                 withFrameNanos { now -> out.longValue = clock.frame(now) }
-                delay(if (line == Line.Open) 28L else 235L)
+                delay(if (line == Line.Open && !Saver.on) 28L else 235L)
             }
         }
     }
@@ -214,7 +214,7 @@ private class Spots(
     val melts: Boolean = false,
 )
 
-private fun spots(w: Float, h: Float, top: Float, nav: Float, px: Float, font: Float): Spots {
+private fun spots(w: Float, h: Float, top: Float, nav: Float, px: Float, font: Float, boxed: Boolean): Spots {
     val area = (h - top - nav) / px
     val wide = w / px
     val titles = 46.7f * font; val clock = 19.5f + 9.8f * font; val row = 16.3f * max(1f, font); val foot = 7.7f * font
@@ -239,7 +239,7 @@ private fun spots(w: Float, h: Float, top: Float, nav: Float, px: Float, font: F
         val gap = ((area - 60f - end - foot - block) / 4f).coerceIn(10f, 64f)
         return build(cover, 24f, 58f + (area - 78f - cover) / 2f, l, r, 48f + (area - 48f - end - foot - block - 2 * gap) / 2f, gap)
     }
-    if (h >= w * 1.5f) {
+    if (h >= w * 1.5f && !boxed) {
         // everything hangs from the bottom edge; a taller screen gives each step a little more
         val k = ((h / px - wide) / 428f).coerceIn(0.72f, 1.14f)
         val base = area - end
@@ -301,7 +301,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>, sideways: Boolean = false, whole:
         val top = WindowInsets.statusBars.getTop(d).toFloat()
         val nav = WindowInsets.navigationBars.getBottom(d).toFloat()
         val px = d.density
-        val at = remember(w, hh, top, nav, px, d.fontScale) { spots(w, hh, top, nav, px, d.fontScale) }
+        val at = remember(w, hh, top, nav, px, d.fontScale, Saver.on) { spots(w, hh, top, nav, px, d.fontScale, Saver.on) }
         val stripH = 72f * px + nav
         val stripTop = hh - stripH
         val artS = 50f * px; val artX = 24f * px; val artY = stripTop + 11f * px
@@ -452,7 +452,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>, sideways: Boolean = false, whole:
         // 2. what the cover becomes: it grows with it, and only inside the rising sheet
         val here = LocalContext.current
         // made a moment after a song begins, so that it is there when the player opens
-        LaunchedEffect(track.uri, w, hh, sideways, whole) {
+        if (!Saver.on) LaunchedEffect(track.uri, w, hh, sideways, whole) {
             delay(500)
             if (sideways) Melted.make(here, track, whole.width, whole.height, true, true) else if (at.melts) Melted.make(here, track, w.roundToInt(), hh.roundToInt(), true, false)
         }
@@ -529,7 +529,7 @@ fun PlayerLayer(ui: Ui, position: State<Long>, sideways: Boolean = false, whole:
                 ) { t ->
                     val room = at.right - at.left - 48f * px
                     Box(Modifier.fillMaxSize()) {
-                        SongName(t.name, at.left, at.title, room, open = settled, moves = state.isPlaying && ui.layer == Layer.None)
+                        SongName(t.name, at.left, at.title, room, open = settled, moves = state.isPlaying && ui.layer == Layer.None && !Saver.on)
                         Txt(
                             t.who, if (at.melts) Type.artist.copy(color = Soft) else Type.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.spot(at.left - bearing(t.who, Type.artist, R.font.dmsans_medium).first, at.artist, room = room),

@@ -24,6 +24,7 @@ class Settings(context: Context) {
     private val amoledDarkThemeKey = "amoled-dark-theme"
 
     private val cleanNamesKey = "clean-names"
+    private val batterySaverKey = "battery-saver"
 
     private val areRisksOfMetadataEditingAcceptedKey = "metadata-editing-dialog"
 
@@ -141,6 +142,14 @@ class Settings(context: Context) {
     fun updateCleanNames(value: Boolean) {
         _cleanNames.update { value }
         sharedPreferences.edit().putBoolean(cleanNamesKey, value).apply()
+    }
+
+    private val _batterySaver = MutableStateFlow(sharedPreferences.getBoolean(batterySaverKey, false))
+    /** A boxed cover on black, and nothing on the screen moves that does not have to. */
+    val batterySaver = _batterySaver.asStateFlow()
+    fun updateBatterySaver(value: Boolean) {
+        _batterySaver.update { value }
+        sharedPreferences.edit().putBoolean(batterySaverKey, value).apply()
     }
 
     var areRisksOfMetadataEditingAccepted: Boolean

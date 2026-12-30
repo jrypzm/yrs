@@ -331,6 +331,7 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
     val music by s.scanMusicFolder.collectAsState()
     val extra by s.extraScanFolders.collectAsState()
     val clean by s.cleanNames.collectAsState()
+    val saver by s.batterySaver.collectAsState()
     var restart by remember { mutableStateOf(s.jumpToBeginning) }
     var bar by remember { mutableStateOf(s.phonePlayerWhenLocked) }
     var short by remember { mutableStateOf(s.ignoreShortTracks) }
@@ -345,6 +346,7 @@ fun SettingsPage(ui: Ui, bottom: Dp) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 3.dp, bottom = bottom + 24.dp)) {
             item {
                 SetRow("Folders", folders, "Edit", false) { ui.go(Page.Folders) }
+                SetRow("Battery saver", "The cover in a box on black, no moving light", if (saver) "On" else "Off", saver) { s.updateBatterySaver(!saver) }
                 SetRow("Skip short files", "Under 30 seconds", if (short) "On" else "Off", short) { short = !short; s.ignoreShortTracks = short; ui.vm.rereadLibrary() }
                 SetRow("Look for new music on open", null, if (onOpen) "On" else "Off", onOpen) { s.updateScanOnAppLaunch(!onOpen) }
                 SetRow("Previous starts the song again", "After the first three seconds", if (restart) "On" else "Off", restart) {

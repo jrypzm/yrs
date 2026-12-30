@@ -121,6 +121,7 @@ private fun Menu(ui: Ui) {
         MenuRow("Sort by", sortName(sort)) { ui.panel = Panel.Sort }
         MenuRow("Focus mode") { scope.launch { alone(ui, Full.Focus) } }
         MenuRow("Landscape mode") { scope.launch { alone(ui, Full.Landscape) } }
+        MenuRow("Battery saver", if (Saver.on) "On" else "Off", valueAccent = Saver.on) { spare(ui) }
         MenuRow("Settings") { ui.go(Page.Settings) }
     }
 }
@@ -219,6 +220,13 @@ private fun Fact(name: String, value: String) {
 
 private fun close(ui: Ui) { ui.panel = null }
 
+private fun spare(ui: Ui) {
+    val on = !Saver.on
+    ui.panel = null
+    ui.vm.settings.updateBatterySaver(on)
+    ui.say(if (on) "Battery saver on" else "Battery saver off")
+}
+
 private suspend fun alone(ui: Ui, mode: Full) {
     ui.panel = null
     if (ui.calm.value.currentTrack == null) ui.say("Play a song first") else { if (mode == Full.Landscape) ui.lie() else ui.full = mode; ui.say("Swipe down to leave") }
@@ -276,6 +284,7 @@ private fun SheetBody(ui: Ui, p: Panel) {
             if (ui.expand.value > 0f) {
                 SheetRow("Focus mode") { ui.scope.launch { alone(ui, Full.Focus) } }
                 SheetRow("Landscape mode") { ui.scope.launch { alone(ui, Full.Landscape) } }
+                SheetRow("Battery saver", if (Saver.on) "On" else "Off", valueColor = if (Saver.on) accent else Ink.Mute) { spare(ui) }
             }
         }
 

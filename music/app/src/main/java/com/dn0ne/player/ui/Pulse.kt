@@ -99,7 +99,7 @@ internal fun rememberPulse(ui: Ui, pacer: Pacer): Pulse {
                 combine(
                     ui.calm.map { it.isPlaying }.distinctUntilChanged(),
                     snapshotFlow { ui.focus || (ui.expand.value > 0f && ui.layer == Layer.None) }.distinctUntilChanged(),
-                    saving(ctx),
+                    saving(ctx).combine(snapshotFlow { Saver.on }) { phone, pearl -> phone || pearl },
                 ) { playing, seen, saves -> Triple(playing, seen, saves) }.collectLatest { (playing, seen, saves) ->
                     pulse.waits(); ui.lit = false
                     if (!seen) return@collectLatest

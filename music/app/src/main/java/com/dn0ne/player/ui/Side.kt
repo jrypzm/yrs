@@ -198,7 +198,7 @@ internal fun Side(ui: Ui, position: State<Long>, whole: IntSize) {
                 transitionSpec = { fadeIn(tween(320, 120)) togetherWith fadeOut(tween(160)) },
             ) { t ->
                 Box(Modifier.fillMaxSize()) {
-                    SongName(t.name, left, name, room, open = settled, moves = state.isPlaying && !busy, scale = s)
+                    SongName(t.name, left, name, room, open = settled, moves = state.isPlaying && !busy && !Saver.on, scale = s)
                     val style = Type.artist.copy(fontSize = Type.artist.fontSize * s, color = Soft)
                     Txt(t.who, style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.spot(left - bearing(t.who, style, R.font.dmsans_medium).first, who, room = room))
                 }

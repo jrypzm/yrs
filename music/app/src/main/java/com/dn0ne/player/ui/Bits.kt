@@ -4,12 +4,12 @@ package com.dn0ne.player.ui
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -81,28 +81,23 @@ val Track.lossless: Boolean get() = data.substringAfterLast('.').lowercase() in 
 
 @Composable
 fun Cover(track: Track?, size: Dp, radius: Dp, modifier: Modifier = Modifier, letterOf: String? = null) {
-    CoverBox(track?.art, letterOf ?: track?.record, radius, modifier.size(size))
-}
-
-@Composable
-fun CoverBox(model: SongArt?, letterOf: String?, radius: Dp, modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(radius)).background(Ink.Tile), contentAlignment = Alignment.Center) {
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val px = with(LocalDensity.current) { maxWidth.toPx() }
-            val letter = letterOf?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "♪"
+    val art = track?.art
+    val d = LocalDensity.current
+    // the letter costs as much as a line of text, so it is only there when there is no picture
+    var bare by remember(art) { mutableStateOf(art == null) }
+    Box(modifier.size(size).clip(remember(radius) { RoundedCornerShape(radius) }).background(Ink.Tile), contentAlignment = Alignment.Center) {
+        if (bare) {
+            val letter = (letterOf ?: track?.record)?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "♪"
             Txt(
                 letter,
-                style = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, color = Color(0xFF3A3A3C),
-                    fontSize = with(LocalDensity.current) { (px * 0.42f).toSp() }),
+                style = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, color = Color(0xFF3A3A3C), fontSize = with(d) { (size * 0.42f).toSp() }),
                 maxLines = 1, overflow = TextOverflow.Clip,
             )
-            if (model != null) {
-                val ctx = LocalContext.current
-                val request = remember(model, px) {
-                    artRequest(ctx, model, px.toInt()).build()
-                }
-                AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+        } else if (art != null) {
+            val ctx = LocalContext.current
+            val px = with(d) { size.roundToPx() }
+            val request = remember(art, px) { artRequest(ctx, art, px).build() }
+            AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onError = { bare = true })
         }
     }
 }
