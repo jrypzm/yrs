@@ -319,7 +319,7 @@ class Page: UIView, UITableViewDataSource, UITableViewDelegate, UITableViewDataS
     /// The songs on this page, the list a tapped one plays from.
     var songs: [Track] = []
     @objc func library() {}
-    func tapped(_ t: Track, _ i: IndexPath) { Player.shared.play(t, from: songs) }
+    func tapped(_ t: Track, _ i: IndexPath) { Tick.start(); Player.shared.play(t, from: songs) }
     func tail(_ t: Track) -> RowCell.Tail { .time }
     @objc func playing() { table.visibleCells.forEach { if let c = $0 as? RowCell, let t = c.track { c.show(t, playing: t == Player.shared.current, tail: tail(t)) } }; insets() }
     @objc private func tinted() { table.visibleCells.forEach { ($0 as? RowCell)?.paint(0.7) } }
@@ -556,7 +556,7 @@ final class AddPage: SearchPage {
     override func tapped(_ t: Track, _ i: IndexPath) {
         let p = Player.shared
         if t == p.current { return }
-        Tick.click()
+        Tick.flip(!p.queue.has(t))
         if p.queue.has(t) { p.unpick(t) } else { p.pick(t) }
     }
 }
@@ -566,8 +566,8 @@ final class AddPage: SearchPage {
 final class SetRow: Tap {
     private let title: Word, sub: Word?, value: Word
     init(_ t: String, _ s: String?, _ v: String, on: Bool = true, _ go: @escaping () -> Void) {
-        title = Word(.setting, t); sub = s.map { Word(.sub13, $0, lines: 2) }
-        value = Word(.inter("Medium", 16, -0.012, on ? .white : Ink.off), v)
+        title = Word(.setting, t); sub = s.map { Word(.sub13, $0, lines: 0) }
+        value = Word(.sans("Medium", 16, -0.012, on ? .white : Ink.off), v)
         super.init(go)
         ([title, value] + (sub.map { [$0] } ?? [])).forEach { addSubview($0) }
         accessibilityLabel = [t, s].compactMap { $0 }.joined(separator: ", "); accessibilityValue = v
@@ -614,21 +614,31 @@ class RowsPage: Page {
 }
 
 final class SettingsPage: RowsPage {
+    private var widget = ("Finds out why it is blank, if it is", "Check"), found = ""
+    private func check() {
+        if !found.isEmpty { UIPasteboard.general.string = found; root.say("Copied"); return }
+        if widget.1.isEmpty { return }
+        widget = ("Looking…", ""); fill()
+        Doctor.look { [weak self] f in self?.found = f.all; self?.widget = (f.say, "Copy"); self?.fill() }
+    }
     init(_ root: Root) { super.init(root, "Settings") }
     required init?(coder: NSCoder) { fatalError() }
     override func rows() -> [UIView] {
         let names = Settings.folders.sorted { ($0 == Places.own ? "" : $0) < ($1 == Places.own ? "" : $1) }.map(Places.name)
         let folders = names.isEmpty ? "None chosen" : names.count > 3 ? "\(names[0]), \(names[1]) and \(names.count - 2) more" : names.joined(separator: ", ")
-        func flip(_ t: String, _ s: String?, _ on: Bool, _ go: @escaping () -> Void) -> SetRow { SetRow(t, s, on ? "On" : "Off", on: on) { [weak self] in go(); self?.fill() } }
-        return [
+        func flip(_ t: String, _ s: String?, _ on: Bool, _ go: @escaping () -> Void) -> SetRow { SetRow(t, s, on ? "On" : "Off", on: on) { [weak self] in Tick.flip(!on); go(); self?.fill() } }
+        let all: [UIView?] = [
             SetRow("Folders", folders, "Edit", on: false) { [unowned root] in root.go(FoldersPage(root)) },
+            flip("Battery saver", "The cover in a box on black, no moving light", Settings.saver) { Settings.saver.toggle() },
             flip("Skip short files", "Under 30 seconds", Settings.skipShort) { Settings.skipShort.toggle() },
             flip("Look for new music on open", nil, Settings.lookOnOpen) { Settings.lookOnOpen.toggle() },
             flip("Previous starts the song again", "After the first three seconds", Settings.restart) { Settings.restart.toggle() },
             flip("Colour from the cover", "One tone from the artwork", Settings.colour) { [unowned root] in Settings.colour.toggle(); root.tint() },
             flip("Clean song names", "Only on screen. Files never change", Settings.clean) { Settings.clean.toggle() },
+            Places.wide ? SetRow("Widget", widget.0, widget.1, on: false) { [weak self] in self?.check() } : nil,
             Word(.small, "Pearl never goes online.", lines: 0),
         ]
+        return all.compactMap { $0 }
     }
     override func arrived() { fill() }
 }

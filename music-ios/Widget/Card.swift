@@ -9,8 +9,8 @@ struct Front_: View {
     private var tint: Color { show.map { Color(.sRGB, red: $0.red, green: $0.green, blue: $0.blue, opacity: 1) } ?? .white }
     private func words(_ name: CGFloat, _ who: CGFloat, _ gap: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: gap) {
-            Text(show?.name ?? "Pearl").font(.custom("InterDisplay-Bold", fixedSize: name)).kerning(-0.026 * name).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.78)
-            Text(show?.who ?? (met ? "Choose a song" : "Open Pearl once")).font(.custom("Inter-Medium", fixedSize: who)).foregroundColor(.white.opacity(0.7)).lineLimit(1)
+            Text(show?.name ?? "Pearl").font(.custom("DMSansTitle-Bold", fixedSize: name)).kerning(-0.022 * name).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.78)
+            Text(show?.who ?? (met ? "Choose a song" : "Open Pearl once")).font(.custom("DMSans-Medium", fixedSize: who)).foregroundColor(.white.opacity(0.7)).lineLimit(1)
         }
     }
     private var line: some View {

@@ -28,7 +28,9 @@ struct Source: TimelineProvider {
         // Pearl calls when something changes. Should a call ever get lost, the widget looks for itself: when the song is over, or now and then
         let met = Shelf.met, left = w.map { $0.secs - $0.moment(date) } ?? 0
         let next = date.addingTimeInterval(w?.playing == true && p != nil ? max(left, 60) + 3 : w == nil || p == nil ? 600 : 1800)
-        let most = s == .small ? 1 : s == .medium ? 14 : 8
+        // iOS refuses a timeline that is too heavy and leaves a blank square instead, so there are never many
+        let most = s == .small ? 1 : s == .medium ? 8 : 5
+        Shelf.ran("\(s.rawValue), song \(w != nil), picture \(p.map { "\(Int($0.size.width * $0.scale)) wide" } ?? "none"), Pearl was here \(met), home \(NSHomeDirectory()), shared \(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Shelf.group) != nil)")
         completion(Timeline(entries: (w?.beats(date, most: most) ?? [date]).map { Moment(date: $0, show: w, size: s, picture: p, met: met) }, policy: .after(next)))
     }
 }
@@ -38,7 +40,8 @@ struct Face: View {
     var body: some View {
         let f = Front_(show: m.show, size: m.size, picture: m.picture, now: m.date, met: m.met)
         // from iOS 17 a widget has to say which part of it is the background
-        if #available(iOSApplicationExtension 17.0, *) { f.containerBackground(for: .widget) { Color.black } } else { f }
+        // never as grey bars: before the first song it says so in words
+        if #available(iOSApplicationExtension 17.0, *) { f.containerBackground(for: .widget) { Color.black }.unredacted() } else { f.unredacted() }
     }
 }
 

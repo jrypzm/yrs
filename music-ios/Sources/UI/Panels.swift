@@ -7,7 +7,7 @@ enum Panel { case menu, song(Track), info(Track), sort }
 final class Line: Tap {
     private let text: Word, value: Word?
     private let side: CGFloat
-    init(_ t: String, _ s: Style = .setting, value v: String? = nil, _ vs: Style = .inter("Regular", 15, -0.012, Ink.mute), high: CGFloat = 54, side: CGFloat = 24, _ go: @escaping () -> Void) {
+    init(_ t: String, _ s: Style = .setting, value v: String? = nil, _ vs: Style = .sans("Regular", 15, -0.012, Ink.mute), high: CGFloat = 54, side: CGFloat = 24, _ go: @escaping () -> Void) {
         text = Word(s, t); value = v.map { Word(vs, $0) }; self.side = side
         super.init(go)
         bounds.size.height = high
@@ -83,13 +83,14 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
         let v = UIView()
         v.backgroundColor = .black
         v.layer.cornerRadius = 16; v.layer.borderWidth = 1; v.layer.borderColor = Ink.edge.cgColor
-        let s = Style.inter("Regular", 16, -0.012)
+        let s = Style.sans("Regular", 16, -0.012)
         func row(_ t: String, _ value: String? = nil, _ go: @escaping () -> Void) -> Line { Line(t, s, value: value, .sub, high: 48, side: 18, go) }
         let rows = [
             row("Loved") { [unowned self] in self.hide { self.root.go(LovedPage(self.root)) } },
             row("Sort by", Settings.sort.name) { [unowned self] in self.show(.sort) },
             row("Focus mode") { [unowned self] in self.alone(.focus) },
             row("Landscape mode") { [unowned self] in self.alone(.stand) },
+            row("Battery saver", Settings.saver ? "On" : "Off") { [unowned self] in self.spare() },
             row("Settings") { [unowned self] in self.hide { self.root.go(SettingsPage(self.root)) } },
         ]
         for (i, r) in rows.enumerated() { r.frame = CGRect(x: 0, y: 6 + CGFloat(i) * 48, width: 236, height: 48); v.addSubview(r) }
@@ -98,6 +99,11 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
         v.bounds = CGRect(x: 0, y: 0, width: 236, height: h)
         v.center = CGPoint(x: bounds.width - 16 - 236 * 0.08, y: root.topInset + 56)
         return v
+    }
+    private func spare() {
+        hide()
+        Settings.saver.toggle(); Tick.flip(Settings.saver)
+        root.say(Settings.saver ? "Battery saver on" : "Battery saver off")
     }
     private func alone(_ m: Alone.Mode) {
         hide()
@@ -110,9 +116,9 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
         let w = bounds.width, v = UIView(), inside = UIScrollView()
         var y: CGFloat = 22
         func put(_ x: UIView, _ h: CGFloat) { x.frame = CGRect(x: 0, y: y, width: w, height: h); inside.addSubview(x); y += h }
-        func line(_ t: String, _ s: Style = .setting, value: String? = nil, _ vs: Style = .inter("Regular", 15, -0.012, Ink.mute), _ go: @escaping () -> Void) { put(Line(t, s, value: value, vs, go), 54) }
+        func line(_ t: String, _ s: Style = .setting, value: String? = nil, _ vs: Style = .sans("Regular", 15, -0.012, Ink.mute), _ go: @escaping () -> Void) { put(Line(t, s, value: value, vs, go), 54) }
         func fact(_ n: String, _ t: String) {
-            let a = Word(.inter("Regular", 15, -0.012, Ink.mute, line: 21), n), b = Word(.inter("Regular", 15, -0.012, .white, line: 21), t, lines: 0)
+            let a = Word(.sans("Regular", 15, -0.012, Ink.mute, line: 21), n), b = Word(.sans("Regular", 15, -0.012, .white, line: 21), t, lines: 0)
             let s = b.size(w - 48 - 116)
             a.spot(24, y + 6.5 + 21 + b.style.font.descender)
             b.frame = CGRect(x: 24 + 116, y: y + 6.5, width: s.width, height: s.height)
@@ -151,6 +157,7 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
             if root.deck.isOpen, !root.deck.layered {
                 line("Focus mode") { [unowned self] in self.alone(.focus) }
                 line("Landscape mode") { [unowned self] in self.alone(.stand) }
+                line("Battery saver", value: Settings.saver ? "On" : "Off", .sans("Regular", 15, -0.012, Settings.saver ? Ink.accent : Ink.mute)) { [unowned self] in self.spare() }
             }
         case .sort:
             let h = Word(.caps, "SORT SONGS BY"), s = h.size()
@@ -159,7 +166,7 @@ final class Panels: UIView, UIGestureRecognizerDelegate {
                 line(o.name, .setting.with(o == Settings.sort ? Ink.accent : .white)) { [unowned self] in if o != Settings.sort { Settings.sort = o; self.again(.sort) } }
             }
             let r = UIView(frame: CGRect(x: 24, y: y + 6, width: w - 48, height: 1)); r.backgroundColor = Ink.hair; inside.addSubview(r); y += 13
-            line("Order", value: Settings.sort.words(up: Settings.up), .inter("Regular", 15, -0.012)) { [unowned self] in Settings.up.toggle(); self.again(.sort) }
+            line("Order", value: Settings.sort.words(up: Settings.up), .sans("Regular", 15, -0.012)) { [unowned self] in Settings.up.toggle(); self.again(.sort) }
         }
         let nav = root.view.safeAreaInsets.bottom, most = bounds.height - root.topInset - 24, h = min(y + 14 + nav, most)
         inside.frame = CGRect(x: 0, y: 0, width: w, height: h)

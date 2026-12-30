@@ -16,7 +16,7 @@ enum Front {
         _ = screen
         let now = Date(), key = mark(t.artKey + "|" + t.name + "|" + t.who)
         if !anyway, let l = last, l.key == key, l.playing == playing, abs(l.moment(now) - at) < 1.2 { return }
-        var s = Show(name: t.name, who: t.who, key: key, red: 1, green: 1, blue: 1, secs: secs, at: at, stamp: now, playing: playing)
+        var s = Show(name: t.name, who: t.who, key: key, red: 1, green: 1, blue: 1, secs: secs, at: at, stamp: now, playing: playing, calm: Settings.saver)
         last = s
         turn += 1
         let mine = turn
@@ -133,6 +133,8 @@ enum Front {
         }
         call?()
     }
+    /// Asks for the widget even if it was never heard of.
+    static func knockUp() { knocked = true; reload() }
     #if DEMO
     static var reaches: Bool { reload(); return call != nil }
     #endif

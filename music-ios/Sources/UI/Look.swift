@@ -19,23 +19,23 @@ struct Style {
         // figures that are all as wide as each other, so a running clock never trembles
         return even ? UIFont(descriptor: f.fontDescriptor.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.featureIdentifier: kNumberSpacingType, UIFontDescriptor.FeatureKey.typeIdentifier: kMonospacedNumbersSelector]]]), size: size) : f
     }
-    static func display(_ s: CGFloat, _ em: CGFloat, _ line: CGFloat = 0) -> Style { Style(font: f("InterDisplay-Bold", s), kern: em * s, line: line) }
-    static func inter(_ w: String, _ s: CGFloat, _ em: CGFloat = 0, _ c: UIColor = .white, even: Bool = false, line: CGFloat = 0) -> Style { Style(font: f("Inter-" + w, s, even: even), kern: em * s, color: c, line: line) }
+    static func display(_ s: CGFloat, _ em: CGFloat, _ line: CGFloat = 0) -> Style { Style(font: f("DMSansTitle-Bold", s), kern: em * s, line: line) }
+    static func sans(_ w: String, _ s: CGFloat, _ em: CGFloat = 0, _ c: UIColor = .white, even: Bool = false, line: CGFloat = 0) -> Style { Style(font: f("DMSans-" + w, s, even: even), kern: em * s, color: c, line: line) }
     func with(_ c: UIColor) -> Style { var s = self; s.color = c; return s }
 
-    static let big = display(26, -0.028, 30)
-    static let meta = inter("SemiBold", 11, 0.12, Ink.dim, even: true)
-    static let caps = inter("SemiBold", 10.5, 0.14, Ink.dim, even: true)
-    static let act = inter("SemiBold", 15, -0.01)
-    static let title = inter("Medium", 16, -0.013)
-    static let sub = inter("Regular", 14, 0, Ink.mute)
-    static let sub13 = inter("Regular", 13, 0, Ink.mute)
-    static let artist = inter("Medium", 17, -0.01, Ink.mute)
-    static let time = inter("Medium", 12.5, 0, Ink.dim, even: true)
-    static let rowTime = inter("Medium", 13, 0, Ink.dim, even: true)
-    static let body = inter("Regular", 15, 0, Ink.mute, line: 22)
-    static let setting = inter("Regular", 17, -0.012)
-    static let small = inter("Regular", 13, 0, Ink.dim, line: 19)
+    static let big = display(27, -0.022, 32)
+    static let meta = sans("SemiBold", 11, 0.12, Ink.dim, even: true)
+    static let caps = sans("SemiBold", 10.5, 0.14, Ink.dim, even: true)
+    static let act = sans("SemiBold", 15, -0.01)
+    static let title = sans("Medium", 16.5, -0.02)
+    static let sub = sans("Regular", 14.5, -0.012, Ink.mute)
+    static let sub13 = sans("Regular", 13, 0, Ink.mute)
+    static let artist = sans("Medium", 17.5, -0.015, Ink.mute)
+    static let time = sans("Medium", 12.5, 0, Ink.dim, even: true)
+    static let rowTime = sans("Medium", 13, 0, Ink.dim, even: true)
+    static let body = sans("Regular", 15, 0, Ink.mute, line: 22)
+    static let setting = sans("Regular", 17, -0.012)
+    static let small = sans("Regular", 13, 0, Ink.dim, line: 19)
 
     func attributes(lines: Int = 1, cut: NSLineBreakMode = .byTruncatingTail) -> [NSAttributedString.Key: Any] {
         var a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
@@ -101,17 +101,41 @@ func px(_ v: CGFloat) -> CGFloat { (v * 2).rounded() / 2 }
 func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
 func clamp(_ v: CGFloat, _ a: CGFloat = 0, _ b: CGFloat = 1) -> CGFloat { min(max(v, a), b) }
 
-/// Small, honest taps of the motor. The iPhone 6s has the motor but not Apple's newer way to ask for it.
+/// What the hand is told, and only where something really happens. The iPhone 6s has the motor but not Apple's newer way to ask for
+/// it, so there each of these is one or two of its own two knocks: a light one and a firm one.
 enum Tick {
     private static let old: Bool = {
         var s = utsname(); uname(&s)
         let m = withUnsafeBytes(of: &s.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         return m.hasPrefix("iPhone8,")
     }()
-    private static let light = UIImpactFeedbackGenerator(style: .light), firm = UIImpactFeedbackGenerator(style: .medium)
-    static func click() { if !old { light.impactOccurred(intensity: 0.6) } }
-    static func tick() { if old { AudioServicesPlaySystemSound(1519) } else { light.impactOccurred(intensity: 0.5) } }
-    static func hold() { if old { AudioServicesPlaySystemSound(1520) } else { firm.impactOccurred() } }
+    private static let soft = UIImpactFeedbackGenerator(style: .soft), crisp = UIImpactFeedbackGenerator(style: .rigid), firm = UIImpactFeedbackGenerator(style: .medium)
+    private static func light(_ much: CGFloat = 0.7) { if old { AudioServicesPlaySystemSound(1519) } else { crisp.impactOccurred(intensity: much) } }
+    private static func hard(_ much: CGFloat = 1) { if old { AudioServicesPlaySystemSound(1520) } else { firm.impactOccurred(intensity: much) } }
+    private static func round(_ much: CGFloat = 0.9) { if old { AudioServicesPlaySystemSound(1519) } else { soft.impactOccurred(intensity: much) } }
+    private static func later(_ s: Double, _ go: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: go) }
+
+    /// The big button goes down under the finger.
+    static func play() { hard() }
+    /// A song from a list begins.
+    static func start() { light(0.9) }
+    /// The player opens: something heavy slides into place.
+    static func open() { round() }
+    /// A heart beats twice. Taken back, it only lets go.
+    static func love(_ on: Bool) { if on { light(0.8); later(0.13) { hard() } } else { round() } }
+    static func jump() { light(0.9) }
+    static func flip(_ on: Bool) { on ? hard(0.8) : light(0.6) }
+    /// Dragged far enough to skip: let go now and it is the next song.
+    static func caught(_ yes: Bool) { if yes { light(1) } else if !old { crisp.impactOccurred(intensity: 0.4) } }
+    static func skip() { hard() }
+    /// The timeline is taken hold of, and let go.
+    static func grab() { round() }
+    static func release() { light() }
+    static func wall() { hard() }
+    /// A song in the list moves one place; something was picked up; something is gone for good.
+    static func tick() { light(0.6) }
+    static func hold() { hard() }
+    static func gone() { hard() }
 }
 
 /// The only touch feedback in the app: the thing you press softens and, for symbols, gives a little.
@@ -126,7 +150,7 @@ class Tap: UIControl {
         accessibilityTraits = .button
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc private func fire() { Tick.click(); go() }
+    @objc private func fire() { go() }
     override func accessibilityActivate() -> Bool { go(); return true }
     override var isHighlighted: Bool {
         didSet {
@@ -280,6 +304,7 @@ final class PlayPause: Tap {
     init(_ box: CGFloat, inset: CGFloat, scale: CGFloat = 1, left: Bool = false) {
         self.inset = inset; self.scale = scale; self.left = left
         super.init { Player.shared.toggle() }
+        addTarget(self, action: #selector(knock), for: .touchDown)
         shrink = true
         frame.size = CGSize(width: box, height: box)
         shape.fillColor = UIColor.white.cgColor
@@ -292,6 +317,8 @@ final class PlayPause: Tap {
         ]
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func knock() { Tick.play() }
 
     private func path(_ t: CGFloat) -> CGPath {
         let u = Glyph.mark / 60 * scale, w: CGFloat = 93.5, h: CGFloat = 54, cy = bounds.height / 2, right = bounds.width - inset

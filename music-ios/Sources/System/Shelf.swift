@@ -1,11 +1,13 @@
 // Pearl. Where the app leaves things for its widgets, and where the widgets look for them.
 // Normally that is one folder that both share. TrollStore signs apps with a certificate that belongs to another app
 // ("GTA Tracker"), so iOS may take the widget for that app and show it another folder than it shows Pearl. So the app
-// leaves everything at every place where its widget may be living, and the widget takes the newest it can find.
+// leaves everything at every place where its widget may be living, and the widget takes the newest it can find. And there is one
+// place more that has nothing to do with who is who: a plain folder on the phone, which the widget is allowed to read by its path.
 import Foundation
 
 enum Shelf {
     static let group = "group.com.yrs.music", widget = "com.yrs.music.widget", stranger = "com.icraze.gtatracker", knock = widget as CFString
+    static let plain = "/var/mobile/Library/Pearl"
     enum Size: String, CaseIterable { case small, medium, large }
 
     private static let lock = NSLock()
@@ -41,6 +43,7 @@ enum Shelf {
             }
         }
         #endif
+        all.append(URL(fileURLWithPath: plain, isDirectory: true))
         var seen = Set<String>(), out: [URL] = []
         for u in all {
             let d = u.appendingPathComponent("front", isDirectory: true)
@@ -88,6 +91,8 @@ enum Shelf {
     // a widget says that it is there, so that nothing is drawn for widgets nobody has
     static func wanted(_ s: Size) -> Bool { sign("has " + s.rawValue) }
     static func want(_ s: Size) { leave("has " + s.rawValue) }
+    /// ...and what it found, for Pearl to read when someone asks why it is black.
+    static func ran(_ s: String) { for f in folders { try? Data(s.utf8).write(to: f.appendingPathComponent("ran")) } }
     // and the app says that it was, so that a widget which can't see it asks for the right thing
     static var met: Bool { sign("here") }
     static func here() { leave("here") }

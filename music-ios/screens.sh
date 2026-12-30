@@ -70,11 +70,14 @@ home() {   # name sizes : these widgets on the first page, and photos of it
     xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; sleep 1; xcrun simctl terminate "$UDID" com.apple.Preferences || true
     for i in 1 2 3; do sleep 8; xcrun simctl io "$UDID" screenshot home-$n$i.png 2>/dev/null || true; done
 }
-home large large small
+home large large
 { echo "== the widget's program"; W=$(pgrep -f PearlWidget.appex/PearlWidget | head -n 1); [ -n "$W" ] && footprint "$W" 2>/dev/null | grep phys_footprint; } >> widget.txt 2>&1 || true
 G=$(xcrun simctl get_app_container "$UDID" com.yrs.music group.com.yrs.music 2>/dev/null || true); [ -n "$G" ] && { echo "== shared: $G"; ls -la "$G/front"; } >> widget.txt 2>&1 || true
 xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process CONTAINS "PearlWidget" OR (process == "chronod" AND eventMessage CONTAINS "com.yrs.music")' 2>/dev/null | grep -v taskservice | tail -120 >> widget.txt || true
+# what iOS made of it: how heavy the drawn widgets are (it refuses more than 10 MB), and what the widget says about itself
+{ echo "== drawn"; find "${D%/Data/Application/*}" -path "*com.apple.chrono*" -name "*timeline*" -path "*pearl*" -exec ls -l {} + 2>/dev/null | awk '{print $5, $9}' | sed 's#/Users.*PluginKitPlugin/##'; find "${D%/Containers/*}/Containers" -name ran -path "*/front/*" -exec sh -c 'cat "$1"; echo' _ {} \; ; } >> widget.txt 2>&1 || true
 home small medium small
+{ echo "== drawn"; find "${D%/Data/Application/*}" -path "*com.apple.chrono*" -name "*timeline*" -path "*pearl*" -exec ls -l {} + 2>/dev/null | awk '{print $5, $9}' | sed 's#/Users.*PluginKitPlugin/##'; } >> widget.txt 2>&1 || true
 # the same with TrollStore's mix-ups
 for v in app both; do
     xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
@@ -91,7 +94,9 @@ xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 
 # a real start and a real player, with the status bar
 xcrun simctl launch "$UDID" com.yrs.music >/dev/null
-for i in 1 2 3 4 5; do xcrun simctl io "$UDID" screenshot start$i.png 2>/dev/null; done
+for i in 1 2 3 4 5 6 7 8; do xcrun simctl io "$UDID" screenshot start$i.png 2>/dev/null; done
+sleep 2; xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; sleep 3; xcrun simctl launch "$UDID" com.yrs.music >/dev/null
+for i in 1 2 3 4 5 6 7 8; do xcrun simctl io "$UDID" screenshot again$i.png 2>/dev/null; done
 sleep 3; xcrun simctl io "$UDID" screenshot real-list.png; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 xcrun simctl launch "$UDID" com.yrs.music -player >/dev/null; sleep 6
 xcrun simctl io "$UDID" screenshot real-player.png; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true

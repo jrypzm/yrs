@@ -37,7 +37,7 @@ widget() {   # sdk target dir rights : the widgets, inside the app, and the litt
     v=$(xcrun -sdk "$sdk" --show-sdk-version)
     plutil -insert DTPlatformName -string "$sdk" "$x/Info.plist"; plutil -insert DTSDKName -string "$sdk$v" "$x/Info.plist"; plutil -insert DTPlatformVersion -string "$v" "$x/Info.plist"
     plutil -convert binary1 "$x/Info.plist"
-    cp Widget/*.jpg Fonts/inter_medium.ttf Fonts/interdisplay_bold.ttf "$x/"
+    cp Widget/*.jpg Fonts/dmsans_medium.ttf Fonts/dmsans_title_bold.ttf "$x/"
 }
 sign() {   # app rights widget-rights : from the inside out
     codesign -f -s - --timestamp=none "$1/Frameworks/Reach.dylib"

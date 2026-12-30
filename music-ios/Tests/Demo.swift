@@ -72,15 +72,33 @@ enum Demo {
         do_ { root.panels.show(.info(p.current!)) }
         shot("08-details")
         do_ { root.panels.hide() }
-        do_ { p.toggle() }
+        do_(2.5) { p.toggle() }
         shot("05c-playing")
+        do_(0.3) { eq(!ProcessInfo.processInfo.isLowPowerModeEnabled, root.deck.lives, "the light lives while it plays") }
+        for i in 0..<4 { do_(0.35) {}; shot("L\(i)-light") }
+        do_(1.2) { p.play(song("Petals"), from: l.tracks) }
+        shot("05d-next")
+        // the battery saver: another player at once, and back
+        do_(1.6) { Settings.saver = true }
+        shot("P1-saver")
+        do_(0.2) { eq(false, root.deck.lives, "nothing lives with the battery saver") }
+        do_(1.4) { root.alone(.stand) }
+        shot("P2-saver-side")
+        do_(0.6) { root.alone(nil) }
+        do_(1.4) { root.alone(.focus) }
+        shot("P3-saver-focus")
+        do_(0.6) { root.alone(nil) }
+        do_(1.8) { Settings.saver = false }
+        shot("P4-back")
         do_(1.6) { p.play(song("Salt"), from: l.tracks); p.seek(12); root.alone(.focus) }
         shot("F1-focus")
         do_(1.2) { p.pause() }
         shot("F2-focus-paused")
         do_ { root.alone(nil) }
-        do_(1.2) { root.alone(.stand) }
+        do_(1.6) { p.play(song("Lantern Hours"), from: l.tracks); root.alone(.stand) }
         shot("S1-stand")
+        do_(4.5) {}
+        shot("S2-stand-later")
         do_ { root.alone(nil); d.go(0) }
         do_ { root.pages[0].table.setContentOffset(CGPoint(x: 0, y: 900), animated: false) }
         shot("08b-scrolled")

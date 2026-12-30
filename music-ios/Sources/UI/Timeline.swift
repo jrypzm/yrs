@@ -45,14 +45,20 @@ final class Timeline: UIControl {
         now.spot(-now.style.air(now.said).0, 24 + clock)
         rest.spot(bounds.width + rest.style.air(rest.said).1, 24 + clock, 1)
     }
+    private var drawn: CGFloat = -1
+    /// The same line on another ground: on a light, grey would sink; white you can see a little through does not.
+    func dress(_ words: UIColor, _ ground: UIColor) { rest.tint(words); rail.backgroundColor = ground.cgColor; sec = -1; tick() }
     private func draw(_ k: CGFloat) {
-        let y = 24 - thick / 2
+        let y = 24 - thick / 2, at = bounds.width * k + thick * 10_000
+        // less than a fifth of a dot is nothing to draw
+        if abs(at - drawn) < 0.1, rail.bounds.width == bounds.width { return }
+        drawn = at
         rail.frame = CGRect(x: 0, y: y, width: bounds.width, height: thick)
         // thirds of a dot: the edge is softened by hand so the line creeps instead of stepping
         fill.frame = CGRect(x: 0, y: y, width: bounds.width * k, height: thick)
     }
     /// How long until the line has moved far enough to be worth drawing again.
-    var step: TimeInterval { min(max(Player.shared.duration / Double(max(bounds.width, 1) * 4), 1 / 30), 0.25) }
+    var step: TimeInterval { if Settings.saver { return 1 }; return min(max(Player.shared.duration / Double(max(bounds.width, 1) * 4), 1 / 30), 0.25) }
 
     // ---------- a finger ----------
 
@@ -77,16 +83,18 @@ final class Timeline: UIControl {
             guard abs(x - from) > 6 else { return true }
             dragged = true; base = clamp(from / max(bounds.width, 1)); from = x
             held = base
-            Tick.tick(); swell(6)
+            Tick.grab(); swell(6)
         }
+        let was = held
         held = clamp(base + (x - from) / max(bounds.width, 1))
+        if held != was, held == 0 || held == 1 { Tick.wall() }
         sec = -1; tick()
         return true
     }
     override func endTracking(_ t: UITouch?, with e: UIEvent?) {
         let d = Player.shared.duration
-        if let h = held { Player.shared.seek(Double(h) * d); Tick.tick() }
-        else if let t = t, bounds.insetBy(dx: -12, dy: -8).contains(t.location(in: self)) { Tick.click(); Player.shared.seek(Double(clamp(t.location(in: self).x / max(bounds.width, 1))) * d) }
+        if let h = held { Player.shared.seek(Double(h) * d); Tick.release() }
+        else if let t = t, bounds.insetBy(dx: -12, dy: -8).contains(t.location(in: self)) { Tick.start(); Player.shared.seek(Double(clamp(t.location(in: self).x / max(bounds.width, 1))) * d) }
         let was = held != nil
         held = nil; sec = -1
         if was { swell(2) } else { tick() }

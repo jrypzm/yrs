@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- For TrollStore, on the widget only: its certificate belongs to another app, so iOS has to be told who the widget is.
-     https://github.com/opa334/TrollStore/issues/873 -->
+<!-- For TrollStore, on the widget only: its certificate belongs to another app, so iOS has to be told who the widget is
+     (https://github.com/opa334/TrollStore/issues/873). And one plain folder it may read, whoever iOS takes it for. -->
 <plist version="1.0">
 <dict>
+	<key>application-identifier</key><string>com.yrs.music.widget</string>
 	<key>com.apple.security.application-groups</key><array><string>group.com.yrs.music</string></array>
 	<key>com.apple.private.security.container-required</key><string>com.yrs.music.widget</string>
+	<key>com.apple.security.exception.files.absolute-path.read-only</key><array><string>/private/var/mobile/Library/Pearl/</string><string>/var/mobile/Library/Pearl/</string></array>
+	<key>com.apple.security.exception.files.home-relative-path.read-only</key><array><string>/Library/Pearl/</string></array>
 </dict>
 </plist>

@@ -1,54 +1,52 @@
-// Pearl. Only the song. Focus: the phone upright, the cover from edge to edge, going out of focus on its
-// way down until it is a glow of its own colours that sinks into black. Landscape: the phone on its side, on a stand.
+// Pearl. Only the song. Focus: the phone upright, the cover from edge to edge, going out of focus on its way down until it is a glow of
+// its own colours that sinks into black. Landscape: the phone on its side, the cover dissolving sideways into its light, and the
+// song standing in it; after a few seconds the small things leave, and a touch brings them back.
 import UIKit
 
 final class Alone: UIView, UIGestureRecognizerDelegate {
     enum Mode { case focus, stand }
     let mode: Mode
     unowned let root: Root
-    let stage = UIView()                  // turned on its side for the stand
-    private let whole = UIView(), words = UIView()
-    private let name: Word, who: Word, caps = Word(.caps), foot = Word(.caps)
+    let stage = UIView()                  // turned on its side for landscape
+    private let whole = UIView(), words = UIView(), small = UIView()
+    private let name = Glide(), who = Word(.artist.with(Ink.soft)), foot = Word(.caps)
     private let play: PlayPause, time: Timeline, heart = Heart()
-    private let cover = UIImageView()
-    private let dim = CAGradientLayer()
+    private let glow: Living, box = UIImageView()
+    private var loop: Toggle!, down_: MarkTap!
     private var track: Track?
     private var slip: CGFloat = 0, down: CGFloat = 0, minute = 0, turned = false
-    private var hour: Timer?
+    private var hour: Timer?, still: Timer?
     private lazy var swipe = Spring(0) { [weak self] v in self?.slip = v; self?.pose() }
     private lazy var pull = Spring(0) { [weak self] v in self?.down = v; self?.pose() }
     private var pan: UIPanGestureRecognizer!
     private var w: CGFloat { stage.bounds.width }
     private var h: CGFloat { stage.bounds.height }
-    private var u: CGFloat = 1             // the stand's own measure
+    private let u: CGFloat, s: CGFloat     // landscape's own measure, and how large its letters are
 
     init(_ root: Root, _ mode: Mode) {
         self.root = root; self.mode = mode
-        let s = root.view.bounds.size, tall = min(s.width, (s.height - 48) / 1.72)
-        u = tall / 412
-        if mode == .focus {
-            name = Word(.big, lines: 2); who = Word(.artist.with(Ink.soft)); time = Timeline(.time.with(Ink.soft))
-            play = PlayPause(76, inset: 38 - Glyph.mark / 2)
-        } else {
-            name = Word(.big, lines: 3); who = Word(.inter("Medium", 20 * u, -0.01, Ink.mute)); time = Timeline(.inter("Medium", 15 * u, 0, Ink.dim, even: true))
-            caps.style = .inter("SemiBold", 11.5 * u, 0.14, Ink.dim, even: true)
-            play = PlayPause(76, inset: 24, scale: 1.45 * tall / 412, left: true)
+        u = root.view.bounds.width / 412; s = clamp(u, 0.84, 1.5)
+        glow = Living(mode == .focus ? .focus : .side)
+        if mode == .focus { time = Timeline(.time); play = PlayPause(76, inset: 38 - Glyph.mark / 2) }
+        else {
+            time = Timeline(.sans("Medium", 12.5 * s, 0, Ink.dim, even: true))
+            play = PlayPause(84, inset: 42 - Glyph.mark / 2, scale: min(1.15 * s, 1.5))
+            who.style = .sans("Medium", 17.5 * s, -0.015, Ink.soft); foot.style = .sans("SemiBold", 10.5, 0.14, UIColor(white: 1, alpha: 0.45), even: true)
         }
         super.init(frame: root.view.bounds)
         backgroundColor = .black
         addSubview(stage); stage.addSubview(whole)
         whole.layer.allowsGroupOpacity = false; words.layer.allowsGroupOpacity = false
-        cover.backgroundColor = Ink.tile; cover.clipsToBounds = true; cover.contentMode = .scaleToFill
-        whole.addSubview(cover); whole.addSubview(words)
-        if mode == .focus {
-            dim.colors = (0...20).map { k in let t = CGFloat(k) / 20; return UIColor(white: 0, alpha: t * t * (3 - 2 * t)).cgColor }
-            dim.opacity = Player.shared.isPlaying ? 0 : 0.35
-            whole.layer.insertSublayer(dim, above: cover.layer)
-            cover.backgroundColor = .black
-        }
+        box.contentMode = .scaleAspectFill; box.clipsToBounds = true; box.layer.cornerRadius = 12; box.backgroundColor = Ink.tile
+        for v in [glow, box, words] as [UIView] { whole.addSubview(v) }
         for v in [name, who, play, time] as [UIView] { words.addSubview(v) }
-        if mode == .stand { for v in [caps, foot, heart] as [UIView] { words.addSubview(v) }; cover.layer.cornerRadius = 12 }
-        heart.go = { [weak self] in self?.love(false) }
+        if mode == .stand {
+            loop = Toggle("Repeat") { [weak self] in Player.shared.cycleMode(); Tick.flip(Player.shared.mode != .off); self?.stay() }
+            down_ = MarkTap(.down, "Close landscape") { [unowned root] in root.alone(nil) }
+            for v in [down_, loop, foot, heart] as [UIView] { small.addSubview(v) }
+            words.addSubview(small)
+        }
+        heart.go = { [weak self] in self?.love(false); self?.stay() }
 
         pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:))); pan.delegate = self; addGestureRecognizer(pan)
         let two = UITapGestureRecognizer(target: self, action: #selector(twice(_:))); two.numberOfTapsRequired = 2; two.delegate = self; addGestureRecognizer(two)
@@ -57,6 +55,7 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
         n.addObserver(self, selector: #selector(changed), name: Player.changed, object: nil)
         n.addObserver(self, selector: #selector(tick), name: Player.moved, object: nil)
         n.addObserver(self, selector: #selector(hearted), name: Library.lovedChanged, object: nil)
+        n.addObserver(self, selector: #selector(light), name: .NSProcessInfoPowerStateDidChange, object: nil)
         if mode == .stand {
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             n.addObserver(self, selector: #selector(flipped), name: UIDevice.orientationDidChangeNotification, object: nil)
@@ -68,7 +67,8 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     func end() {
-        hour?.invalidate()
+        hour?.invalidate(); still?.invalidate()
+        glow.live(false); name.moves = false; Player.shared.unheard()
         if mode == .stand { UIDevice.current.endGeneratingDeviceOrientationNotifications() }
         UIApplication.shared.isIdleTimerDisabled = false
     }
@@ -84,8 +84,11 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
             stage.transform = CGAffineTransform(rotationAngle: turned ? -.pi / 2 : .pi / 2)
         } else { stage.bounds = bounds }
         stage.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        whole.frame = stage.bounds; words.frame = stage.bounds
-        place()
+        for v in [whole, glow, words, small] as [UIView] { v.frame = stage.bounds }
+        glow.fit(stage.bounds.size)
+        place(false)
+        if let t = track { picture(t) }
+        light(); stay()
     }
     @objc private func flipped() {
         let o = UIDevice.current.orientation
@@ -96,54 +99,64 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
 
     // ---------- places ----------
 
-    /// Only a very wide screen cuts into the cover.
-    private static func high(_ s: CGSize) -> CGFloat { min(s.width, (s.height * 0.62).rounded()) }
-    private func place() {
+    private func place(_ turn: Bool) {
         guard w > 0, let t = track else { return }
+        let saver = Settings.saver
+        glow.isHidden = saver; box.isHidden = !saver
+        time.dress(Ink.soft, UIColor(white: 1, alpha: 0.24))
         if mode == .focus {
-            // the cover and all that becomes of it are one picture, dot for dot the size of the screen
-            cover.frame = stage.bounds
-            let high = Alone.high(stage.bounds.size), from = px(high * 0.55)
-            CATransaction.begin(); CATransaction.setDisableActions(true)
-            dim.frame = CGRect(x: 0, y: from, width: w, height: h - from)
-            dim.startPoint = CGPoint(x: 0.5, y: 0); dim.endPoint = CGPoint(x: 0.5, y: (high - from) / (h - from))
-            CATransaction.commit()
             let left: CGFloat = 24, right = w - 24, times = h - 80, line = times - 28.4, artist = line - 50, title = artist - 30, room = right - left - 48
-            var large = Style.display(34, -0.028, 38)
-            if Word(large, t.name).size().width > room { large = .big }
-            name.style = large
-            name.spot(left - large.air(t.name).0, title, room: room)
+            let side = max(min(w - 48, h - 330), 96)
+            box.frame = CGRect(x: px((w - side) / 2), y: px(max((h - 270 - side) / 2, 30)), width: px(side), height: px(side))
+            name.put(t.name, left: left, base: title, room: room, scale: 1.1, turn: turn)
             who.spot(left - who.style.air(t.who).0, artist, room: room)
             play.center = CGPoint(x: right - Glyph.mark / 2, y: (title + artist) / 2 - 11)
             time.place(left, right, line: line, times: times)
             return
         }
-        let tall = 412 * u, side = px(tall * 0.72), gap = tall * 0.1, wide = min(tall * 1.12, w - 48 - side - gap)
-        let x = px((w - side - gap - wide) / 2), y = px((h - side) / 2), left = x + side + gap, right = left + wide, low = y + side, line = low - 27 * u, mark = line - 50 * u
-        cover.frame = CGRect(x: x, y: y, width: side, height: side)
-        caps.say(t.album.uppercased())
-        let c = caps.size(wide); caps.frame = CGRect(x: px(left - caps.style.air(caps.said).0), y: y, width: c.width, height: c.height)
-        // the name is as large as it can be and still be said whole
-        let sizes = [44, 38, 32, 27].map { Style.display($0 * u, -0.032, $0 * u * 1.04) }
-        let best = sizes.first { s in
-            let words = t.name.split(separator: " ").map { Word(s, String($0)).size().width }.max() ?? 0
-            return words <= wide && Word(s, t.name, lines: 0).size(wide).height <= s.line * 2.2
-        } ?? sizes[3]
-        name.style = best
-        let n = name.size(wide), a = who.size(wide), space = mark - 26 * u - y, both = n.height + 8 * u + a.height
-        let from = y + (space - both) / 2 + 8 * u
-        name.frame = CGRect(x: px(left - best.air(t.name).0), y: px(from), width: n.width, height: n.height)
-        who.frame = CGRect(x: px(left - who.style.air(t.who).0), y: px(from + n.height + 8 * u), width: a.width, height: a.height)
-        play.center = CGPoint(x: left + 14, y: mark)
-        heart.center = CGPoint(x: right - Glyph.mark / 2, y: mark)
-        time.place(left, right, line: line, times: low)
-        foot.spot(w / 2, h - 20 * u, 0.5)
+        let high = reach(stage.bounds.size, .side), half = Glyph.mark / 2
+        let left = px(high * 1.165), right = px(w - max(48 * u, 20)), title = 206 * u, artist = title + 23 * s, line = max(268 * u, artist + 34), times = line + 24 * s
+        let row = min(max(346 * u, times + 44), h - 58), low = h - 26 * u, room = right - left - 46
+        let side = px(h * 0.76)
+        box.frame = CGRect(x: px((high * 1.08 - side) / 2), y: px((h - side) / 2), width: side, height: side)
+        name.put(t.name, left: left, base: title, room: room, scale: s, turn: turn)
+        who.spot(left - who.style.air(t.who).0, artist, room: room)
+        play.center = CGPoint(x: right - half, y: (title + artist) / 2 - 12 * u)
+        time.place(left, right, line: line, times: times)
+        down_.center = CGPoint(x: left + half, y: 30 * u + 4)
+        loop.at(left, baseline: row)
+        heart.center = CGPoint(x: right - half, y: row - 5 * s)
+        foot.spot((left + right) / 2, low, 0.5)
     }
     private func pose() {
         let d: [(CGFloat, CGFloat)] = [(0, 0), (1, 1), (2, 0), (1, -1), (0, -2), (-1, -1), (-2, 0), (-1, 1)], m = d[minute % 8]
         whole.alpha = clamp(1 - down / 320)
-        whole.transform = CGAffineTransform(translationX: mode == .stand ? m.0 : 0, y: down * 0.5 + (mode == .stand ? m.1 : 0))
-        if mode == .focus { words.transform = CGAffineTransform(translationX: slip + m.0, y: m.1) } else { cover.transform = CGAffineTransform(translationX: slip, y: 0) }
+        whole.transform = CGAffineTransform(translationX: 0, y: down * 0.5)
+        words.transform = CGAffineTransform(translationX: (mode == .focus ? slip : 0) + m.0, y: m.1)
+        if mode == .stand {
+            // pulled sideways it is that much larger, so no edge ever shows
+            let more = 1 + 2 * abs(slip) / max(w, 1)
+            glow.transform = CGAffineTransform(translationX: slip, y: 0).scaledBy(x: more, y: more)
+            box.transform = CGAffineTransform(translationX: slip, y: 0)
+        }
+    }
+
+    // ---------- the small things ----------
+
+    /// There after a touch and while it is paused, gone a few seconds later. Someone who hears the screen could not find what is gone.
+    private func stay() {
+        guard mode == .stand else { return }
+        still?.invalidate(); still = nil
+        if small.alpha < 1 { UIView.animate(withDuration: 0.26, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.small.alpha = 1 } }
+        guard Player.shared.isPlaying, !UIAccessibility.isVoiceOverRunning else { return }
+        still = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in
+            UIView.animate(withDuration: 0.9, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseInOut]) { self?.small.alpha = 0 }
+        }
+    }
+    override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? {
+        if e?.type == .touches { stay() }
+        let v = super.hitTest(p, with: e)
+        return v === small || v === words || v === whole ? self : v
     }
 
     // ---------- the song ----------
@@ -153,74 +166,55 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
         guard let t = p.current else { root.alone(nil); return }
         UIApplication.shared.isIdleTimerDisabled = p.isPlaying
         play.set(p.isPlaying)
+        loop?.set(p.mode == .one ? "Repeat one" : "Repeat", p.mode != .off)
         if track != t {
             let first = track == nil
             track = t
-            first ? name.say(t.name) : name.turn(t.name)
             first ? who.say(t.who) : who.turn(t.who)
             heart.set(Library.shared.isLoved(t), jump: false)
-            place()
-            picture(t, first)
+            place(!first)
+            picture(t)
             if mode == .stand {
                 foot.say("")
                 DispatchQueue.global(qos: .utility).async { [weak self] in
                     let q = Library.quality(t)
-                    DispatchQueue.main.async { if let s = self, s.track == t { s.foot.turn(q); s.foot.spot(s.w / 2, s.h - 20 * s.u, 0.5) } }
+                    DispatchQueue.main.async { if let s = self, s.track == t { s.foot.turn(q); s.place(false) } }
                 }
             }
-        }
-        rest(!p.isPlaying)
+        } else if mode == .stand { place(false) }
+        light(); stay()
         tick()
     }
-
-    private func picture(_ t: Track, _ first: Bool) {
-        // asked for before the first layout, so measured on the window
-        let room = root.view.bounds.size, k = UIScreen.main.scale
-        Art.big(t, px: (mode == .focus ? room.width : 412 * u * 0.72) * k) { [weak self] i, _ in
-            guard let s = self, s.track == t else { return }
-            guard s.mode == .focus else { s.put(i, first); return }
-            DispatchQueue.global(qos: .userInitiated).async {
-                let g = i.cgImage.flatMap { Alone.melt($0, room, k) }.map { UIImage(cgImage: $0, scale: k, orientation: .up) }
-                DispatchQueue.main.async { if let s = self, s.track == t { s.put(g ?? i, first) } }
-            }
-        }
-    }
-    private func put(_ i: UIImage, _ first: Bool) {
-        if !first || mode == .focus { let c = CATransition(); c.type = .fade; c.duration = mode == .focus ? (first ? 0.26 : 0.52) : 0.28; cover.layer.add(c, forKey: "turn") }
-        cover.image = i
-    }
-    private static func melt(_ c: CGImage, _ room: CGSize, _ k: CGFloat) -> CGImage? {
-        let w = Int((room.width * k).rounded()), h = Int((room.height * k).rounded()), s = min(c.width, c.height, w), space = CGColorSpace(name: CGColorSpace.sRGB)!
-        guard s > 1, h > w / 2 else { return nil }
-        var p = [UInt8](repeating: 0, count: s * s * 4)
-        p.withUnsafeMutableBytes { b in
-            let x = CGContext(data: b.baseAddress, width: s, height: s, bitsPerComponent: 8, bytesPerRow: s * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-            x?.interpolationQuality = .high
-            x?.draw(c, in: CGRect(x: 0, y: 0, width: s, height: s))
-        }
-        let out = Glow.melt(p, s, w: w, high: Int((high(room) * k).rounded()), h: h)
-        return CGDataProvider(data: Data(out) as CFData).flatMap { CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: $0, decode: nil, shouldInterpolate: false, intent: .defaultIntent) }
+    private func picture(_ t: Track) {
+        guard w > 0 else { return }
+        guard Settings.saver else { glow.show(t); return }
+        Art.big(t, px: box.bounds.width * UIScreen.main.scale) { [weak self] i, _ in if let s = self, s.track == t { s.box.image = i } }
     }
 
-    /// Paused, the glow dims and waits.
-    private func rest(_ on: Bool) {
-        let to: Float = on ? 0.35 : 0
-        guard mode == .focus, dim.opacity != to else { return }
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(on ? 0.7 : 1.1); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 0.7, 0.2, 1))
-        dim.opacity = to
-        CATransaction.commit()
+    /// Does the light live? Paused, it dims and waits.
+    @objc func light() {
+        guard Thread.isMainThread else { DispatchQueue.main.async { self.light() }; return }
+        let playing = Player.shared.isPlaying, seen = root.only === self && UIApplication.shared.applicationState != .background
+        glow.dim(!playing)
+        glow.live(seen && playing && !Settings.still)
+        name.open = seen; name.moves = playing
+        root.beat()
     }
-    @objc func tick() { time.tick() }
-    var pace: TimeInterval { time.step }
+    func woke() { glow.wake(); light(); stay() }
+    private var told = 0.0
+    @objc func tick() {
+        time.tick()
+        if glow.alive { let now = CACurrentMediaTime(); glow.breathe(Player.shared.loud(), clamp(CGFloat(now - told), 0.02, 0.2)); told = now }
+    }
+    var pace: TimeInterval { glow.alive ? 1.0 / 15 : time.step }
 
     // ---------- fingers ----------
 
     @objc private func hearted() { if let t = track { heart.set(Library.shared.isLoved(t), jump: true) } }
     private func love(_ say: Bool) {
         guard let t = track else { return }
-        Tick.hold()
         let was = Library.shared.isLoved(t)
+        Tick.love(!was)
         Library.shared.toggleLoved(t)
         if say { root.say(was ? "Removed from Loved" : "Added to Loved") }
     }
@@ -231,24 +225,26 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
         if abs(v.x) > abs(v.y) { if time.frame.insetBy(dx: -12, dy: 0).contains(p) { return false }; side = true } else { if v.y < 0 { return false }; side = false }
         return true
     }
-    private var side = false
+    private var side = false, caught = false
     @objc private func panned(_ g: UIPanGestureRecognizer) {
         let t = g.translation(in: stage), v = g.velocity(in: stage)
         switch g.state {
-        case .began: (side ? swipe : pull).stop()
-        case .changed: side ? swipe.snap(t.x * 0.3) : pull.snap(max(0, t.y))
+        case .began: (side ? swipe : pull).stop(); caught = false
+        case .changed:
+            side ? swipe.snap(t.x * 0.3) : pull.snap(max(0, t.y))
+            if side, (abs(t.x) > 72) != caught { caught.toggle(); Tick.caught(caught) }
         default:
             if side {
-                if g.state == .ended, abs(t.x) > 72 { Tick.click(); t.x < 0 ? Player.shared.next() : Player.shared.previous() }
-                swipe.go(0, 0.75, 420)
+                if g.state == .ended, abs(t.x) > 72 { Tick.skip(); t.x < 0 ? Player.shared.next() : Player.shared.previous() }
+                swipe.go(0, 0.86, 320)
             } else if g.state == .ended, t.y > 80 || v.y > 900 { root.alone(nil) } else { pull.go(0, 0.85, 420) }
         }
     }
     @objc private func twice(_ g: UITapGestureRecognizer) {
-        let v: UIView = mode == .stand ? cover : self, p = g.location(in: v)
-        guard v.bounds.contains(p) else { return }
-        Tick.tick()
-        Player.shared.seek(Player.shared.position + (p.x < v.bounds.width / 2 ? -2 : 2))
+        let p = g.location(in: stage), wide = mode == .stand ? reach(stage.bounds.size, .side) : w
+        guard p.x < wide else { return }
+        Tick.jump()
+        Player.shared.seek(Player.shared.position + (p.x < wide / 2 ? -2 : 2))
     }
     @objc private func long(_ g: UILongPressGestureRecognizer) { if g.state == .began { love(true) } }
     override func accessibilityPerformEscape() -> Bool { root.alone(nil); return true }
