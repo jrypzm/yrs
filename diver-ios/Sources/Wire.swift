@@ -22,7 +22,7 @@ final class Wire {
 
     init(_ host: String, _ road: Road) {
         let tls = NWProtocolTLS.Options(); sec_protocol_options_add_tls_application_protocol(tls.securityProtocolOptions, "http/1.1")
-        let tcp = NWProtocolTCP.Options(); tcp.connectionTimeout = 8; tcp.noDelay = true
+        let tcp = NWProtocolTCP.Options(); tcp.connectionTimeout = 5; tcp.noDelay = true
         let p = NWParameters(tls: tls, tcp: tcp); (p.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = road.ip
         self.host = host; line = NWConnection(host: NWEndpoint.Host(host), port: 443, using: p)
     }
@@ -60,7 +60,8 @@ final class Wire {
         line.start(queue: q)
     }
     private func say() { beat = .now(); line.send(content: ask, completion: .contentProcessed { [weak self] e in if let e { self?.stop(.failure(Cut.broke("\(e)"))) } }); read() }
-    private func watch(_ n: Int) { q.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, !self.over, self.asked == n else { return }; if self.beat + 14 < .now() { self.stop(.failure(Cut.slow)) } else { self.watch(n) } } }
+    /// A line that says nothing for a while is dead, whatever it claims; a new one is quicker than waiting for it.
+    private func watch(_ n: Int) { q.asyncAfter(deadline: .now() + 0.5) { [weak self] in guard let self, !self.over, self.asked == n else { return }; if self.beat + (self.headed ? 6 : 4) < .now() { self.stop(.failure(Cut.slow)) } else { self.watch(n) } } }
     private func stop(_ r: Result<Answer, Error>) {
         if case .failure = r { dead = true; line.stateUpdateHandler = nil; line.cancel() }
         guard !over else { return }; over = true; let e = end; end = nil; into = nil; part = nil; e?(r)

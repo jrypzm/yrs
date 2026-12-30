@@ -48,14 +48,14 @@ import UniformTypeIdentifiers
         let shelf = home.appendingPathComponent("Library/Application Support/Diver"), songs = home.appendingPathComponent("Documents"), fm = FileManager.default
         if let l = (try? JSONDecoder().decode([Bring.Line].self, from: Data(contentsOf: shelf.appendingPathComponent("songs.json"))))?.first(where: { $0.song.id == id && !$0.file.isEmpty }), fm.fileExists(atPath: songs.appendingPathComponent(l.file).path) { name.text = l.song.name; tick.isHidden = false; who.text = "Already downloaded"; close("had", 1.2); return }
         do {
-            async let known = Tube.known(id)
-            let s = try await known; name.text = s.name; who.text = s.artist
-            guard let l = Tube.ready(id), l.size < 40 << 20 else { hand(id); return }
-            async let big = Bring.cover(s)
-            if let u = s.cover(168) { Task { @MainActor in if let (d, _) = try? await Tube.line.data(from: u), let i = UIImage(data: d) { art.image = i; wet.image = Bring.sunk(i); water() } } }
+            let (l, plain) = try await Tube.link(id); name.text = plain.name; who.text = plain.artist
+            guard l.size < 40 << 20 else { hand(id); return }
+            // its proper name and cover are looked up while it is already on its way
+            async let both: (Song, Data?) = { let s = await Tube.better(plain); return (s, await Bring.cover(s)) }()
+            if let u = plain.cover(168) { Task { @MainActor in if let (d, _) = try? await Tube.line.data(from: u), let i = UIImage(data: d) { art.image = i; wet.image = Bring.sunk(i); water() } } }
             let raw = fm.temporaryDirectory.appendingPathComponent(id + ".part")
             _ = try await Tube.fetch(id, to: raw) { p in DispatchQueue.main.async { self.part = CGFloat(min(p, 1)); UIView.animate(withDuration: 0.2, delay: 0, options: [.curveLinear, .beginFromCurrentState]) { self.water() } } }
-            let c = await big; try fm.createDirectory(at: shelf, withIntermediateDirectories: true)
+            let (s, c) = await both; name.text = s.name; try fm.createDirectory(at: shelf, withIntermediateDirectories: true)
             guard let f = await Task.detached(operation: { Bring.finish(s, raw, c, songs, shelf.appendingPathComponent(id + ".jpg")) }).value else { hand(id); return }
             try JSONEncoder().encode(Bring.Line(song: s, file: f, shown: true)).write(to: shelf.appendingPathComponent("in-\(id).json"), options: .atomic)
             part = 1; UIView.animate(withDuration: 0.2) { self.water() }; tick.isHidden = false; who.text = "Saved"; AudioServicesPlaySystemSound(1519); close("saved", 0.9)

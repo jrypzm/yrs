@@ -70,7 +70,7 @@ enum Demo {
             let kept = FileManager.default.fileExists(atPath: map.path), at = seen; var first = -1.0; Tube.pretend("LONG0000001", big); let rest = try? await Tube.fetch("LONG0000001", to: a) { p in if first < 0 { first = p } }
             ok(rest != nil && sum(a) == sum(b), String(format: "stopped at %.0f%% (kept %d), went on at %.0f%%, the very same bytes %@", at * 100, kept ? 1 : 0, first * 100, sum(a))); ok(!FileManager.default.fileExists(atPath: map.path), "and tidied up")
             for f in [a, b] { try? FileManager.default.removeItem(at: f) }
-            var x = rick; x.id = "LONG0000002"; x.name = "A long one"; x.secs = 36000; Tube.pretend(x.id, big); t = Date(); Jobs.shared.get(x); _ = await until(20) { (Jobs.shared.job(x.id)?.part ?? 0) > 0.15 }; shot("9b-long", s); say("   says: \(row(0, s).who.text ?? "-")")
+            var x = rick; x.id = "LONG0000002"; x.art = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"; x.name = "A long one"; x.secs = 36000; Tube.pretend(x.id, big); t = Date(); Jobs.shared.get(x); _ = await until(20) { (Jobs.shared.job(x.id)?.part ?? 0) > 0.15 }; shot("9b-long", s); say("   says: \(row(0, s).who.text ?? "-")")
             _ = await until(40) { Jobs.shared.going == 0 }; ok(Jobs.shared.job(x.id)?.state == .done, String(format: "a long one there after %.2f s, tags %.2f s", Date().timeIntervalSince(t), Jobs.shared.job(x.id)?.t.make ?? 0))
             if let f = Jobs.shared.job(x.id)?.file { let v = AVURLAsset(url: Jobs.folder.appendingPathComponent(f)); ok(abs(v.duration.seconds - 212) < 3 && v.commonMetadata.contains { $0.commonKey == .commonKeyArtwork }, String(format: "put together where it lay: %.1f s, with its cover", v.duration.seconds)) }; Jobs.shared.delete(x.id)
         } else { ok(false, "nothing long to try") }
@@ -81,6 +81,8 @@ enum Demo {
             ok(how == "saved" && files.count == 1, String(format: "shared from another app: %@ in %.2f s, %@", how, took, files.first ?? "-")); c.view.removeFromSuperview(); c.removeFromParent()
             Jobs.shared.back(); await nap(0.3); ok(Jobs.shared.job(rick.id)?.state == .done && s.shown.count == 1, "and Diver knows it when it opens"); Jobs.shared.delete(rick.id); ok(files.isEmpty, "and can delete it")
         }
+        // twenty times in a row, to see whether one of them ever hangs
+        do { var worst = 0.0, sum = 0.0, bad = 0; let f = FileManager.default.temporaryDirectory.appendingPathComponent("t.part"); for _ in 0 ..< 20 { Tube.forget(rick.id); let t = Date(); if (try? await Tube.fetch(rick.id, to: f, part: { _ in })) == nil { bad += 1 }; let d = Date().timeIntervalSince(t); worst = max(worst, d); sum += d }; ok(bad == 0 && worst < 7, String(format: "twenty in a row: %.2f s each, the slowest %.2f s, %d failed", sum / 20, worst, bad)) }
         // ten at once
         guard let l = Tube.ready(rick.id) else { ok(false, "no link"); return }
         t = Date(); for n in 0 ..< 10 { var x = rick; x.id = "TEST000000\(n)"; x.name = "Song \(n)"; x.art = ""; Tube.pretend(x.id, l); Jobs.shared.get(x) }

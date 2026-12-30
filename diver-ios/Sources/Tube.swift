@@ -102,8 +102,10 @@ enum Tube {
     }
     /// A pasted link's song, with its album and square cover if YouTube Music has the very same one.
     static func known(_ id: String) async throws -> Song {
-        let s = try await link(id).1; return (try? await songs("\(s.artist) \(s.name)"))?.first { $0.id == id } ?? s
+        await better(try await link(id).1)
     }
+    /// The same song as YouTube Music knows it, if it does.
+    static func better(_ s: Song) async -> Song { (try? await songs("\(s.artist) \(s.name)"))?.first { $0.id == s.id } ?? s }
     /// Every row of the answer, wherever YouTube has put it this month.
     private static func walk(_ o: Any, _ names: [String], _ f: (Any) -> Void) {
         if let d = o as? [String: Any] { if let n = names.first(where: { d[$0] != nil }) { f(d[n]!) } else { for k in d.keys.sorted() { walk(d[k]!, names, f) } } } else if let l = o as? [Any] { for x in l { walk(x, names, f) } }
@@ -147,7 +149,7 @@ enum Tube {
         var said: Error = Trouble.nothing
         for (n, _) in faces.enumerated() {
             for w in roads {
-                do { return try await one(id, n, w, fresh: false) } catch is CancellationError { throw CancellationError() } catch let e as Trouble { said = e; if case .refused(let r) = e, !r.contains("bot") { break } } catch { if !(said is Trouble) || (said as? Trouble).map({ if case .nothing = $0 { return true }; return false }) == true { said = error } }
+                do { return try await again { try await one(id, n, w, fresh: false) } } catch is CancellationError { throw CancellationError() } catch let e as Trouble { said = e; if case .refused(let r) = e, !r.contains("bot") { break } } catch { if !(said is Trouble) || (said as? Trouble).map({ if case .nothing = $0 { return true }; return false }) == true { said = error } }
             }
             if quick { break }
         }
@@ -170,7 +172,7 @@ enum Tube {
         for round in 0 ..< 2 {
             for n in faces.indices {
                 for w in roads where round > 0 || !tried.contains("\(n)\(w)") {
-                    do { let l = try await one(id, n, w, fresh: round > 0 && n == 0).0; if try await take(l) { return got } }
+                    do { let l = try await again({ try await one(id, n, w, fresh: round > 0 && n == 0) }).0; if try await take(l) { return got } }
                     catch is CancellationError { throw CancellationError() }
                     catch let e as Trouble { last = e; if case .refused(let s) = e { notes.append("\(w == .four ? "4" : "6")\("ABC".map(String.init)[n]) \(s.contains("bot") ? "bot" : "no")"); if !s.contains("bot") { break } } }
                     catch { last = error; notes.append("\(w == .four ? "4" : "6")\("ABC".map(String.init)[n]) \((error as? Wire.Cut).map { if case .noRoad = $0 { return "-" }; return "cut" } ?? "?")") }
@@ -211,6 +213,9 @@ enum Tube {
                                 have = Int(try h.offset()) - from; if have < size { throw Wire.Cut.broke("the line broke") }
                             } catch is CancellationError { throw CancellationError() } catch {
                                 // go on where it broke, on a new line
+                                #if DEMO
+                                Tube.trouble.append("piece \(k) of \(n), at \(have) of \(size): \(error.localizedDescription)")
+                                #endif
                                 have = max(was, min(Int((try? h.offset()) ?? 0) - from, size)); if have > was { breaks = 0 }; breaks += 1; if breaks > 5 { throw error }
                                 w.hang(); w = Wire(u.host ?? "", l.road); try await Task.sleep(nanoseconds: UInt64(breaks) * 300_000_000)
                             }
@@ -275,6 +280,14 @@ enum Tube {
             for x in at(c, "playerBytesSequentialLayoutRenderer", "sequentialLayouts") as? [Any] ?? [] { t += long(at(x, "playerBytesAdLayoutRenderer", "renderingContent", "instreamVideoAdRenderer")) }
         }
         return t
+    }
+    private static func again<T>(_ f: () async throws -> T) async throws -> T {
+        do { return try await f() } catch let e as Wire.Cut {
+            #if DEMO
+            trouble.append("asked again: \(e.localizedDescription)")
+            #endif
+            if case .noRoad = e { throw e }; return try await f()
+        }
     }
     /// A line that breaks is no answer: twice more, a little later. Without internet there is nothing to try.
     static func sure<T>(_ f: () async throws -> T) async throws -> T {
