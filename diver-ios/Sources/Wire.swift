@@ -1,4 +1,4 @@
-// Diver. One request over one line of its own, and it can be told which of the two internets to take.
+// Diver. One request after another over one line of its own, and it can be told which of the two internets to take.
 //
 // YouTube ties the link of a song to the address that asked for it. At home a phone has two addresses, an old kind (4) and a new kind (6),
 // and iOS picks one anew for every line. Asked with one and fetched with the other, YouTube answers 403. So here both go the same way.
@@ -15,62 +15,71 @@ final class Wire {
     }
     struct Answer { let code: Int, head: [String: String], body: Data }
 
-    private let line: NWConnection, q = DispatchQueue(label: "wire"), ask: Data, into: FileHandle?, part: ((Int) -> Void)?
-    private var got = Data(), head: [String: String] = [:], code = 0, want = -1, chunked = false, headed = false, body = Data(), count = 0, over = false, beat = DispatchTime.now()
+    private let line: NWConnection, q = DispatchQueue(label: "wire"), host: String
+    private var ask = Data(), into: FileHandle?, part: ((Int) -> Void)?, open = false, dead = false, asked = 0
+    private var got = Data(), head: [String: String] = [:], code = 0, want = -1, chunked = false, headed = false, body = Data(), count = 0, over = true, beat = DispatchTime.now()
     private var end: ((Result<Answer, Error>) -> Void)?
 
-    private init(_ u: URL, _ road: Road, _ method: String, _ h: [String: String], _ d: Data?, _ into: FileHandle?, _ part: ((Int) -> Void)?) {
+    init(_ host: String, _ road: Road) {
         let tls = NWProtocolTLS.Options(); sec_protocol_options_add_tls_application_protocol(tls.securityProtocolOptions, "http/1.1")
         let tcp = NWProtocolTCP.Options(); tcp.connectionTimeout = 8; tcp.noDelay = true
         let p = NWParameters(tls: tls, tcp: tcp); (p.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = road.ip
-        line = NWConnection(host: NWEndpoint.Host(u.host ?? ""), port: 443, using: p); self.into = into; self.part = part
-        var path = u.path.isEmpty ? "/" : u.path; if let c = URLComponents(url: u, resolvingAgainstBaseURL: false) { path = c.percentEncodedPath.isEmpty ? "/" : c.percentEncodedPath; if let q = c.percentEncodedQuery { path += "?" + q } }
-        var t = "\(method) \(path) HTTP/1.1\r\nHost: \(u.host ?? "")\r\nConnection: close\r\nAccept: */*\r\nAccept-Encoding: identity\r\n"; for (k, v) in h { t += "\(k): \(v)\r\n" }
-        if let d { t += "Content-Length: \(d.count)\r\n" }
-        ask = Data((t + "\r\n").utf8) + (d ?? Data())
+        self.host = host; line = NWConnection(host: NWEndpoint.Host(host), port: 443, using: p)
     }
-    /// `into` a file for a song, or into memory for an answer. `part` hears how many bytes have come.
+    deinit { line.cancel() }
+    func hang() { q.async { self.dead = true; self.line.cancel() } }
+
+    /// One question on a line of its own. `into` a file for a song, or into memory for an answer. `part` hears how many bytes have come.
     static func send(_ u: URL, _ road: Road, method: String = "GET", head: [String: String] = [:], body: Data? = nil, into: FileHandle? = nil, part: ((Int) -> Void)? = nil) async throws -> Answer {
-        var u = u
-        for _ in 0 ..< 4 {
-            let w = Wire(u, road, method, head, body, into, part)
-            let a: Answer = try await withTaskCancellationHandler { try await withCheckedThrowingContinuation { c in w.go { c.resume(with: $0) } } } onCancel: { w.q.async { w.stop(.failure(CancellationError())) } }
-            if [301, 302, 303, 307, 308].contains(a.code), let l = a.head["location"], let n = URL(string: l, relativeTo: u)?.absoluteURL, n.scheme == "https" { u = n; continue }
-            return a
-        }
-        throw Cut.broke("sent in circles")
+        let w = Wire(u.host ?? "", road); defer { w.hang() }
+        return try await w.send(u, method: method, head: head, body: body, into: into, last: true, part: part)
     }
-    private func go(_ f: @escaping (Result<Answer, Error>) -> Void) {
-        q.async { [self] in
-            if over { f(.failure(CancellationError())); return }
-            end = f
-            line.stateUpdateHandler = { [self] s in
-                switch s {
-                case .ready: beat = .now(); line.send(content: ask, completion: .contentProcessed { [self] e in if let e { stop(.failure(Cut.broke("\(e)"))) } }); read()
-                case .waiting(let e): if case .posix(let c) = e, [.ENETDOWN, .ENETUNREACH, .EHOSTUNREACH, .EADDRNOTAVAIL].contains(c) { stop(.failure(Cut.noRoad)) } else if case .dns = e { stop(.failure(Cut.noRoad)) } else { stop(.failure(Cut.broke("\(e)"))) }
-                case .failed(let e): stop(.failure(Cut.broke("\(e)")))
-                default: break
-                }
+    /// The next question on this line; unless it is the last, the line stays for another.
+    func send(_ u: URL, method: String = "GET", head h: [String: String] = [:], body d: Data? = nil, into f: FileHandle? = nil, last: Bool = false, part g: ((Int) -> Void)? = nil) async throws -> Answer {
+        var path = "/"; if let c = URLComponents(url: u, resolvingAgainstBaseURL: false) { if !c.percentEncodedPath.isEmpty { path = c.percentEncodedPath }; if let q = c.percentEncodedQuery { path += "?" + q } }
+        var t = "\(method) \(path) HTTP/1.1\r\nHost: \(host)\r\nConnection: \(last ? "close" : "keep-alive")\r\nAccept: */*\r\nAccept-Encoding: identity\r\n"; for (k, v) in h { t += "\(k): \(v)\r\n" }
+        if let d { t += "Content-Length: \(d.count)\r\n" }
+        let all = Data((t + "\r\n").utf8) + (d ?? Data())
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { c in q.async { self.go(all, f, g) { c.resume(with: $0) } } }
+        } onCancel: { q.async { self.stop(.failure(CancellationError())) } }
+    }
+    private func go(_ a: Data, _ f: FileHandle?, _ g: ((Int) -> Void)?, _ e: @escaping (Result<Answer, Error>) -> Void) {
+        if dead { e(.failure(Cut.broke("the line broke"))); return }
+        ask = a; into = f; part = g; end = e; got = Data(); head = [:]; code = 0; want = -1; chunked = false; headed = false; body = Data(); count = 0; over = false; beat = .now(); asked += 1; watch(asked)
+        if open { say(); return }
+        line.stateUpdateHandler = { [weak self] s in
+            guard let self else { return }
+            switch s {
+            case .ready: self.open = true; self.say()
+            case .waiting(let e): if case .posix(let c) = e, [.ENETDOWN, .ENETUNREACH, .EHOSTUNREACH, .EADDRNOTAVAIL].contains(c) { self.stop(.failure(Cut.noRoad)) } else if case .dns = e { self.stop(.failure(Cut.noRoad)) } else { self.stop(.failure(Cut.broke("\(e)"))) }
+            case .failed(let e): self.stop(.failure(Cut.broke("\(e)")))
+            default: break
             }
-            line.start(queue: q); watch()
         }
+        line.start(queue: q)
     }
-    private func watch() { q.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, !self.over else { return }; if self.beat + 14 < .now() { self.stop(.failure(Cut.slow)) } else { self.watch() } } }
-    private func stop(_ r: Result<Answer, Error>) { guard !over else { return }; over = true; line.stateUpdateHandler = nil; line.cancel(); let e = end; end = nil; e?(r) }
+    private func say() { beat = .now(); line.send(content: ask, completion: .contentProcessed { [weak self] e in if let e { self?.stop(.failure(Cut.broke("\(e)"))) } }); read() }
+    private func watch(_ n: Int) { q.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, !self.over, self.asked == n else { return }; if self.beat + 14 < .now() { self.stop(.failure(Cut.slow)) } else { self.watch(n) } } }
+    private func stop(_ r: Result<Answer, Error>) {
+        if case .failure = r { dead = true; line.stateUpdateHandler = nil; line.cancel() }
+        guard !over else { return }; over = true; let e = end; end = nil; into = nil; part = nil; e?(r)
+    }
     private func read() {
-        line.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [self] d, _, done, e in
-            if over { return }
-            beat = .now()
-            if let d, !d.isEmpty { do { try take(d) } catch { stop(.failure(error)); return } }
-            if over { return }
+        line.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [weak self] d, _, done, e in
+            guard let self, !self.over else { return }
+            self.beat = .now()
+            if let d, !d.isEmpty { do { try self.take(d) } catch { self.stop(.failure(error)); return } }
+            if done { self.dead = true }
+            if self.over { return }
             if done || e != nil {
-                if headed, want < 0, !chunked { finish() } else { stop(.failure(e.map { Cut.broke("\($0)") } ?? Cut.broke("the line broke"))) }
+                if self.headed, self.want < 0, !self.chunked { self.finish() } else { self.stop(.failure(e.map { Cut.broke("\($0)") } ?? Cut.broke("the line broke"))) }
                 return
             }
-            read()
+            self.read()
         }
     }
-    private func finish() { stop(.success(Answer(code: code, head: head, body: body))) }
+    private func finish() { if head["connection"]?.lowercased() == "close" { dead = true }; stop(.success(Answer(code: code, head: head, body: body))) }
     private func take(_ d: Data) throws {
         if headed { try more(d); return }
         got.append(d)

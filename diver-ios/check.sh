@@ -12,6 +12,8 @@ xcrun simctl terminate "$D" com.yrs.diver; sleep 2
 xcrun simctl launch "$D" com.yrs.diver -many; wait_ many 40 GO; sleep 0.4; xcrun simctl launch "$D" com.apple.Preferences; sleep 25
 echo "songs on the phone after 25 s with Diver closed: $(ls "$C"/Documents/*.m4a | wc -l)" | tee build/closed.txt
 xcrun simctl terminate "$D" com.yrs.diver; sleep 1; xcrun simctl launch "$D" com.yrs.diver -again; wait_ again 40 END
+n0=$(ls "$C"/Documents/*.m4a | wc -l); xcrun simctl terminate "$D" com.yrs.diver; xcrun simctl openurl "$D" "diver://get?v=dQw4w9WgXcQ"; sleep 12; xcrun simctl io "$D" screenshot build/given.png
+echo "songs before and after a link from another app: $n0 $(ls "$C"/Documents/*.m4a | wc -l)" | tee build/given.txt; xcrun simctl spawn "$D" pluginkit -m -v 2>/dev/null | grep -i diver | tee -a build/given.txt
 xcrun simctl terminate "$D" com.yrs.diver; xcrun simctl spawn "$D" launchctl list > /dev/null 2>&1; xcrun simctl io "$D" screenshot build/icon.png
 for n in first many again; do echo "== $n"; cat "$C/tmp/$n.txt"; done | tee build/tests.txt
 cp "$C"/tmp/*.png build/; mkdir -p build/songs; cp "$C/Documents/Rick Astley - Song 0.m4a" build/songs/; cp ~/Library/Logs/DiagnosticReports/Diver* build/ 2>/dev/null

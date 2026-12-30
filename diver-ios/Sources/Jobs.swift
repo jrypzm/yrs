@@ -48,18 +48,29 @@ final class Jobs {
     private static let book = home.appendingPathComponent("songs.json")
     static func small(_ id: String) -> URL { home.appendingPathComponent(id + ".jpg") }
     private static func large(_ id: String) -> URL { fm.temporaryDirectory.appendingPathComponent(id + ".cover") }
+    /// Where a song grows. What has come of a long one is kept, so it goes on from there another time.
+    private static func raw(_ id: String) -> URL { home.appendingPathComponent(id + ".part") }
+    private static func drop(_ id: String) { for f in [raw(id), raw(id).appendingPathExtension("map"), large(id)] { try? fm.removeItem(at: f) } }
 
     // MARK: remembering
 
-    private struct Line: Codable { let song: Song, file: String, shown: Bool }
+    /// Songs the share button fetched while nobody was here.
+    private func collect() {
+        for n in ((try? Jobs.fm.contentsOfDirectory(atPath: Jobs.home.path)) ?? []).filter({ $0.hasPrefix("in-") }).sorted() {
+            let u = Jobs.home.appendingPathComponent(n); defer { try? Jobs.fm.removeItem(at: u) }
+            guard let d = try? Data(contentsOf: u), let l = try? JSONDecoder().decode(Bring.Line.self, from: d), Jobs.fm.fileExists(atPath: Jobs.folder.appendingPathComponent(l.file).path) else { continue }
+            all.removeAll { $0.song.id == l.song.id && $0.work == nil }; let j = Job(l.song); j.file = l.file; j.state = .done; all.insert(j, at: 0)
+        }
+    }
     init() {
-        for l in (try? JSONDecoder().decode([Line].self, from: Data(contentsOf: Jobs.book))) ?? [] {
+        for l in (try? JSONDecoder().decode([Bring.Line].self, from: Data(contentsOf: Jobs.book))) ?? [] {
             let j = Job(l.song); j.file = l.file; j.shown = l.shown
             if !l.file.isEmpty { guard Jobs.fm.fileExists(atPath: Jobs.folder.appendingPathComponent(l.file).path) else { try? Jobs.fm.removeItem(at: Jobs.small(l.song.id)); continue }; j.state = .done }
             all.append(j)
         }
+        collect()
     }
-    private func write() { try? JSONEncoder().encode(all.map { Line(song: $0.song, file: $0.file, shown: $0.shown) }).write(to: Jobs.book, options: .atomic) }
+    private func write() { try? JSONEncoder().encode(all.map { Bring.Line(song: $0.song, file: $0.file, shown: $0.shown) }).write(to: Jobs.book, options: .atomic) }
     private func tell(_ list: Bool = false) { if list { write() }; NotificationCenter.default.post(name: list ? Jobs.listed : Jobs.changed, object: nil) }
     func job(_ id: String) -> Job? { all.first { $0.song.id == id } }
 
@@ -67,7 +78,7 @@ final class Jobs {
     func wake() { pump(); tell() }
     func left() { away = true; if going > 0 { awake.stay() } }
     /// Open again: whatever went wrong while nobody was looking gets another chance by itself.
-    func back() { away = false; awake.sleep(); for j in all where j.alone { j.alone = false; if case .wrong = j.state { j.state = .wait } }; pump(); tell() }
+    func back() { away = false; awake.sleep(); for j in all where j.alone { j.alone = false; if case .wrong = j.state { j.state = .wait } }; collect(); pump(); tell(true) }
 
     // MARK: what a finger can do
 
@@ -84,7 +95,7 @@ final class Jobs {
         guard let j = job(id) else { return }
         j.work?.cancel(); all.removeAll { $0 === j }
         if !j.file.isEmpty { try? Jobs.fm.removeItem(at: Jobs.folder.appendingPathComponent(j.file)) }
-        try? Jobs.fm.removeItem(at: Jobs.small(id)); tell(true); pump()
+        try? Jobs.fm.removeItem(at: Jobs.small(id)); if j.work == nil { Jobs.drop(id) }; tell(true); pump()
     }
     /// The list only. Every song stays on the phone.
     func clear() { for j in all where j.state == .done { j.shown = false }; tell(true) }
@@ -97,17 +108,17 @@ final class Jobs {
         if going == 0 { awake.sleep() }
     }
     private func bring(_ j: Job) {
-        let x = j.song, raw = Jobs.fm.temporaryDirectory.appendingPathComponent(x.id + ".part"); j.state = .load; j.part = 0; tell()
+        let x = j.song, raw = Jobs.raw(x.id); j.state = .load; j.part = 0; tell()
         Task { await cover(x) }
         j.work = Task { @MainActor in
             var wrong: String?
             do {
-                let g = try await Tube.fetch(x.id, to: raw) { p in DispatchQueue.main.async { if p > j.part { j.part = min(p, 1); self.tell() } } }
+                let g = try await Tube.fetch(x.id, to: raw, size: { n in DispatchQueue.main.async { j.size = n } }) { p in DispatchQueue.main.async { if p > j.part { j.part = min(p, 1); self.tell() } } }
                 j.part = 1; j.size = g.size; j.t.link = g.link; j.t.load = g.load; j.road = g.road.rawValue; tell(); let t = Date()
                 let f = await finish(x, raw); try Task.checkCancellation()
                 if let f { j.t.make = Date().timeIntervalSince(t); j.file = f; j.state = .done } else { wrong = "The song came broken" }
             } catch is CancellationError {} catch let e as Wire.Cut { if case .noRoad = e { wrong = "No internet" } else { wrong = "The line keeps breaking" } } catch { wrong = error.localizedDescription }
-            try? Jobs.fm.removeItem(at: raw); j.work = nil
+            j.work = nil; if wrong == nil || job(x.id) !== j || !Jobs.fm.fileExists(atPath: raw.appendingPathExtension("map").path) { Jobs.drop(x.id) }
             guard job(x.id) === j else { if !j.file.isEmpty { try? Jobs.fm.removeItem(at: Jobs.folder.appendingPathComponent(j.file)) }; pump(); return }
             if let wrong { j.alone = away; j.state = .wrong(wrong) }
             write(); pump(); tell()
@@ -116,34 +127,11 @@ final class Jobs {
     /// Cover and names go in, and the song goes to its place. Its file's name, or nothing if the song was broken.
     private func finish(_ x: Song, _ raw: URL) async -> String? {
         let big = await cover(x)
-        return await Task.detached(priority: .userInitiated) { () -> String? in
-            let c = Jobs.square(big), half = Jobs.fm.temporaryDirectory.appendingPathComponent(x.id + ".m4a"); var name = x.file + ".m4a", n = 2
-            defer { for f in [half, Jobs.large(x.id)] { try? Jobs.fm.removeItem(at: f) } }
-            do {
-                try Box.finish(raw, half, Tags(name: x.name, artist: x.artist, album: x.album, cover: c)); Jobs.lock.lock(); defer { Jobs.lock.unlock() }
-                while Jobs.fm.fileExists(atPath: Jobs.folder.appendingPathComponent(name).path) { name = "\(x.file) \(n).m4a"; n += 1 }
-                try Jobs.fm.moveItem(at: half, to: Jobs.folder.appendingPathComponent(name))
-            } catch { return nil }
-            if let c, let i = UIImage(data: c)?.preparingThumbnail(of: CGSize(width: 168, height: 168)) { try? i.jpegData(compressionQuality: 0.85)?.write(to: Jobs.small(x.id)) }
-            return name
-        }.value
+        return await Task.detached(priority: .userInitiated) { Bring.finish(x, raw, big, Jobs.folder, Jobs.small(x.id)) }.value
     }
-    private static let lock = NSLock()
     @discardableResult private func cover(_ s: Song) async -> Data? {
         if let d = try? Data(contentsOf: Jobs.large(s.id)), d.count > 500 { return d }
-        // not every video has the large picture; the small one always is there
-        var found: Data?
-        for u in [s.cover(1200), s.cover(300)] {
-            guard found == nil, let u else { continue }
-            let d = try? await Tube.sure { () async throws -> Data in let (d, a) = try await Tube.line.data(from: u); return (a as? HTTPURLResponse)?.statusCode == 200 ? d : Data() }
-            if let d, d.count > 500 { found = d }
-        }
-        guard let d = found else { return nil }
+        guard let d = await Bring.cover(s) else { return nil }
         try? d.write(to: Jobs.large(s.id)); return d
-    }
-    /// A video's picture is wide; a cover is square.
-    private static func square(_ d: Data?) -> Data? {
-        guard let d, let i = UIImage(data: d), let c = i.cgImage, abs(c.width - c.height) > 2 else { return d }
-        let n = min(c.width, c.height); return c.cropping(to: CGRect(x: (c.width - n) / 2, y: (c.height - n) / 2, width: n, height: n)).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.92) } ?? d
     }
 }

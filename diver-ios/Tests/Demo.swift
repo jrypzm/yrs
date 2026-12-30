@@ -1,5 +1,6 @@
 // Only in the copy for the simulator: uses Diver as a finger would, looks at what came, and writes down how it went.
 import AVFoundation
+import CryptoKit
 import UIKit
 enum Demo {
     static var log = "", right = 0, wrong = 0
@@ -60,6 +61,26 @@ enum Demo {
         }
         // one YouTube doesn't give
         Jobs.shared.get(Song(id: "aaaaaaaaaaa", name: "No such song", artist: "Nobody")); ok(await until(25) { if case .wrong = Jobs.shared.job("aaaaaaaaaaa")?.state { return true }; return false }, "a song that isn't there says so: \(row(0, s).who.text ?? "")"); shot("9-wrong", s); Jobs.shared.delete("aaaaaaaaaaa")
+        // a long one: large, in pieces, stopped in the middle, and gone on with
+        if let big = Tube.largest {
+            func sum(_ u: URL) -> String { (try? Data(contentsOf: u, options: .mappedIfSafe)).map { SHA256.hash(data: $0).prefix(6).map { String(format: "%02x", $0) }.joined() } ?? "-" }
+            let a = FileManager.default.temporaryDirectory.appendingPathComponent("a.part"), b = FileManager.default.temporaryDirectory.appendingPathComponent("b.part"), map = a.appendingPathExtension("map"); var seen = 0.0
+            Tube.pretend("LONG0000001", big); t = Date(); let whole = try? await Tube.fetch("LONG0000001", to: b) { _ in }; let took = Date().timeIntervalSince(t); ok(whole?.size == big.size, String(format: "%.1f MB in %.2f s", Double(big.size) / 1048576, took))
+            Tube.pretend("LONG0000001", big); let half = Task { try? await Tube.fetch("LONG0000001", to: a) { p in DispatchQueue.main.async { seen = p } } }; _ = await until(20) { seen > 0.35 }; half.cancel(); _ = await half.value
+            let kept = FileManager.default.fileExists(atPath: map.path), at = seen; var first = -1.0; Tube.pretend("LONG0000001", big); let rest = try? await Tube.fetch("LONG0000001", to: a) { p in if first < 0 { first = p } }
+            ok(rest != nil && sum(a) == sum(b), String(format: "stopped at %.0f%% (kept %d), went on at %.0f%%, the very same bytes %@", at * 100, kept ? 1 : 0, first * 100, sum(a))); ok(!FileManager.default.fileExists(atPath: map.path), "and tidied up")
+            for f in [a, b] { try? FileManager.default.removeItem(at: f) }
+            var x = rick; x.id = "LONG0000002"; x.name = "A long one"; x.secs = 36000; Tube.pretend(x.id, big); t = Date(); Jobs.shared.get(x); _ = await until(20) { (Jobs.shared.job(x.id)?.part ?? 0) > 0.15 }; shot("9b-long", s); say("   says: \(row(0, s).who.text ?? "-")")
+            _ = await until(40) { Jobs.shared.going == 0 }; ok(Jobs.shared.job(x.id)?.state == .done, String(format: "a long one there after %.2f s, tags %.2f s", Date().timeIntervalSince(t), Jobs.shared.job(x.id)?.t.make ?? 0))
+            if let f = Jobs.shared.job(x.id)?.file { let v = AVURLAsset(url: Jobs.folder.appendingPathComponent(f)); ok(abs(v.duration.seconds - 212) < 3 && v.commonMetadata.contains { $0.commonKey == .commonKeyArtwork }, String(format: "put together where it lay: %.1f s, with its cover", v.duration.seconds)) }; Jobs.shared.delete(x.id)
+        } else { ok(false, "nothing long to try") }
+        // shared from another app
+        do {
+            let c = ShareViewController(); c.text = "Look at this! https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share"; c.den = URL(fileURLWithPath: NSHomeDirectory()); var how = ""; c.ended = { how = $0 }
+            t = Date(); s.addChild(c); c.view.frame = s.view.bounds; s.view.addSubview(c.view); c.beginAppearanceTransition(true, animated: false); c.endAppearanceTransition(); c.didMove(toParent: s); await nap(0.55); shot("9c-share", s); _ = await until(30) { !c.tick.isHidden }; await nap(0.25); shot("9d-shared", s); let took = Date().timeIntervalSince(t); _ = await until(5) { !how.isEmpty }
+            ok(how == "saved" && files.count == 1, String(format: "shared from another app: %@ in %.2f s, %@", how, took, files.first ?? "-")); c.view.removeFromSuperview(); c.removeFromParent()
+            Jobs.shared.back(); await nap(0.3); ok(Jobs.shared.job(rick.id)?.state == .done && s.shown.count == 1, "and Diver knows it when it opens"); Jobs.shared.delete(rick.id); ok(files.isEmpty, "and can delete it")
+        }
         // ten at once
         guard let l = Tube.ready(rick.id) else { ok(false, "no link"); return }
         t = Date(); for n in 0 ..< 10 { var x = rick; x.id = "TEST000000\(n)"; x.name = "Song \(n)"; x.art = ""; Tube.pretend(x.id, l); Jobs.shared.get(x) }
@@ -85,5 +106,7 @@ enum Demo {
         }
         say("GO"); _ = await until(60) { Jobs.shared.all.count > 12 && Jobs.shared.going == 0 }; ok(Jobs.shared.all.count > 12 && Jobs.shared.going == 0, "all twelve there"); ok(files.count == 22, "\(files.count) files, \(Jobs.shared.all.filter { if case .wrong = $0.state { return true }; return false }.count) wrong, app \(UIApplication.shared.applicationState == .background ? "closed" : "open")")
     }
-    @MainActor static func again(_ s: Screen) async { ok(files.count == 22, "\(files.count) songs on the phone"); ok(Jobs.shared.going == 0 && s.shown.count == 13, "\(s.shown.count) in the list, \(Jobs.shared.going) on their way"); shot("1", s) }
+    @MainActor static func again(_ s: Screen) async {
+        if CommandLine.arguments.contains("-given") { return }
+        ok(files.count == 22, "\(files.count) songs on the phone"); ok(Jobs.shared.going == 0 && s.shown.count == 13, "\(s.shown.count) in the list, \(Jobs.shared.going) on their way"); shot("1", s) }
 }

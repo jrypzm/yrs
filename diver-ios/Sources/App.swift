@@ -13,6 +13,11 @@ import UIKit
         #endif
         return true
     }
+    /// Shared from another app: diver://get?v=…, and it downloads by itself.
+    func application(_ a: UIApplication, open u: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        guard let id = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "v" })?.value, id.count == 11 else { return false }
+        (window?.rootViewController as? Screen)?.given(id); return true
+    }
     func applicationDidEnterBackground(_ a: UIApplication) { Jobs.shared.left() }
     func applicationWillEnterForeground(_ a: UIApplication) { Jobs.shared.back() }
 }
@@ -37,7 +42,7 @@ final class Screen: UIViewController, UITableViewDataSource, UITableViewDelegate
         super.viewDidLoad(); view.backgroundColor = .black
         word.contentMode = .scaleAspectFit; word.isAccessibilityElement = true; word.accessibilityLabel = "Diver"
         bar.backgroundColor = UIColor(red: 0.067, green: 0.078, blue: 0.094, alpha: 1); bar.layer.cornerRadius = 14; bar.layer.cornerCurve = .continuous
-        field.attributedPlaceholder = NSAttributedString(string: "Search anything, or paste a link", attributes: [.foregroundColor: UIColor(red: 0.44, green: 0.46, blue: 0.50, alpha: 1), .font: Look.font(18)])
+        field.attributedPlaceholder = NSAttributedString(string: "Search or paste a link", attributes: [.foregroundColor: UIColor(red: 0.44, green: 0.46, blue: 0.50, alpha: 1), .font: Look.font(18)])
         field.font = Look.font(18, "Medium"); field.textColor = .white; field.tintColor = Look.blue; field.returnKeyType = .search; field.autocorrectionType = .no; field.autocapitalizationType = .none; field.spellCheckingType = .no; field.keyboardAppearance = .dark; field.delegate = self
         field.addTarget(self, action: #selector(typed), for: .editingChanged); field.addTarget(self, action: #selector(turned), for: [.editingDidBegin, .editingDidEnd])
         cross.setImage(Screen.mark(20) { $0.move(to: CGPoint(x: 4, y: 4)); $0.addLine(to: CGPoint(x: 16, y: 16)); $0.move(to: CGPoint(x: 16, y: 4)); $0.addLine(to: CGPoint(x: 4, y: 16)) }, for: .normal); cross.tintColor = Look.grey; cross.accessibilityLabel = "Clear the search"; cross.isHidden = true; cross.addTarget(self, action: #selector(home), for: .touchUpInside)
@@ -69,7 +74,7 @@ final class Screen: UIViewController, UITableViewDataSource, UITableViewDelegate
     func fill() { open = nil; shown = searching ? found : Jobs.shared.list.map { $0.song }; table.reloadData(); tell() }
     private func tell() {
         let n = Jobs.shared.going; cross.isHidden = (field.text ?? "").isEmpty
-        say.text = n > 0 ? "Downloading \(n)" : searching ? note ?? (found.isEmpty ? "Searching" : "Tap to download") : Jobs.shared.list.isEmpty ? "" : "Latest"
+        say.text = n > 0 ? "Downloading \(n)" : searching ? note ?? (found.isEmpty ? "Searching" : "Tap to download") : note ?? (Jobs.shared.list.isEmpty ? "" : "Latest")
         clear.isHidden = searching || !Jobs.shared.list.contains { $0.state == .done }
     }
     @objc private func moved() { for c in table.visibleCells { (c as? Row)?.look(true) }; tell() }
@@ -93,8 +98,8 @@ final class Screen: UIViewController, UITableViewDataSource, UITableViewDelegate
                 let a: [Song]; if let id = Tube.number(q) { a = [try await Tube.known(id)] } else { a = try await Tube.search(q) }
                 if Task.isCancelled { return }
                 found = a; note = a.isEmpty ? "Nothing found" : nil; fill(); if !a.isEmpty { table.setContentOffset(.zero, animated: false) }
-                // the link of the first two is fetched now, so a tap on them begins at once
-                for s in a.prefix(2) where Tube.ready(s.id) == nil && Jobs.shared.job(s.id) == nil { if Task.isCancelled { return }; _ = try? await Tube.link(s.id, quick: true) }
+                // the links of the first four are fetched now, so a tap on them begins at once
+                await withTaskGroup(of: Void.self) { g in for s in a.prefix(4) where Tube.ready(s.id) == nil && Jobs.shared.job(s.id) == nil { g.addTask { _ = try? await Tube.link(s.id, quick: true) } } }
             } catch {
                 if Task.isCancelled { return }
                 note = (error as? URLError)?.code == .notConnectedToInternet ? "No internet" : error is URLError ? "YouTube didn’t answer, try again" : error.localizedDescription; found = []; fill()
@@ -114,6 +119,14 @@ final class Screen: UIViewController, UITableViewDataSource, UITableViewDelegate
         if open != nil { shut(); return }
         let s = shown[i.row], j = Jobs.shared.job(s.id); if let j, j.state == .done, j.shown || !searching { return }; if let j, j.state == .wait || j.state == .load { return }
         Look.knock(); Jobs.shared.get(s)
+    }
+    /// A finger touches a song: its link is asked for before the finger is lifted.
+    func tableView(_ t: UITableView, didHighlightRowAt i: IndexPath) { let s = shown[i.row]; if Tube.ready(s.id) == nil, Jobs.shared.job(s.id) == nil { Task { _ = try? await Tube.link(s.id, quick: true) } } }
+    /// Shared from another app.
+    func given(_ id: String) {
+        home(); if let j = Jobs.shared.job(id) { Jobs.shared.get(j.song); return }
+        note = "One moment"; tell()
+        Task { @MainActor in do { let s = try await Tube.known(id); note = nil; Jobs.shared.get(s); fill() } catch { note = error is Tube.Trouble ? error.localizedDescription : "No internet"; tell() } }
     }
     func scrollViewWillBeginDragging(_ s: UIScrollView) { shut() }
     private func shut() { guard open != nil else { return }; open = nil; for c in table.visibleCells { (c as? Row)?.ask(false, true) } }

@@ -23,15 +23,6 @@ final class Row: UITableViewCell {
     // MARK: covers
 
     private static let kept: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 120; return c }()
-    /// The same cover under water: blue, and only every other line of it.
-    private static func sunk(_ i: UIImage) -> UIImage {
-        let n: CGFloat = 56, r = CGRect(x: 0, y: 0, width: n, height: n), f = UIGraphicsImageRendererFormat.default(); f.opaque = true
-        return UIGraphicsImageRenderer(size: r.size, format: f).image { c in
-            i.draw(in: r); let g = c.cgContext; g.setBlendMode(.multiply)
-            let s = CGColorSpaceCreateDeviceRGB(); g.drawLinearGradient(CGGradient(colorsSpace: s, colors: [UIColor(red: 0.09, green: 0.66, blue: 1, alpha: 1).cgColor, UIColor(red: 0.04, green: 0.24, blue: 0.94, alpha: 1).cgColor] as CFArray, locations: [0, 1])!, start: .zero, end: CGPoint(x: 0, y: n), options: [])
-            g.setBlendMode(.normal); g.setFillColor(UIColor.black.cgColor); var y: CGFloat = 5; while y < n { g.fill(CGRect(x: 0, y: y, width: n, height: 3)); y += 8 }
-        }
-    }
     private func fill() {
         guard let s = song else { return }
         name.text = s.name; loading?.cancel(); art.image = Row.kept.object(forKey: s.id as NSString); wet.image = nil; part = 0; under = false; look(false)
@@ -39,7 +30,7 @@ final class Row: UITableViewCell {
         loading = Task { @MainActor [weak self] in
             var d = try? Data(contentsOf: Jobs.small(s.id)); if d == nil, let u = s.cover(168) { d = try? await Tube.sure { try await Tube.line.data(from: u).0 } }
             guard !Task.isCancelled, let d, let i = await UIImage(data: d)?.byPreparingForDisplay(), let self, self.song?.id == s.id else { return }
-            Row.kept.setObject(i, forKey: s.id as NSString); self.art.image = i; if self.under { self.wet.image = Row.sunk(i) }
+            Row.kept.setObject(i, forKey: s.id as NSString); self.art.image = i; if self.under { self.wet.image = Bring.sunk(i) }
         }
     }
 
@@ -51,7 +42,7 @@ final class Row: UITableViewCell {
         if let j = Jobs.shared.job(s.id) {
             switch j.state {
             case .wait: line = "Waiting"; right = ""; deep = true; dim = true
-            case .load: line = "Downloading"; now = CGFloat(j.part); right = "\(Int(j.part * 100))%"; c = Look.blue; deep = true
+            case .load: line = j.size > 12 << 20 ? "\(Int(j.part * Double(j.size) / 1048576)) of \(j.size >> 20) MB" : "Downloading"; now = CGFloat(j.part); right = "\(Int(j.part * 100))%"; c = Look.blue; deep = true
             case .done: right = ""; here = true; now = 1
             case .wrong(let e): line = e + ". Tap to try again"; right = ""; long = true
             }
@@ -61,7 +52,7 @@ final class Row: UITableViewCell {
         CATransaction.begin(); CATransaction.setDisableActions(true); tick.isHidden = !here || asked; CATransaction.commit()
         accessibilityElements = [name, who, side, del]
         let rise = moving && under && window != nil
-        if deep || (rise && here) { if wet.image == nil, let i = art.image { wet.image = Row.sunk(i) } }
+        if deep || (rise && here) { if wet.image == nil, let i = art.image { wet.image = Bring.sunk(i) } }
         if deep, !under { part = 0; under = true; sea.frame = CGRect(x: 0, y: 0, width: 56, height: 56); wet.frame = sea.bounds }
         art.alpha = dim ? 0.6 : 1; sea.isHidden = !under
         guard under else { return }

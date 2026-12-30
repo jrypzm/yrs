@@ -24,17 +24,29 @@ enum Box {
         return a
     }
 
-    /// `from` is the file as it came, `to` the finished song.
+    /// `from` is the file as it came, `to` the finished song. A long one isn't copied: the pieces stay where they are, their little tables are
+    /// crossed out, and the one table for all of them is written behind. Ten hours of sound take no more time or room than that.
     static func finish(_ from: URL, _ to: URL, _ tags: Tags) throws {
         let d = try Data(contentsOf: from, options: .mappedIfSafe)
-        let top = try parts(d, 0, d.count)
+        let top = try parts(d, 0, d.count), stay = d.count > 24 << 20
         guard let moov = top.first(where: { $0.kind == "moov" }) else { throw Broken(what: "no table") }
         let inside = try parts(d, moov.body, moov.end)
         guard let mvhd = inside.first(where: { $0.kind == "mvhd" }), let trak = inside.first(where: { $0.kind == "trak" }) else { throw Broken(what: "no sound in it") }
         let moofs = top.filter { $0.kind == "moof" }
         try? FileManager.default.removeItem(at: to)
-        guard FileManager.default.createFile(atPath: to.path, contents: nil) else { throw Broken(what: "can't write") }
-        let out = try FileHandle(forWritingTo: to); defer { try? out.close() }
+        /// The long way: whatever isn't sound is crossed out, and the table goes behind it.
+        func behind(_ m: Data) throws {
+            let h = try FileHandle(forUpdating: from), free = Data("free".utf8)
+            for x in top where ["moov", "moof", "sidx", "styp", "emsg", "prft"].contains(x.kind) { try h.seek(toOffset: UInt64(x.start + 4)); try h.write(contentsOf: free) }
+            try h.seekToEnd(); try h.write(contentsOf: m); try h.close(); try FileManager.default.moveItem(at: from, to: to)
+        }
+        if stay, moofs.isEmpty {
+            var m = Data(); for x in inside where x.kind != "udta" { m.append(d.cut(x.start, x.end)) }
+            m.append(udta(tags)); try behind(box("moov", m)); return
+        }
+        var out: FileHandle!
+        if !stay { guard FileManager.default.createFile(atPath: to.path, contents: nil) else { throw Broken(what: "can't write") }; out = try FileHandle(forWritingTo: to) }
+        defer { try? out?.close() }
 
         if moofs.isEmpty {
             // already in one piece: the same file, its table moved to the end with the names in it
@@ -90,17 +102,22 @@ enum Box {
         let clock = Double(d.u32(mdhd.body + (d[d.startIndex + mdhd.body] == 1 ? 20 : 12))), film = Double(d.u32(mvhd.body + (d[d.startIndex + mvhd.body] == 1 ? 20 : 12)))
         let ftyp = box("ftyp", Data("M4A ".utf8) + be(0x200) + Data("M4A mp42isom".utf8))
         let sound = sizes.reduce(0, +), each = 43                                          // about a second in every chunk, so a player finds any place fast
+        // where every second begins, and how many frames it has: one behind the other in a new file, or wherever its piece lies in the old one
+        var seconds: [(at: Int, n: Int)] = [], k = 0, r = 0, at = stay ? runs[0].0 : 0
+        while k < sizes.count {
+            if stay, at >= runs[r].1, r + 1 < runs.count { r += 1; at = runs[r].0 }
+            let first = at, end = min(k + each, sizes.count); var n = 0
+            while k < end, !stay || at < runs[r].1 { at += sizes[k]; k += 1; n += 1 }
+            if n == 0 { throw Broken(what: "a cut list") }
+            seconds.append((first, n))
+        }
 
         func table(_ first: Int) -> Data {
-            var stts = be(0) + be(UInt32(lengths.count)); for e in lengths { stts += be(UInt32(e.n)) + be(UInt32(e.l)) }
-            var stsz = be(0) + be(0) + be(UInt32(sizes.count)); stsz.reserveCapacity(sizes.count * 4 + 12); for s in sizes { stsz += be(UInt32(s)) }
-            var stco = Data(), at = first, k = 0, chunks: UInt32 = 0
-            while k < sizes.count { stco += be(UInt32(at)); chunks += 1; let e = min(k + each, sizes.count); while k < e { at += sizes[k]; k += 1 } }
-            let left = sizes.count % each, full = sizes.count / each
-            var stsc = be(0) + be(UInt32((full > 0 ? 1 : 0) + (left > 0 ? 1 : 0)))
-            if full > 0 { stsc += be(1) + be(UInt32(each)) + be(1) }
-            if left > 0 { stsc += be(UInt32(full + 1)) + be(UInt32(left)) + be(1) }
-            let s = d.cut(stsd.start, stsd.end) + box("stts", stts) + box("stsc", stsc) + box("stsz", stsz) + box("stco", be(0) + be(chunks) + stco)
+            var stts = List(0, lengths.count); for e in lengths { stts.add(e.n); stts.add(e.l) }
+            var stsz = List(0, 0, sizes.count); stsz.b.reserveCapacity(sizes.count * 4 + 12); for s in sizes { stsz.add(s) }
+            var stco = List(0, seconds.count), stsc = List(), lines = 0, last = -1; stco.b.reserveCapacity(seconds.count * 4 + 8)
+            for (i, c) in seconds.enumerated() { stco.add(c.at + first); if c.n != last { stsc.add(i + 1); stsc.add(c.n); stsc.add(1); lines += 1; last = c.n } }
+            let s = d.cut(stsd.start, stsd.end) + box("stts", stts.data) + box("stsc", List(0, lines).data + stsc.data) + box("stsz", stsz.data) + box("stco", stco.data)
             var mi = Data(); for x in n { mi += x.kind == "stbl" ? box("stbl", s) : d.cut(x.start, x.end) }
             var md = Data(); for x in m { md += x.kind == "minf" ? box("minf", mi) : x.kind == "mdhd" ? timed(d.cut(x.start, x.end), 16, 24, UInt64(whole)) : d.cut(x.start, x.end) }
             let long = UInt64((Double(whole) / clock * film).rounded())
@@ -108,12 +125,15 @@ enum Box {
             for x in t where x.kind != "udta" { tr += x.kind == "mdia" ? box("mdia", md) : x.kind == "tkhd" ? timed(d.cut(x.start, x.end), 20, 28, long) : x.kind == "edts" ? edit(d, x, long, clock, film) : d.cut(x.start, x.end) }
             return box("moov", timed(d.cut(mvhd.start, mvhd.end), 16, 24, long) + box("trak", tr) + udta(tags))
         }
+        if stay { try behind(table(0)); return }
         let size0 = table(0).count
         out.write(ftyp); out.write(table(ftyp.count + size0 + 8)); out.write(be(UInt32(sound + 8)) + Data("mdat".utf8))
         // a megabyte at a time, so an hour-long mix takes no more memory than a song
         for r in runs { var p = r.0; while p < r.1 { let e = min(p + 1 << 20, r.1); autorelease { out.write(d.cut(p, e)) }; p = e } }
     }
 
+    /// Numbers in a row, the way the file wants them; quick, for there may be more than a million.
+    private struct List { var b: [UInt8] = []; init(_ v: Int...) { for x in v { add(x) } }; mutating func add(_ v: Int) { let u = UInt32(truncatingIfNeeded: v); b.append(UInt8(u >> 24)); b.append(UInt8(u >> 16 & 255)); b.append(UInt8(u >> 8 & 255)); b.append(UInt8(u & 255)) }; var data: Data { Data(b) } }
     /// The length in a header, at one place in its short kind and at another in its long kind.
     private static func timed(_ h: Data, _ short: Int, _ long: Int, _ v: UInt64) -> Data {
         var h = h

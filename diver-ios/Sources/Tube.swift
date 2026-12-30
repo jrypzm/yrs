@@ -137,7 +137,7 @@ enum Tube {
     static func ready(_ id: String) -> Link? { lock.lock(); defer { lock.unlock() }; return kept[id].flatMap { $0.good ? $0 : nil } }
     static func forget(_ id: String) { keep(id, nil) }
     #if DEMO
-    static var trouble: [String] = []
+    static var trouble: [String] = [], largest: Link?
     /// The same link under another number: many songs for the tests, though YouTube gives test machines only one.
     static func pretend(_ id: String, _ l: Link) { keep(id, l) }
     #endif
@@ -156,13 +156,13 @@ enum Tube {
     struct Got { var size = 0, link = 0.0, load = 0.0, road = Road.any }
 
     /// The whole song into a file. Link and song always go the same way; if YouTube still says no, the other way, then another face.
-    static func fetch(_ id: String, to file: URL, part: @escaping (Double) -> Void) async throws -> Got {
+    static func fetch(_ id: String, to file: URL, size: @escaping (Int) -> Void = { _ in }, part: @escaping (Double) -> Void) async throws -> Got {
         var got = Got(), notes: [String] = [], tried = Set<String>(), last: Error = Trouble.nothing; let t0 = Date()
         func take(_ l: Link) async throws -> Bool {
             tried.insert("\(l.face)\(l.road)"); got.link = Date().timeIntervalSince(t0)
             // a song with an advert before it is given out only when the advert could be over
             let wait = l.from - Date().timeIntervalSince1970; if wait > 0 { try await Task.sleep(nanoseconds: UInt64(min(wait, 40) * 1e9)) }
-            let t = Date(), code = try await load(l, file, part)
+            size(l.size); let t = Date(), code = try await load(l, file, part)
             if code == 200 || code == 206 { got.load = Date().timeIntervalSince(t); got.size = l.size; got.road = l.road; liked = l.road; return true }
             notes.append("\(l.road == .four ? "4" : l.road == .six ? "6" : "-")\("ABC".map(String.init)[l.face]) \(code)"); keep(id, nil); return false
         }
@@ -181,25 +181,64 @@ enum Tube {
         #if DEMO
         trouble.append("\(id): " + notes.joined(separator: ", "))
         #endif
-        if notes.contains(where: { $0.hasSuffix("403") }) { throw Trouble.shut(notes.prefix(6).joined(separator: ", ")) }
+        if notes.contains(where: { $0.last?.isNumber == true }) { throw Trouble.shut(notes.prefix(6).joined(separator: ", ")) }
         throw last
     }
-    /// A line that breaks in the middle goes on where it broke.
+    /// The song in pieces, several at a time. Asked for more than some eleven megabytes at once, YouTube slows down to a trickle, so no piece
+    /// is larger than four. What has come is written down: broken off, or closed, a long one goes on where it was.
     private static func load(_ l: Link, _ file: URL, _ part: @escaping (Double) -> Void) async throws -> Int {
-        FileManager.default.createFile(atPath: file.path, contents: nil); let h = try FileHandle(forWritingTo: file); defer { try? h.close() }
-        var have = 0, code = 0, breaks = 0
-        while have < l.size {
-            let from = have
-            do {
-                let a = try await Wire.send(URL(string: l.url)!, l.road, head: ["User-Agent": l.agent, "Range": "bytes=\(from)-\(l.size - 1)"], into: h) { part(Double(from + $0) / Double(l.size)) }
-                code = a.code; if code != 200 && code != 206 { return code }
-                have = Int(try h.offset()); if have < l.size { breaks += 1; if breaks > 4 { throw Wire.Cut.broke("the line broke") } }
-            } catch is CancellationError { throw CancellationError() } catch {
-                breaks += 1; have = Int((try? h.offset()) ?? 0); if breaks > 4 || have == 0 && breaks > 1 { throw error }
-                try await Task.sleep(nanoseconds: 400_000_000)
+        let fm = FileManager.default, map = file.appendingPathExtension("map"), lanes = busy > 2 ? 2 : l.size > 12 << 20 ? 6 : 4
+        let old = (try? JSONDecoder().decode(Map.self, from: Data(contentsOf: map))).flatMap { $0.size == l.size && fm.fileExists(atPath: file.path) ? $0 : nil }
+        let piece = old?.piece ?? min(max((l.size + lanes - 1) / lanes, 384 << 10), 4 << 20), n = (l.size + piece - 1) / piece
+        if old == nil { fm.createFile(atPath: file.path, contents: nil); try? fm.removeItem(at: map) }
+        if let free = (try? file.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage, free > 0, free < Int64(l.size) + 60 << 20 { throw Trouble.refused("Not enough room on the phone") }
+        let sheet = Sheet(Map(size: l.size, piece: piece, done: old?.done ?? []), n, l.size > 12 << 20 ? map : nil, part)
+        shift(1); defer { shift(-1) }
+        try await withThrowingTaskGroup(of: Void.self) { g in
+            for _ in 0 ..< min(lanes, n) {
+                g.addTask {
+                    let h = try FileHandle(forWritingTo: file); defer { try? h.close() }
+                    var u = URL(string: l.url)!, w = Wire(u.host ?? "", l.road), used = 0, breaks = 0; defer { w.hang() }
+                    while let k = sheet.next() {
+                        var have = 0; let from = k * piece, size = min(piece, l.size - from)
+                        while have < size {
+                            try Task.checkCancellation(); let was = have
+                            do {
+                                try h.seek(toOffset: UInt64(from + have)); used += 1
+                                let a = try await w.send(u, head: ["User-Agent": l.agent, "Range": "bytes=\(from + have)-\(from + size - 1)"], into: h) { sheet.came(k, was + $0) }
+                                if [301, 302, 303, 307, 308].contains(a.code), let t = a.head["location"], let v = URL(string: t, relativeTo: u)?.absoluteURL, v.scheme == "https", breaks < 6 { breaks += 1; u = v; w.hang(); w = Wire(u.host ?? "", l.road); continue }
+                                if a.code != 206 && a.code != 200 { sheet.no(a.code); return }
+                                have = Int(try h.offset()) - from; if have < size { throw Wire.Cut.broke("the line broke") }
+                            } catch is CancellationError { throw CancellationError() } catch {
+                                // go on where it broke, on a new line
+                                have = max(was, min(Int((try? h.offset()) ?? 0) - from, size)); if have > was { breaks = 0 }; breaks += 1; if breaks > 5 { throw error }
+                                w.hang(); w = Wire(u.host ?? "", l.road); try await Task.sleep(nanoseconds: UInt64(breaks) * 300_000_000)
+                            }
+                        }
+                        breaks = 0; sheet.finished(k)
+                    }
+                }
             }
+            try await g.waitForAll()
         }
-        return code
+        if sheet.code == 0 { try? fm.removeItem(at: map); return 206 }
+        return sheet.code
+    }
+    private static let few = NSLock(); private static var loads = 0
+    private static var busy: Int { few.lock(); defer { few.unlock() }; return loads }
+    private static func shift(_ n: Int) { few.lock(); loads += n; few.unlock() }
+    private struct Map: Codable { let size: Int, piece: Int; var done: Set<Int> }
+    /// Which pieces are there, which is next, and how much that is in all.
+    private final class Sheet {
+        private let lock = NSLock(), all: Int, file: URL?, part: (Double) -> Void; private var map: Map, given = 0, on: [Int: Int] = [:], said = 0.0; private(set) var code = 0
+        init(_ m: Map, _ n: Int, _ f: URL?, _ p: @escaping (Double) -> Void) { map = m; all = n; file = f; part = p }
+        private func size(_ k: Int) -> Int { min(map.piece, map.size - k * map.piece) }
+        func next() -> Int? { lock.lock(); defer { lock.unlock() }; if code != 0 { return nil }; while given < all, map.done.contains(given) { given += 1 }; if given >= all { return nil }; given += 1; return given - 1 }
+        func no(_ c: Int) { lock.lock(); code = c; lock.unlock() }
+        func came(_ k: Int, _ n: Int) {
+            lock.lock(); on[k] = n; let p = Double(map.done.reduce(0) { $0 + size($1) } + on.values.reduce(0, +)) / Double(map.size), tell = p - said > 0.004 || p >= 1; if tell { said = p }; lock.unlock(); if tell { part(p) }
+        }
+        func finished(_ k: Int) { lock.lock(); on[k] = nil; map.done.insert(k); if let file { try? JSONEncoder().encode(map).write(to: file) }; lock.unlock() }
     }
     private static func one(_ id: String, _ n: Int, _ w: Road, fresh: Bool) async throws -> (Link, Song) {
         let f = faces[n], v = try await visitor(fresh: fresh, w)
@@ -213,6 +252,10 @@ enum Tube {
         let all = (at(j, "streamingData", "adaptiveFormats") as? [Any] ?? []).filter { (at($0, "mimeType") as? String ?? "").hasPrefix("audio/mp4") && at($0, "url") is String && at($0, "isDrc") as? Bool != true && (at($0, "audioTrack") == nil || at($0, "audioTrack", "audioIsDefault") as? Bool == true) }
         guard let b = all.max(by: { rate($0) < rate($1) }), let u = at(b, "url") as? String, let size = Int(at(b, "contentLength") as? String ?? "") else { throw Trouble.nothing }
         let q = URLComponents(string: u)?.queryItems, now = Date().timeIntervalSince1970, till = q?.first { $0.name == "expire" }?.value.flatMap(Double.init) ?? now + 3600
+        #if DEMO
+        // the pictures of the only video test machines get are large enough to stand in for an hour of sound
+        if let v = (at(j, "streamingData", "adaptiveFormats") as? [Any] ?? []).filter({ (at($0, "mimeType") as? String ?? "").hasPrefix("video/mp4") && (Int(at($0, "contentLength") as? String ?? "") ?? 0) > 26 << 20 }).min(by: { Int(at($0, "contentLength") as! String)! < Int(at($1, "contentLength") as! String)! }), let vu = at(v, "url") as? String { largest = Link(url: vu, size: Int(at(v, "contentLength") as! String)!, rate: 0, till: now + 3600, agent: f.agent, road: w, from: now, face: n) }
+        #endif
         // the link itself says which address it was made for
         let ip = q?.first { $0.name == "ip" }?.value ?? "", road: Road = ip.contains(":") ? .six : ip.contains(".") ? .four : w
         let l = Link(url: u, size: size, rate: rate(b), till: till, agent: f.agent, road: road, from: now + adverts(j), face: n); keep(id, l)
