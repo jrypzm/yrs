@@ -22,11 +22,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: cd music && gradle assembleDebug assembleDebugAndroidTest -PABI_FILTERS=x86_64 --no-daemon -q
-      - run: |
-          git fetch -q --depth 1 origin 498fd6a4 2>/dev/null || git fetch -q --deepen 40
-          git worktree add -q /tmp/old $OLD && cd /tmp/old/music && gradle assembleDebug assembleDebugAndroidTest -PABI_FILTERS=x86_64 --no-daemon -q
-          mkdir -p $GITHUB_WORKSPACE/old; cp app/build/outputs/apk/debug/*.apk $GITHUB_WORKSPACE/old/old.apk; cp app/build/outputs/apk/androidTest/debug/*.apk $GITHUB_WORKSPACE/old/old-test.apk
-        env: { OLD: "498fd6a" }
+      - run: cd music && gradle assembleRelease -PABI_FILTERS=x86_64 --no-daemon -q
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -40,4 +36,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "film-${{ matrix.api }}", path: film/ }
-# run 1798628411
+# run 1798629264
