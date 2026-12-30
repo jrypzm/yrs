@@ -8,7 +8,7 @@ app() {   # sdk target dir flags sources...
     xcrun strip -x "$a/Diver" 2>/dev/null || true
     cp Info.plist "$a/Info.plist"; v=$(xcrun -sdk "$sdk" --show-sdk-version)
     plutil -insert DTPlatformName -string "$sdk" "$a/Info.plist"; plutil -insert DTSDKName -string "$sdk$v" "$a/Info.plist"; plutil -insert DTPlatformVersion -string "$v" "$a/Info.plist"
-    plutil -convert binary1 "$a/Info.plist"; cp Icons/*.png "$a/"; printf 'APPL????' > "$a/PkgInfo"
+    plutil -convert binary1 "$a/Info.plist"; cp Icons/*.png Pictures/*.jpg Fonts/*.ttf NOTICE "$a/"; printf 'APPL????' > "$a/PkgInfo"
     codesign -f -s - --timestamp=none "$a"
 }
 app iphoneos arm64-apple-ios15.0 build/Payload "" Sources/*.swift

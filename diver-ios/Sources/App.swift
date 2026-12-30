@@ -1,110 +1,130 @@
-// Diver, the test: one search bar, results, a tap downloads, and every song says how long it took.
+// Diver. One screen: the name, one bar, and the songs. A tap downloads.
+import AudioToolbox
 import UIKit
 
 @main final class App: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let w = UIWindow(frame: UIScreen.main.bounds); w.backgroundColor = .black; w.overrideUserInterfaceStyle = .dark; w.rootViewController = Screen(); w.makeKeyAndVisible(); window = w
+        let w = UIWindow(frame: UIScreen.main.bounds), s = Screen(); w.backgroundColor = .black; w.overrideUserInterfaceStyle = .dark; w.rootViewController = s; w.makeKeyAndVisible(); window = w
         Jobs.shared.wake()
         Task { _ = try? await Tube.visitor() }                  // so the first search doesn't have to
         #if DEMO
-        Demo.run(w.rootViewController as! Screen)
+        Demo.run(s)
         #endif
         return true
     }
-    func application(_ a: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler: @escaping () -> Void) { Jobs.shared.woken = completionHandler; Jobs.shared.wake() }
+    func applicationDidEnterBackground(_ a: UIApplication) { Jobs.shared.left() }
+    func applicationWillEnterForeground(_ a: UIApplication) { Jobs.shared.back() }
+    func application(_ a: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler: @escaping () -> Void) { Jobs.shared.woken = completionHandler }
 }
 
-let grey = UIColor(white: 0.55, alpha: 1), blue = UIColor(red: 0.56, green: 0.78, blue: 0.93, alpha: 1)
+enum Look {
+    static let grey = UIColor(red: 0.53, green: 0.56, blue: 0.60, alpha: 1), quiet = UIColor(red: 0.49, green: 0.52, blue: 0.56, alpha: 1), blue = UIColor(red: 0.17, green: 0.71, blue: 1, alpha: 1)
+    static func font(_ n: CGFloat, _ w: String = "Regular") -> UIFont { UIFont(name: "Inter-\(w)", size: n) ?? .systemFont(ofSize: n, weight: w == "Regular" ? .regular : w == "Medium" ? .medium : .semibold) }
+    /// The figures all equally wide, so a number that runs doesn't tremble.
+    static func figures(_ n: CGFloat) -> UIFont { UIFont(descriptor: font(n).fontDescriptor.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]]), size: n) }
+    /// The one small knock an iPhone 6s can give.
+    static func knock() { AudioServicesPlaySystemSound(1519) }
+}
 
 final class Screen: UIViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
-    let field = UITextField(), table = UITableView(), note = UILabel(), way = UISwitch(), wayText = UILabel()
-    var found: [Song] = [], asked = "", asking: Task<Void, Never>?
-    private var bottom: NSLayoutConstraint!
+    let word = UIImageView(image: UIImage(named: "word.jpg")), bar = UIView(), field = UITextField(), cross = UIButton(type: .custom), say = UILabel(), clear = UIButton(type: .custom), table = UITableView()
+    private(set) var found: [Song] = [], shown: [Song] = [], asked = ""
+    private var asking: Task<Void, Never>?, note: String?, open: String?
+    var searching: Bool { !asked.isEmpty }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = .black
-        field.attributedPlaceholder = NSAttributedString(string: "Song name, or paste a link", attributes: [.foregroundColor: UIColor(white: 0.45, alpha: 1)])
-        field.font = .systemFont(ofSize: 22, weight: .medium); field.textColor = .white; field.tintColor = blue; field.returnKeyType = .search; field.clearButtonMode = .always; field.autocorrectionType = .no; field.autocapitalizationType = .none
-        field.delegate = self; field.addTarget(self, action: #selector(typed), for: .editingChanged)
-        note.font = .systemFont(ofSize: 14); note.textColor = grey; note.numberOfLines = 0
-        wayText.font = .systemFont(ofSize: 14); wayText.textColor = grey; wayText.numberOfLines = 0; wayText.text = "Goes on while the app is closed"
-        way.isOn = true; way.onTintColor = blue; way.addTarget(self, action: #selector(turned), for: .valueChanged)
-        table.backgroundColor = .black; table.separatorStyle = .none; table.dataSource = self; table.delegate = self; table.rowHeight = 76; table.keyboardDismissMode = .onDrag; table.register(Row.self, forCellReuseIdentifier: "r")
-        let line = UIView(); line.backgroundColor = UIColor(white: 0.18, alpha: 1)
-        for v in [field, line, note, table, wayText, way] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
-        let g = view.safeAreaLayoutGuide; bottom = way.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -14)
-        NSLayoutConstraint.activate([
-            field.topAnchor.constraint(equalTo: g.topAnchor, constant: 14), field.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24), field.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18), field.heightAnchor.constraint(equalToConstant: 48),
-            line.topAnchor.constraint(equalTo: field.bottomAnchor), line.leadingAnchor.constraint(equalTo: field.leadingAnchor), line.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24), line.heightAnchor.constraint(equalToConstant: 1),
-            note.topAnchor.constraint(equalTo: line.bottomAnchor, constant: 10), note.leadingAnchor.constraint(equalTo: line.leadingAnchor), note.trailingAnchor.constraint(equalTo: line.trailingAnchor),
-            table.topAnchor.constraint(equalTo: note.bottomAnchor, constant: 8), table.leadingAnchor.constraint(equalTo: view.leadingAnchor), table.trailingAnchor.constraint(equalTo: view.trailingAnchor), table.bottomAnchor.constraint(equalTo: way.topAnchor, constant: -12),
-            wayText.leadingAnchor.constraint(equalTo: line.leadingAnchor), wayText.centerYAnchor.constraint(equalTo: way.centerYAnchor), wayText.trailingAnchor.constraint(lessThanOrEqualTo: way.leadingAnchor, constant: -12), way.trailingAnchor.constraint(equalTo: line.trailingAnchor), bottom,
-        ])
-        note.text = "Test version. Songs land in Files, On My iPhone, Diver."
-        NotificationCenter.default.addObserver(self, selector: #selector(moved), name: Jobs.changed, object: nil)
+        word.contentMode = .scaleAspectFit; word.isAccessibilityElement = true; word.accessibilityLabel = "Diver"
+        bar.backgroundColor = UIColor(red: 0.067, green: 0.078, blue: 0.094, alpha: 1); bar.layer.cornerRadius = 14; bar.layer.cornerCurve = .continuous
+        field.attributedPlaceholder = NSAttributedString(string: "Search a song, or paste a link", attributes: [.foregroundColor: UIColor(red: 0.44, green: 0.46, blue: 0.50, alpha: 1), .font: Look.font(18)])
+        field.font = Look.font(18, "Medium"); field.textColor = .white; field.tintColor = Look.blue; field.returnKeyType = .search; field.autocorrectionType = .no; field.autocapitalizationType = .none; field.spellCheckingType = .no; field.keyboardAppearance = .dark; field.delegate = self
+        field.addTarget(self, action: #selector(typed), for: .editingChanged); field.addTarget(self, action: #selector(turned), for: [.editingDidBegin, .editingDidEnd])
+        cross.setImage(Screen.mark(20) { $0.move(to: CGPoint(x: 4, y: 4)); $0.addLine(to: CGPoint(x: 16, y: 16)); $0.move(to: CGPoint(x: 16, y: 4)); $0.addLine(to: CGPoint(x: 4, y: 16)) }, for: .normal); cross.tintColor = Look.grey; cross.accessibilityLabel = "Clear the search"; cross.isHidden = true; cross.addTarget(self, action: #selector(home), for: .touchUpInside)
+        say.font = Look.font(14); say.textColor = Look.quiet
+        clear.titleLabel?.font = Look.font(14); clear.setTitle("Clear", for: .normal); clear.setTitleColor(Look.grey, for: .normal); clear.setTitleColor(.white, for: .highlighted); clear.contentHorizontalAlignment = .right; clear.addTarget(self, action: #selector(empty), for: .touchUpInside)
+        table.backgroundColor = .black; table.separatorStyle = .none; table.rowHeight = 78; table.dataSource = self; table.delegate = self; table.keyboardDismissMode = .onDrag; table.showsVerticalScrollIndicator = false; table.contentInset.bottom = 24; table.register(Row.self, forCellReuseIdentifier: "r")
+        let h = UILongPressGestureRecognizer(target: self, action: #selector(held(_:))); h.minimumPressDuration = 0.4; table.addGestureRecognizer(h)
+        for v in [table, word, bar, say, clear] { view.addSubview(v) }; bar.addSubview(field); bar.addSubview(cross)
+        NotificationCenter.default.addObserver(self, selector: #selector(moved), name: Jobs.changed, object: nil); NotificationCenter.default.addObserver(self, selector: #selector(listed), name: Jobs.listed, object: nil)
+        fill()
     }
-    @objc private func turned() { Jobs.shared.asleep = way.isOn }
-    @objc private func moved() { for c in table.visibleCells { (c as? Row)?.look() } }
+    private static func mark(_ n: CGFloat, _ f: (UIBezierPath) -> Void) -> UIImage { UIGraphicsImageRenderer(size: CGSize(width: n, height: n)).image { _ in let p = UIBezierPath(); f(p); p.lineWidth = 2; p.lineCapStyle = .round; UIColor.white.setStroke(); p.stroke() }.withRenderingMode(.alwaysTemplate) }
+
+    // MARK: where things are
+
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); place() }
+    override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); view.setNeedsLayout() }
+    private func place() {
+        let w = view.bounds.width, up = searching || field.isFirstResponder, top = view.safeAreaInsets.top, big = CGSize(width: w * 0.86, height: w * 0.86 * 272 / 864)
+        word.bounds.size = big; word.center = CGPoint(x: w / 2, y: top + (up ? -big.height / 2 : 6 + big.height / 2)); word.alpha = up ? 0 : 1
+        let y = top + (up ? 8 : 20 + big.height); bar.frame = CGRect(x: 20, y: y, width: w - 40, height: 54); field.frame = CGRect(x: 18, y: 0, width: bar.bounds.width - 18 - 52, height: 54); cross.frame = CGRect(x: bar.bounds.width - 50, y: 5, width: 44, height: 44)
+        say.frame = CGRect(x: 24, y: y + 60, width: w - 48 - 80, height: 40); clear.frame = CGRect(x: w - 24 - 80, y: y + 58, width: 80, height: 44); table.frame = CGRect(x: 0, y: y + 102, width: w, height: view.bounds.height - y - 102)
+    }
+    @objc private func turned() { UIView.animate(withDuration: 0.34, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.place() } }
+
+    // MARK: what is on it
+
+    /// The search's songs, or without a search the downloads.
+    func fill() { open = nil; shown = searching ? found : Jobs.shared.list.map { $0.song }; table.reloadData(); tell() }
+    private func tell() {
+        let n = Jobs.shared.going; cross.isHidden = (field.text ?? "").isEmpty
+        say.text = n > 0 ? "Downloading \(n) \(n == 1 ? "song" : "songs")" : searching ? note ?? (found.isEmpty ? "Searching" : "Tap a song to download it") : Jobs.shared.list.isEmpty ? "" : "Latest"
+        clear.isHidden = searching || !Jobs.shared.list.contains { $0.state == .done }
+    }
+    @objc private func moved() { for c in table.visibleCells { (c as? Row)?.look(true) }; tell() }
+    @objc private func listed() { if searching { moved() } else { let l = Jobs.shared.list.map { $0.song }; if l != shown { fill() } else { moved() } } }
+    @objc private func empty() { Look.knock(); Jobs.shared.clear() }
+
+    // MARK: searching
 
     func textFieldShouldReturn(_ t: UITextField) -> Bool { t.resignFirstResponder(); find(0); return true }
-    @objc private func typed() { find(0.35) }
+    @objc private func typed() { find(0.3) }
+    @objc func home() { field.text = ""; asking?.cancel(); asked = ""; found = []; note = nil; field.resignFirstResponder(); fill(); turned() }
     func find(_ wait: Double) {
-        let q = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines); if q == asked { return }
-        asking?.cancel(); asked = q
-        guard q.count > 1 else { found = []; table.reloadData(); return }
+        let q = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines); cross.isHidden = (field.text ?? "").isEmpty
+        if q == asked, note == nil { return }
+        asking?.cancel(); let was = searching; asked = q; note = nil
+        if q.isEmpty { found = []; fill(); return }
+        if !was { found = []; fill() } else { tell() }
         asking = Task { @MainActor in
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)); if Task.isCancelled { return } }
-            let t = Date()
             do {
                 let a: [Song]; if let id = Tube.number(q) { a = [try await Tube.link(id).1] } else { a = try await Tube.search(q) }
                 if Task.isCancelled { return }
-                found = a; note.text = a.isEmpty ? "Nothing found" : String(format: "Found in %.1f s", Date().timeIntervalSince(t)); table.reloadData(); if !a.isEmpty { table.scrollToRow(at: IndexPath(row: 0, section: 0), at: .top, animated: false) }
-                // the links of the first few are fetched now, so a tap begins at once
-                for s in a.prefix(3) where Tube.ready(s.id) == nil { if Task.isCancelled { return }; _ = try? await Tube.link(s.id) }
-            } catch { if !Task.isCancelled { asked = ""; note.text = error.localizedDescription } }
-        }
-    }
-    func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { found.count }
-    func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = t.dequeueReusableCell(withIdentifier: "r", for: i) as! Row; c.song = found[i.row]; return c }
-    func tableView(_ t: UITableView, didSelectRowAt i: IndexPath) { t.deselectRow(at: i, animated: false); field.resignFirstResponder(); Jobs.shared.get(found[i.row]) }
-}
-
-final class Row: UITableViewCell {
-    let art = UIImageView(), name = UILabel(), who = UILabel(), side = UILabel(), bar = UIView()
-    private var part: CGFloat = 0
-    var song: Song? { didSet { fill() } }
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier); backgroundColor = .black; selectionStyle = .none
-        art.backgroundColor = UIColor(white: 0.1, alpha: 1); art.layer.cornerRadius = 7; art.clipsToBounds = true; art.contentMode = .scaleAspectFill
-        name.font = .systemFont(ofSize: 16.5, weight: .medium); name.textColor = .white; who.font = .systemFont(ofSize: 14); who.textColor = grey; side.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular); side.textColor = grey; side.textAlignment = .right; bar.backgroundColor = blue
-        for v in [art, name, who, side, bar] { contentView.addSubview(v) }
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    private func fill() {
-        guard let s = song else { return }
-        name.text = s.name; art.image = nil; look()
-        if let u = s.cover(160) { Task { @MainActor in if let (d, _) = try? await Tube.line.data(from: u), self.song?.id == s.id { self.art.image = UIImage(data: d) } } }
-    }
-    func look() {
-        guard let s = song else { return }
-        let plain = [s.artist, s.album].filter { !$0.isEmpty }.joined(separator: ", "); var line = plain, right = s.secs > 0 ? "\(s.secs / 60):" + String(format: "%02d", s.secs % 60) : "", c = grey; part = 0
-        if let j = Jobs.shared.job(s.id) {
-            switch j.state {
-            case .link: line = "Asking for the link"; c = blue
-            case .load: part = CGFloat(j.part); right = "\(Int(j.part * 100)) %"; c = blue
-            case .wait: part = 1; line = "Cover and tags"; c = blue
-            case .done: right = String(format: "%.1f s", j.t.link + j.t.load + j.t.make); line = String(format: "Saved. Link %.1f, song %.1f, tags %.1f, %.1f MB, %d kbps", j.t.link, j.t.load, j.t.make, Double(j.size) / 1048576, j.rate / 1000); c = .white
-            case .wrong(let e): line = e + ". Tap to try again"; right = "" ; c = .white
+                found = a; note = a.isEmpty ? "Nothing found" : nil; fill(); if !a.isEmpty { table.setContentOffset(.zero, animated: false) }
+                // the link of the first two is fetched now, so a tap on them begins at once
+                for s in a.prefix(2) where Tube.ready(s.id) == nil && Jobs.shared.job(s.id) == nil { if Task.isCancelled { return }; _ = try? await Tube.link(s.id, quick: true) }
+            } catch {
+                if Task.isCancelled { return }
+                note = (error as? URLError)?.code == .notConnectedToInternet ? "No internet" : error is URLError ? "YouTube didn’t answer, try again" : error.localizedDescription; found = []; fill()
             }
         }
-        who.text = line; side.text = right; side.textColor = c; setNeedsLayout()
     }
-    override func layoutSubviews() {
-        super.layoutSubviews(); let w = contentView.bounds.width, h = contentView.bounds.height
-        art.frame = CGRect(x: 24, y: (h - 54) / 2, width: 54, height: 54); side.frame = CGRect(x: w - 24 - 58, y: 0, width: 58, height: h)
-        name.frame = CGRect(x: 96, y: h / 2 - 22, width: w - 96 - 90, height: 21); who.frame = CGRect(x: 96, y: h / 2 + 2, width: w - 96 - 90, height: 19); bar.frame = CGRect(x: 96, y: h - 3, width: (w - 96 - 24) * part, height: 2)
-        if side.text == "" || who.text?.hasPrefix("Saved") == true { who.adjustsFontSizeToFitWidth = true; who.minimumScaleFactor = 0.7 } else { who.adjustsFontSizeToFitWidth = false }
+
+    // MARK: the songs
+
+    func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { shown.count }
+    func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+        let c = t.dequeueReusableCell(withIdentifier: "r", for: i) as! Row, s = shown[i.row]; c.song = s; c.ask(open == s.id, false)
+        c.off = { [weak self] in self?.remove(s.id) }; return c
+    }
+    func tableView(_ t: UITableView, didSelectRowAt i: IndexPath) {
+        t.deselectRow(at: i, animated: false); field.resignFirstResponder()
+        if open != nil { shut(); return }
+        let s = shown[i.row], j = Jobs.shared.job(s.id); if let j, j.state == .done, j.shown || !searching { return }; if let j, j.state == .wait || j.state == .load { return }
+        Look.knock(); Jobs.shared.get(s)
+    }
+    func scrollViewWillBeginDragging(_ s: UIScrollView) { shut() }
+    private func shut() { guard open != nil else { return }; open = nil; for c in table.visibleCells { (c as? Row)?.ask(false, true) } }
+    @objc private func held(_ g: UILongPressGestureRecognizer) { if g.state == .began, let i = table.indexPathForRow(at: g.location(in: table)) { hold(i.row) } }
+    /// Held: a song that is here can be deleted, one on its way cancelled.
+    func hold(_ n: Int) { shut(); let s = shown[n]; guard Jobs.shared.job(s.id) != nil else { return }; Look.knock(); open = s.id; (table.cellForRow(at: IndexPath(row: n, section: 0)) as? Row)?.ask(true, true) }
+    func remove(_ id: String) {
+        Look.knock(); open = nil
+        if searching { Jobs.shared.delete(id); for c in table.visibleCells { (c as? Row)?.ask(false, true) }; return }
+        guard let n = shown.firstIndex(where: { $0.id == id }) else { return }
+        shown.remove(at: n); table.deleteRows(at: [IndexPath(row: n, section: 0)], with: .fade); Jobs.shared.delete(id); tell()
     }
 }

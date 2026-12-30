@@ -1,34 +1,69 @@
-// Only in the copy for the simulator: searches, downloads, opens what came, and writes down how it went.
+// Only in the copy for the simulator: uses Diver as a finger would, looks at what came, and writes down how it went.
 import AVFoundation
 import UIKit
 enum Demo {
-    static var log = ""
-    static func say(_ s: String) { log += s + "\n"; NSLog("diver %@", s); try? log.write(toFile: NSHomeDirectory() + "/tmp/test.txt", atomically: true, encoding: .utf8) }
+    static var log = "", right = 0, wrong = 0
+    static func say(_ s: String) { log += s + "\n"; NSLog("diver %@", s); try? log.write(toFile: NSHomeDirectory() + "/tmp/\(name).txt", atomically: true, encoding: .utf8) }
+    static func ok(_ b: Bool, _ s: String) { if b { right += 1; say("right: " + s) } else { wrong += 1; say("WRONG: " + s) } }
+    static var name: String { CommandLine.arguments.contains("-many") ? "many" : CommandLine.arguments.contains("-again") ? "again" : "first" }
+    static func nap(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+    @MainActor static func until(_ s: Double, _ f: () -> Bool) async -> Bool { for _ in 0 ..< Int(s * 10) { if f() { return true }; await nap(0.1) }; return f() }
+    @MainActor static func shot(_ n: String, _ s: UIViewController) { let v = s.view!; let i = UIGraphicsImageRenderer(bounds: v.bounds).image { _ in _ = v.drawHierarchy(in: v.bounds, afterScreenUpdates: false) }; try? i.pngData()?.write(to: URL(fileURLWithPath: NSHomeDirectory() + "/tmp/\(name)-\(n).png")) }
+    static var files: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: Jobs.folder.path)) ?? []).filter { $0.hasSuffix(".m4a") }.sorted() }
+    static let rick = Song(id: "dQw4w9WgXcQ", name: "Never Gonna Give You Up", artist: "Rick Astley", album: "Whenever You Need Somebody", secs: 213, art: "")
+    @MainActor static func tap(_ n: Int, _ s: Screen) { s.tableView(s.table, didSelectRowAt: IndexPath(row: n, section: 0)) }
+    @MainActor static func row(_ n: Int, _ s: Screen) -> Row { s.table.cellForRow(at: IndexPath(row: n, section: 0)) as! Row }
+
     @MainActor static func run(_ s: Screen) {
         Task { @MainActor in
-            for q in ["pearls sade", "tum hi ho", "blinding lights", "weightless"] {
-                let t = Date(); do { let a = try await Tube.search(q); say(String(format: "search %@: %.2f s, %d songs", q, Date().timeIntervalSince(t), a.count)); for x in a.prefix(3) { say("   \(x.id) | \(x.name) | \(x.artist) | \(x.album) | \(x.secs) | \(x.art.prefix(50))") } } catch { say("search \(q) WRONG \(error)") }
-            }
-            // more than one question in a row, to see whether a used line is refused
-            for id in ["dQw4w9WgXcQ", "dQw4w9WgXcQ", "JcljzvUgoAQ", "J7p4bzqLvCw", "dQw4w9WgXcQ"] { let t = Date(); do { let (l, x) = try await Tube.link(id); say(String(format: "link %@: %.2f s, %d bytes, %d a second, %@ by %@", id, Date().timeIntervalSince(t), l.size, l.rate, x.name, x.artist)) } catch { say(String(format: "link %@: %.2f s, %@", id, Date().timeIntervalSince(t), error.localizedDescription)) } }
-            s.field.text = "sade pearls"; s.find(0); try? await Task.sleep(nanoseconds: 5_000_000_000); shot("results", s)
-            s.field.text = "never gonna give you up rick astley"; s.find(0); try? await Task.sleep(nanoseconds: 5_000_000_000)
-            s.found = [Song(id: "dQw4w9WgXcQ", name: "Never Gonna Give You Up", artist: "Rick Astley", album: "Whenever You Need Somebody", secs: 213, art: s.found.first?.art ?? "")] + s.found; s.table.reloadData()
-            for way in [true, false] {
-                Jobs.shared.asleep = way; Tube.forget("dQw4w9WgXcQ"); let x = s.found[0]; Jobs.shared.drop(x.id); Jobs.shared.get(x)
-                for k in 0 ..< 240 { try? await Task.sleep(nanoseconds: 250_000_000); if k == 1 { shot("going-\(way)", s) }; if let j = Jobs.shared.job(x.id) { if case .done = j.state { break }; if case .wrong = j.state { break } } }
-                shot("done-\(way)", s)
-                guard let j = Jobs.shared.job(x.id) else { say("no job"); continue }
-                say(String(format: "%@: %@, link %.2f, song %.2f, tags %.2f", way ? "by iOS" : "by the app", "\(j.state)", j.t.link, j.t.load, j.t.make))
-                if case .done(let n) = j.state {
-                    let u = Jobs.folder.appendingPathComponent(n), a = AVURLAsset(url: u); let m = a.commonMetadata
-                    say(String(format: "   %@: %.2f s long, playable %d, title %@, artist %@, album %@, cover %d bytes", n, a.duration.seconds, a.isPlayable ? 1 : 0, m.first { $0.commonKey == .commonKeyTitle }?.stringValue ?? "-", m.first { $0.commonKey == .commonKeyArtist }?.stringValue ?? "-", m.first { $0.commonKey == .commonKeyAlbumName }?.stringValue ?? "-", m.first { $0.commonKey == .commonKeyArtwork }?.dataValue?.count ?? 0))
-                    if let p = try? AVAudioPlayer(contentsOf: u) { p.volume = 0; p.currentTime = 150; p.play(); try? await Task.sleep(nanoseconds: 700_000_000); say(String(format: "   plays from 150 s: now %.1f of %.1f", p.currentTime, p.duration)) } else { say("   the player can't open it") }
-                }
-            }
-            say("END")
+            await nap(1.5); say("iOS \(UIDevice.current.systemVersion), \(Int(s.view.bounds.width))x\(Int(s.view.bounds.height))")
+            if name == "many" { await many(s) } else if name == "again" { await again(s) } else { await first(s) }
+            if !Tube.trouble.isEmpty { say("lines that broke and were tried again: \(Tube.trouble.count)"); for x in Tube.trouble.prefix(5) { say("   " + x) } }
+            say("\(right) right, \(wrong) wrong"); say("END")
         }
     }
-    @MainActor static func shot(_ n: String, _ s: UIViewController) { let v = s.view!; let i = UIGraphicsImageRenderer(bounds: v.bounds).image { _ in _ = v.drawHierarchy(in: v.bounds, afterScreenUpdates: true) }; try? i.pngData()?.write(to: URL(fileURLWithPath: NSHomeDirectory() + "/tmp/\(n).png")) }
+    @MainActor static func first(_ s: Screen) async {
+        shot("1-empty", s); ok(s.say.text == "" && s.clear.isHidden, "nothing yet, nothing said")
+        s.field.becomeFirstResponder(); await nap(0.8); shot("2-typing", s)
+        var t = Date(); s.field.text = "pearls sade"; s.find(0); ok(await until(12) { !s.found.isEmpty }, String(format: "search in %.2f s, %d songs", Date().timeIntervalSince(t), s.found.count))
+        if let a = s.found.first { ok(a.name == "Pearls" && a.artist == "Sade" && a.album == "Love Deluxe" && a.secs > 200, "\(a.name) by \(a.artist), \(a.album), \(a.secs) s") }
+        s.field.resignFirstResponder(); await nap(2.5); shot("3-found", s); ok(row(0, s).art.image != nil, "covers in the results"); ok(s.say.text == "Tap a song to download it", "says what to do")
+        s.field.text = "asdkjhqwelkjhzxcmnb qpwoeiruty zmxncbv"; s.find(0); _ = await until(10) { s.say.text != "Searching" }; say("   for nonsense: \(s.say.text ?? "-"), \(s.found.count) songs")
+        // a pasted link, and a tap on it
+        s.field.text = "https://youtu.be/dQw4w9WgXcQ?si=abc"; t = Date(); s.find(0); ok(await until(15) { s.found.count == 1 && s.found[0].id == rick.id }, String(format: "a pasted link in %.2f s: %@ by %@", Date().timeIntervalSince(t), s.found.first?.name ?? "-", s.found.first?.artist ?? "-"))
+        guard !s.found.isEmpty else { return }
+        await nap(1); t = Date(); tap(0, s); ok(Jobs.shared.going == 1, "a tap downloads"); await nap(0.12); shot("4-going", s)
+        let done = await until(40) { Jobs.shared.job(rick.id)?.state == .done }; let took = Date().timeIntervalSince(t), j = Jobs.shared.job(rick.id)
+        ok(done, String(format: "there after %.2f s (link %.2f, song %.2f, cover and tags %.2f) %@", took, j?.t.link ?? 0, j?.t.load ?? 0, j?.t.make ?? 0, "\(j?.state ?? .wait)")); await nap(0.6); shot("5-there", s)
+        guard done, let f = j?.file else { return }
+        await sound(f); ok(FileManager.default.fileExists(atPath: Jobs.small(rick.id).path), "its small cover is kept")
+        tap(0, s); ok(Jobs.shared.going == 0 && files.count == 1, "a second tap doesn't download it twice")
+        s.hold(0); await nap(0.4); ok(row(0, s).del.title(for: .normal) == "Delete" && !row(0, s).del.isHidden, "held in the search: Delete"); shot("6-held", s); tap(0, s); await nap(0.4); ok(row(0, s).del.isHidden && files.count == 1, "a tap elsewhere puts it away")
+        s.home(); await nap(0.6); shot("7-home", s); ok(s.shown.count == 1 && s.say.text == "Latest" && !s.clear.isHidden, "home shows it, with Clear")
+        s.hold(0); await nap(0.4); shot("8-delete", s); row(0, s).del.sendActions(for: .touchUpInside); await nap(0.5); ok(files.isEmpty && s.shown.isEmpty && Jobs.shared.job(rick.id) == nil, "deleted from the phone and the list")
+        // cancelled on the way
+        Jobs.shared.get(rick); s.hold(0); ok(row(0, s).del.title(for: .normal) == "Cancel", "held on its way: Cancel"); row(0, s).del.sendActions(for: .touchUpInside); await nap(3); ok(files.isEmpty && Jobs.shared.all.isEmpty, "cancelled, nothing left behind")
+        // one YouTube doesn't give
+        Jobs.shared.get(Song(id: "aaaaaaaaaaa", name: "No such song", artist: "Nobody")); ok(await until(25) { if case .wrong = Jobs.shared.job("aaaaaaaaaaa")?.state { return true }; return false }, "a song that isn't there says so: \(row(0, s).who.text ?? "")"); shot("9-wrong", s); Jobs.shared.delete("aaaaaaaaaaa")
+        // ten at once
+        guard let l = Tube.ready(rick.id) else { ok(false, "no link"); return }
+        t = Date(); for n in 0 ..< 10 { var x = rick; x.id = "TEST000000\(n)"; x.name = "Song \(n)"; x.art = ""; Tube.pretend(x.id, l); Jobs.shared.get(x) }
+        await nap(0.25); shot("10-ten", s); ok(await until(60) { Jobs.shared.going == 0 }, String(format: "ten songs at once in %.2f s", Date().timeIntervalSince(t))); await nap(0.5); shot("11-ten-there", s)
+        ok(files.count == 10, "\(files.count) files"); s.clear.sendActions(for: .touchUpInside); await nap(0.5); ok(s.shown.isEmpty && files.count == 10 && s.clear.isHidden, "Clear empties the list, all \(files.count) songs stay"); shot("12-cleared", s)
+        Jobs.shared.get(Jobs.shared.all[0].song); await nap(0.4); ok(s.shown.count == 1 && Jobs.shared.going == 0, "asked again for one that is here: back in the list, not downloaded again")
+    }
+    @MainActor static func sound(_ f: String) async {
+        let u = Jobs.folder.appendingPathComponent(f), a = AVURLAsset(url: u), m = a.commonMetadata; func s(_ k: AVMetadataKey) -> String { m.first { $0.commonKey == k }?.stringValue ?? "-" }
+        let c = m.first { $0.commonKey == .commonKeyArtwork }?.dataValue.flatMap { UIImage(data: $0) }
+        ok(abs(a.duration.seconds - 213) < 2 && a.isPlayable, String(format: "%@ is %.1f s long and plays", f, a.duration.seconds)); ok(s(.commonKeyTitle).contains("Never Gonna") && s(.commonKeyArtist).contains("Rick"), "tags: \(s(.commonKeyTitle)), \(s(.commonKeyArtist)), \(s(.commonKeyAlbumName))"); ok(c != nil, "cover \(Int(c?.size.width ?? 0))x\(Int(c?.size.height ?? 0))")
+        if let p = try? AVAudioPlayer(contentsOf: u) { p.volume = 0; p.currentTime = 150; p.play(); await nap(0.8); ok(p.currentTime > 150.3 && abs(p.duration - 213) < 2, String(format: "jumps to 150 s and goes on: %.1f of %.1f", p.currentTime, p.duration)) } else { ok(false, "the player can't open it") }
+    }
+    /// Twelve songs, and then somebody closes Diver.
+    @MainActor static func many(_ s: Screen) async {
+        ok(s.shown.count == 1 && files.count == 10, "after a restart: \(s.shown.count) in the list, \(files.count) songs"); shot("1-restarted", s)
+        guard let l = try? await Tube.link(rick.id).0 else { ok(false, "no link"); return }
+        for n in 0 ..< 12 { var x = rick; x.id = "MANY00000\(10 + n)"; x.name = "Away \(n)"; Tube.pretend(x.id, l); Jobs.shared.get(x) }
+        say("GO"); _ = await until(60) { Jobs.shared.going == 0 }; ok(Jobs.shared.going == 0, "all twelve there"); ok(files.count == 22, "\(files.count) files, app \(UIApplication.shared.applicationState == .background ? "closed" : "open")")
+    }
+    @MainActor static func again(_ s: Screen) async { ok(files.count == 22, "\(files.count) songs on the phone"); ok(Jobs.shared.going == 0 && s.shown.count == 13, "\(s.shown.count) in the list, \(Jobs.shared.going) on their way"); shot("1", s) }
 }
-extension Jobs { func drop(_ id: String) { forget(id) } }

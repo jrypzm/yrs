@@ -21,7 +21,7 @@ struct Link: Codable { let url: String, size: Int, rate: Int, till: Double, agen
 enum Tube {
     enum Trouble: LocalizedError {
         case refused(String), nothing, web(Int)
-        var errorDescription: String? { switch self { case .refused(let s): return s; case .nothing: return "YouTube gave no sound for this one"; case .web(let n): return "YouTube answered \(n)" } }
+        var errorDescription: String? { switch self { case .refused(let s): return s.contains("bot") ? "YouTube said no for now" : s; case .nothing: return "YouTube gave no sound for this one"; case .web(let n): return "YouTube answered \(n)" } }
     }
     private static let mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
     private struct Face { let version: String, agent: String, more: [String: String] }
@@ -55,9 +55,9 @@ enum Tube {
 
     static func search(_ q: String) async throws -> [Song] {
         let v = try? await visitor()
-        var head = ["User-Agent": mac, "Origin": "https://music.youtube.com", "Accept-Language": "en-US,en;q=0.9"]; if let v { head["X-Goog-Visitor-Id"] = v }
+        let head = ["User-Agent": mac, "Origin": "https://music.youtube.com", "Accept-Language": "en-US,en;q=0.9"].merging(v.map { ["X-Goog-Visitor-Id": $0] } ?? [:]) { a, _ in a }
         let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "yyyyMMdd"
-        let j = try await ask(line, "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", head, ["context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.\(day.string(from: Date().addingTimeInterval(-3 * 86400))).01.00", "hl": "en", "gl": "US"]], "query": q, "params": "EgWKAQIIAWoMEA4QChADEAQQCRAF"])
+        let j = try await sure { try await ask(line, "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", head, ["context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.\(day.string(from: Date().addingTimeInterval(-3 * 86400))).01.00", "hl": "en", "gl": "US"]], "query": q, "params": "EgWKAQIIAWoMEA4QChADEAQQCRAF"]) }
         var a: [Song] = []; walk(j) { if let s = song($0), !a.contains(where: { $0.id == s.id }) { a.append(s) } }
         return a
     }
@@ -91,16 +91,33 @@ enum Tube {
     static func forget(_ id: String) { keep(id, nil) }
 
     /// The sound of a song at its best: AAC, which the iPhone plays as it is.
-    static func link(_ id: String) async throws -> (Link, Song) {
+    static func link(_ id: String, quick: Bool = false) async throws -> (Link, Song) {
         var said: Error = Trouble.nothing
         for round in 0 ..< 2 {
-            let v = try await visitor(fresh: round > 0)
-            for f in faces {
-                do { return try await one(id, f, v) } catch let e as Trouble { said = e }
-            }
+            if Task.isCancelled { throw CancellationError() }
+            let v = try await sure { try await visitor(fresh: round > 0) }
+            for f in faces { do { return try await sure { try await one(id, f, v) } } catch let e as Trouble { said = e } }
+            if quick { break }
         }
         throw said
     }
+    /// A line that breaks is no answer: twice more, a little later. Without internet there is nothing to try.
+    static func sure<T>(_ f: () async throws -> T) async throws -> T {
+        for wait in [0.25, 0.8] {
+            do { return try await f() } catch let e as URLError {
+                #if DEMO
+                trouble.append("\(e.code.rawValue) \((e as NSError).userInfo[NSUnderlyingErrorKey] ?? "")".prefix(260).description)
+                #endif
+                if [.notConnectedToInternet, .cancelled, .dataNotAllowed].contains(e.code) { throw e } }
+            try await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+        }
+        return try await f()
+    }
+    #if DEMO
+    static var trouble: [String] = []
+    /// The same link under another number: many songs for the tests, though YouTube gives test machines only one.
+    static func pretend(_ id: String, _ l: Link) { keep(id, l) }
+    #endif
     static func ready(_ id: String) -> Link? { have(id) }
     private static func one(_ id: String, _ f: Face, _ v: String) async throws -> (Link, Song) {
         // YouTube turns this question away on a line that was used before, so each one gets a new line
