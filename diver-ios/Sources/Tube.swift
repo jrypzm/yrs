@@ -21,7 +21,7 @@ struct Link: Codable { let url: String, size: Int, rate: Int, till: Double, agen
 enum Tube {
     enum Trouble: LocalizedError {
         case refused(String), nothing, web(Int)
-        var errorDescription: String? { switch self { case .refused(let s): return s.contains("bot") ? "YouTube said no for now" : s; case .nothing: return "YouTube gave no sound for this one"; case .web(let n): return "YouTube answered \(n)" } }
+        var errorDescription: String? { switch self { case .refused(let s): return s.contains("bot") ? "YouTube said no for now" : s.contains("unavailable") || s.contains("not available") ? "Not on YouTube" : s; case .nothing: return "YouTube has no sound for it"; case .web(let n): return "YouTube answered \(n)" } }
     }
     private static let mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
     private struct Face { let version: String, agent: String, more: [String: String] }
@@ -60,6 +60,10 @@ enum Tube {
         let j = try await sure { try await ask(line, "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", head, ["context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.\(day.string(from: Date().addingTimeInterval(-3 * 86400))).01.00", "hl": "en", "gl": "US"]], "query": q, "params": "EgWKAQIIAWoMEA4QChADEAQQCRAF"]) }
         var a: [Song] = []; walk(j) { if let s = song($0), !a.contains(where: { $0.id == s.id }) { a.append(s) } }
         return a
+    }
+    /// A pasted link's song, with its album and square cover if YouTube Music has the very same one.
+    static func known(_ id: String) async throws -> Song {
+        let s = try await link(id).1; return (try? await search("\(s.artist) \(s.name)"))?.first { $0.id == id } ?? s
     }
     /// Every row of the answer, wherever YouTube has put it this month.
     private static func walk(_ o: Any, _ f: (Any) -> Void) {

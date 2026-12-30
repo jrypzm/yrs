@@ -4,7 +4,7 @@ import UIKit
 final class Row: UITableViewCell {
     let art = UIImageView(), sea = UIView(), wet = UIImageView(), name = UILabel(), who = UILabel(), side = UILabel(), tick = CAShapeLayer(), del = UIButton(type: .custom)
     var off: (() -> Void)?
-    private var part: CGFloat = 0, under = false, asked = false, loading: Task<Void, Never>?
+    private var part: CGFloat = 0, under = false, asked = false, long = false, loading: Task<Void, Never>?
     var song: Song? { didSet { fill() } }
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -47,15 +47,16 @@ final class Row: UITableViewCell {
 
     func look(_ moving: Bool) {
         guard let s = song else { return }
-        var line = [s.artist, s.album].filter { !$0.isEmpty }.joined(separator: ", "), right = s.secs > 0 ? "\(s.secs / 60):" + String(format: "%02d", s.secs % 60) : "", c = Look.quiet, now: CGFloat = 0, deep = false, here = false, dim = false
+        var line = [s.artist, s.album].filter { !$0.isEmpty }.joined(separator: ", "), right = s.secs > 0 ? "\(s.secs / 60):" + String(format: "%02d", s.secs % 60) : "", c = Look.quiet, now: CGFloat = 0, deep = false, here = false, dim = false; let was = long; long = false
         if let j = Jobs.shared.job(s.id) {
             switch j.state {
             case .wait: line = "Waiting"; right = ""; deep = true; dim = true
             case .load: line = "Downloading"; now = CGFloat(j.part); right = "\(Int(j.part * 100))%"; c = Look.blue; deep = true
             case .done: right = ""; here = true; now = 1
-            case .wrong(let e): line = e + ". Tap to try again"; right = ""
+            case .wrong(let e): line = e + ". Tap to try again"; right = ""; long = true
             }
         }
+        if was != long { setNeedsLayout() }
         if who.text != line { who.text = line }; if side.text != right { side.text = right }; side.textColor = c
         CATransaction.begin(); CATransaction.setDisableActions(true); tick.isHidden = !here || asked; CATransaction.commit()
         accessibilityElements = [name, who, side, del]
@@ -82,7 +83,7 @@ final class Row: UITableViewCell {
     override func layoutSubviews() {
         super.layoutSubviews(); let w = contentView.bounds.width, h = contentView.bounds.height, room = w - 96 - 24 - 54
         art.frame = CGRect(x: 24, y: (h - 56) / 2, width: 56, height: 56); side.frame = CGRect(x: w - 24 - 60, y: 0, width: 60, height: h)
-        name.frame = CGRect(x: 96, y: h / 2 - 22, width: asked ? w - 96 - 116 : room, height: 22); who.frame = CGRect(x: 96, y: h / 2 + 3, width: asked ? w - 96 - 116 : room, height: 19)
+        name.frame = CGRect(x: 96, y: h / 2 - 22, width: asked ? w - 96 - 116 : room, height: 22); who.frame = CGRect(x: 96, y: h / 2 + 3, width: asked ? w - 96 - 116 : long ? w - 96 - 24 : room, height: 19)
         del.frame = CGRect(x: w - 18 - 86, y: (h - 44) / 2, width: 86, height: 44)
         CATransaction.begin(); CATransaction.setDisableActions(true); tick.frame = CGRect(x: w - 24 - 20, y: (h - 16) / 2, width: 20, height: 16); CATransaction.commit()
     }

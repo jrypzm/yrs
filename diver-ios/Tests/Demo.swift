@@ -55,15 +55,20 @@ enum Demo {
     @MainActor static func sound(_ f: String) async {
         let u = Jobs.folder.appendingPathComponent(f), a = AVURLAsset(url: u), m = a.commonMetadata; func s(_ k: AVMetadataKey) -> String { m.first { $0.commonKey == k }?.stringValue ?? "-" }
         let c = m.first { $0.commonKey == .commonKeyArtwork }?.dataValue.flatMap { UIImage(data: $0) }
-        ok(abs(a.duration.seconds - 213) < 2 && a.isPlayable, String(format: "%@ is %.1f s long and plays", f, a.duration.seconds)); ok(s(.commonKeyTitle).contains("Never Gonna") && s(.commonKeyArtist).contains("Rick"), "tags: \(s(.commonKeyTitle)), \(s(.commonKeyArtist)), \(s(.commonKeyAlbumName))"); ok(c != nil, "cover \(Int(c?.size.width ?? 0))x\(Int(c?.size.height ?? 0))")
+        ok(abs(a.duration.seconds - 213) < 2 && a.isPlayable, String(format: "%@ is %.1f s long and plays", f, a.duration.seconds)); ok(s(.commonKeyTitle).contains("Never Gonna") && s(.commonKeyArtist).contains("Rick"), "tags: \(s(.commonKeyTitle)), \(s(.commonKeyArtist)), \(s(.commonKeyAlbumName))"); ok(c != nil && c!.size.width == c!.size.height && c!.size.width > 500, "cover \(Int(c?.size.width ?? 0))x\(Int(c?.size.height ?? 0))")
         if let p = try? AVAudioPlayer(contentsOf: u) { p.volume = 0; p.currentTime = 150; p.play(); await nap(0.8); ok(p.currentTime > 150.3 && abs(p.duration - 213) < 2, String(format: "jumps to 150 s and goes on: %.1f of %.1f", p.currentTime, p.duration)) } else { ok(false, "the player can't open it") }
     }
     /// Twelve songs, and then somebody closes Diver.
     @MainActor static func many(_ s: Screen) async {
         ok(s.shown.count == 1 && files.count == 10, "after a restart: \(s.shown.count) in the list, \(files.count) songs"); shot("1-restarted", s)
         guard let l = try? await Tube.link(rick.id).0 else { ok(false, "no link"); return }
-        for n in 0 ..< 12 { var x = rick; x.id = "MANY00000\(10 + n)"; x.name = "Away \(n)"; Tube.pretend(x.id, l); Jobs.shared.get(x) }
-        say("GO"); _ = await until(60) { Jobs.shared.going == 0 }; ok(Jobs.shared.going == 0, "all twelve there"); ok(files.count == 22, "\(files.count) files, app \(UIApplication.shared.applicationState == .background ? "closed" : "open")")
+        // tapped in the very moment Diver is being closed: four with a link, eight without
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            guard Jobs.shared.all.count < 12 else { return }
+            for n in 0 ..< 12 { var x = rick; x.id = "MANY00000\(10 + n)"; x.name = "Away \(n)"; Tube.pretend(x.id, l); Jobs.shared.get(x) }
+            Jobs.shared.left(); say("closing with \(Jobs.shared.going) on their way, \(Jobs.shared.all.filter { $0.far }.count) already with iOS")
+        }
+        say("GO"); _ = await until(60) { Jobs.shared.all.count > 12 && Jobs.shared.going == 0 }; ok(Jobs.shared.all.count > 12 && Jobs.shared.going == 0, "all twelve there"); ok(files.count == 22, "\(files.count) files, app \(UIApplication.shared.applicationState == .background ? "closed" : "open")")
     }
     @MainActor static func again(_ s: Screen) async { ok(files.count == 22, "\(files.count) songs on the phone"); ok(Jobs.shared.going == 0 && s.shown.count == 13, "\(s.shown.count) in the list, \(Jobs.shared.going) on their way"); shot("1", s) }
 }

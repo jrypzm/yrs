@@ -91,7 +91,7 @@ final class Screen: UIViewController, UITableViewDataSource, UITableViewDelegate
         asking = Task { @MainActor in
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)); if Task.isCancelled { return } }
             do {
-                let a: [Song]; if let id = Tube.number(q) { a = [try await Tube.link(id).1] } else { a = try await Tube.search(q) }
+                let a: [Song]; if let id = Tube.number(q) { a = [try await Tube.known(id)] } else { a = try await Tube.search(q) }
                 if Task.isCancelled { return }
                 found = a; note = a.isEmpty ? "Nothing found" : nil; fill(); if !a.isEmpty { table.setContentOffset(.zero, animated: false) }
                 // the link of the first two is fetched now, so a tap on them begins at once

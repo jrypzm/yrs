@@ -9,6 +9,9 @@ final class Job {
     let song: Song
     var state = State.wait, part = 0.0, again = 0, shown = true, file = ""
     fileprivate var task: URLSessionTask?, asking: Task<Void, Never>?
+    #if DEMO
+    var far: Bool { state == .load && task != nil && UIApplication.shared.applicationState != .active }
+    #endif
     /// How long each step took, in seconds.
     var t = (link: 0.0, load: 0.0, make: 0.0), size = 0, since = Date()
     init(_ s: Song) { song = s }
@@ -133,6 +136,11 @@ final class Jobs: NSObject, URLSessionDownloadDelegate {
         try? d.write(to: Jobs.large(s.id)); return d
     }
     private func mine(_ j: Job, _ t: URLSessionTask, _ s: URLSession) -> Bool { j.task === t || (s === far && j.task?.taskIdentifier == t.taskIdentifier && away) }
+    /// A video's picture is wide; a cover is square.
+    private static func square(_ d: Data?) -> Data? {
+        guard let d, let i = UIImage(data: d), let c = i.cgImage, abs(c.width - c.height) > 2 else { return d }
+        let n = min(c.width, c.height); return c.cropping(to: CGRect(x: (c.width - n) / 2, y: (c.height - n) / 2, width: n, height: n)).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.92) } ?? d
+    }
     /// Once more with a new link; after the third time it says so.
     private func stumble(_ j: Job, _ why: String) {
         j.task = nil; j.again += 1; Tube.forget(j.song.id); j.part = 0
@@ -152,7 +160,7 @@ final class Jobs: NSObject, URLSessionDownloadDelegate {
         do { try Jobs.fm.moveItem(at: u, to: raw) } catch { stumble(j, "No room on the phone"); return }
         j.task = nil; j.part = 1; let t0 = Date(); tell()
         Task.detached(priority: .userInitiated) {
-            let c = await self.cover(x), half = Jobs.fm.temporaryDirectory.appendingPathComponent(x.id + ".m4a"); var name = x.file + ".m4a", n = 2, wrong = false
+            let c = Jobs.square(await self.cover(x)), half = Jobs.fm.temporaryDirectory.appendingPathComponent(x.id + ".m4a"); var name = x.file + ".m4a", n = 2, wrong = false
             while Jobs.fm.fileExists(atPath: Jobs.folder.appendingPathComponent(name).path) { name = "\(x.file) \(n).m4a"; n += 1 }
             do { try Box.finish(raw, half, Tags(name: x.name, artist: x.artist, album: x.album, cover: c)); try Jobs.fm.moveItem(at: half, to: Jobs.folder.appendingPathComponent(name)) } catch { wrong = true }
             if !wrong, let c, let i = UIImage(data: c)?.preparingThumbnail(of: CGSize(width: 168, height: 168)) { try? i.jpegData(compressionQuality: 0.85)?.write(to: Jobs.small(x.id)) }
