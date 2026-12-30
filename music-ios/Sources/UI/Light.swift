@@ -1,5 +1,5 @@
 // Pearl. The cover that melts, and the light that lives in it. The picture is worked out once for a song. Over it lie three soft,
-// round lights in its own colours; iOS carries them slowly about by itself, and fifteen times a second Pearl tells them how
+// round lights in its own colours; iOS carries them slowly about by itself, and twelve times a second Pearl tells them how
 // loud the music is. That is all it costs. With Pearl's battery saver, or the phone's own, nothing moves.
 import UIKit
 

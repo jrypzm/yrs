@@ -206,7 +206,7 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
         time.tick()
         if glow.alive { let now = CACurrentMediaTime(); glow.breathe(Player.shared.loud(), clamp(CGFloat(now - told), 0.02, 0.2)); told = now }
     }
-    var pace: TimeInterval { glow.alive ? 1.0 / 15 : time.step }
+    var pace: TimeInterval { glow.alive ? 1.0 / 12 : time.step }
 
     // ---------- fingers ----------
 

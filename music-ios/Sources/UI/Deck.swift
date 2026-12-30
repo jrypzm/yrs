@@ -397,7 +397,7 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         }
     }
     /// How long the next step can wait; nil when nothing here moves.
-    var pace: TimeInterval? { layered || track == nil ? nil : f > 0 ? (glow.alive ? 1.0 / 15 : time.step) : Settings.saver ? 1 : 0.5 }
+    var pace: TimeInterval? { layered || track == nil ? nil : f > 0 ? (glow.alive ? 1.0 / 12 : time.step) : Settings.saver ? 1 : 0.5 }
     private var told = 0.0
 
     // ---------- up next, over the player ----------

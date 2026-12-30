@@ -19,7 +19,7 @@ enum Demo {
         Library.shared.scan {
             if a.contains("-shots") { shots() } else if a.contains("-wide") { wide() } else if a.contains("-widgets") { widgets() } else if a.contains("-checks") { checks() } else {
                 let l = Library.shared.tracks
-                Player.shared.play(l.first { $0.title == "Lantern Hours" } ?? l[0], from: l)
+                Player.shared.play(l.first { $0.title == (a.contains("-drum") ? "drum" : "Lantern Hours") } ?? l[0], from: l)
                 if a.contains("-player") { r.deck.go(1) }
                 if a.contains("-focus") { r.alone(.focus) }
             }

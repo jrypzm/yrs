@@ -279,8 +279,9 @@ final class Lily: UIView {
         guard left > 0 else { return }
         // the flower goes a little ahead of the black, so no song shows through it
         let out = now - left
-        flower.alpha = clamp(1 - CGFloat(out / (quick ? 0.11 : 0.26)))
-        let k = clamp(CGFloat(out / (quick ? 0.18 : 0.44)))
+        let f = clamp(1 - CGFloat(out / (quick ? 0.10 : 0.28)))
+        flower.alpha = f * f * (3 - 2 * f)
+        let k = clamp(CGFloat((out - (quick ? 0.06 : 0.20)) / (quick ? 0.14 : 0.36)))
         alpha = 1 - k * k * (3 - 2 * k)
         if k >= 1 { link?.invalidate(); link = nil; removeFromSuperview() }
     }

@@ -93,10 +93,25 @@ xcrun simctl install "$UDID" sim/Pearl.app; sleep 3
 xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 
 # a real start and a real player, with the status bar
+# filmed, because what counts here is what happens between two photos: the opening, coming back, and the light while a song plays
+film() { rm -f "$1.mov"; xcrun simctl io "$UDID" recordVideo --codec h264 --force "$1.mov" >/dev/null 2>&1 & V=$!; sleep 2; }
+cut_() { sleep 1; kill -INT $V 2>/dev/null; wait $V 2>/dev/null || true; }
+film opening
+xcrun simctl launch "$UDID" com.yrs.music >/dev/null; sleep 5
+xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; sleep 4; xcrun simctl launch "$UDID" com.yrs.music >/dev/null; sleep 5
+cut_
+# a drum every second, over a quiet high tone
+mkdir -p "$D/Documents/Drum"; cp ../../music/app/src/test/resources/covers/bloom.jpg "$D/Documents/Drum/cover.jpg"
+python3 - "$D/Documents/Drum/drum.wav" <<'PY'
+import math, struct, sys, wave
+w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+w.writeframes(b"".join(struct.pack("<h", int(30000 * (0.7 * math.sin(6.283 * 70 * t) * math.exp(-9 * (t % 1)) + 0.03 * math.sin(6.283 * 880 * t)))) for t in (i / 22050 for i in range(22050 * 60)))); w.close()
+PY
+film light
+xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true; xcrun simctl launch "$UDID" com.yrs.music -player -drum >/dev/null; sleep 12
+cut_
+xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true; rm -rf "$D/Documents/Drum"
 xcrun simctl launch "$UDID" com.yrs.music >/dev/null
-for i in 1 2 3 4 5 6 7 8; do xcrun simctl io "$UDID" screenshot start$i.png 2>/dev/null; done
-sleep 2; xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; sleep 3; xcrun simctl launch "$UDID" com.yrs.music >/dev/null
-for i in 1 2 3 4 5 6 7 8; do xcrun simctl io "$UDID" screenshot again$i.png 2>/dev/null; done
 sleep 3; xcrun simctl io "$UDID" screenshot real-list.png; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true
 xcrun simctl launch "$UDID" com.yrs.music -player >/dev/null; sleep 6
 xcrun simctl io "$UDID" screenshot real-player.png; xcrun simctl terminate "$UDID" com.yrs.music 2>/dev/null || true

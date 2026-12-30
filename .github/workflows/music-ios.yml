@@ -52,6 +52,7 @@ jobs:
           path: |
             music-ios/build/*.ipa
             music-ios/build/*.png
+            music-ios/build/*.mov
             music-ios/build/*.txt
             music-ios/build/shots
             music-ios/build/checks
