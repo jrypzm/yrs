@@ -83,7 +83,9 @@ class LightFilm {
     }
 
     @Test fun film() {
+        Log.i("FILM", "start")
         val a = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ComponentActivity; Thread.sleep(3500)
+        Log.i("FILM", "open")
         val names = listOf("Maybe for you there’s a tomorrow (magic by medicine)" to "fog", "Petals" to "bloom", "Heat Lines" to "dunes")
         val all = names.mapIndexed { i, (n, c) -> val u = song("$i.wav"); Track(uri = u, mediaItem = mediaItemOf(u), coverArtUri = cover(c), duration = 60_000, size = 1, dateModified = 1, data = u.path!!, title = n, artist = "whatlill", album = "One", albumArtist = "whatlill") }
         lateinit var vm: PlayerViewModel; lateinit var ui: com.dn0ne.player.ui.Ui
@@ -97,9 +99,10 @@ class LightFilm {
             com.dn0ne.player.ui.seen = { ui = it }
             a.setContent { MusicApp(vm, Pins(ctx), out) { emptyMap() } }
         }
-        Thread.sleep(2500)
+        Log.i("FILM", "app"); Thread.sleep(2500)
         ins.runOnMainSync { vm.player = ExoPlayer.Builder(a, Heard(ctx)).build() }; Thread.sleep(600)
         ins.runOnMainSync { vm.onEvent(PlayerScreenEvent.OnTrackClick(all.first(), Playlist(null, all))); vm.player!!.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE }; Thread.sleep(2500)
+        Log.i("FILM", "plays")
         // made ahead, while nothing else is going on: this phone has to draw everything by hand
         val big = a.window.decorView
         kotlinx.coroutines.runBlocking {
