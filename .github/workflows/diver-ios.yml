@@ -1,0 +1,26 @@
+name: Diver iPhone
+on:
+  push:
+    paths: ["diver-ios/**", ".github/workflows/diver-ios.yml"]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ${{ matrix.m }}
+    strategy: { fail-fast: false, matrix: { m: [macos-15, macos-15-intel] } }
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh diver-ios/build.sh --simulator
+      - shell: bash
+        run: |
+          set -u; cd diver-ios
+          D=$(xcrun simctl list devices available | grep -E "iPhone (SE|1[5-7])" | head -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl list devices available | grep iPhone | head -4
+          xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b > /dev/null
+          xcrun simctl install "$D" build/sim/Diver.app; xcrun simctl launch "$D" com.yrs.diver
+          C=$(xcrun simctl get_app_container "$D" com.yrs.diver data)
+          for i in $(seq 1 60); do grep -q END "$C/tmp/test.txt" 2>/dev/null && break; sleep 3; done
+          cat "$C/tmp/test.txt"; cp "$C"/tmp/*.png "$C/tmp/test.txt" build/; cp "$C"/Documents/*.m4a build/ 2>/dev/null; cp ~/Library/Logs/DiagnosticReports/Diver* build/ 2>/dev/null; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "diver-${{ matrix.m }}", path: "diver-ios/build/*.*" }
