@@ -254,7 +254,7 @@ enum Flower {
 /// while it opens, so that picture is only black, and the one lily there is begins when iOS has finished.
 final class Lily: UIView {
     private let flower = Flower.view()
-    private var link: CADisplayLink?, begun = 0.0, seen = 0, left = 0.0, quick = false
+    private var link: CADisplayLink?, clock = 0.0, last = 0.0, seen = 0, left = -1.0, quick = false
     init() {
         super.init(frame: .zero)
         backgroundColor = .black; autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -268,7 +268,7 @@ final class Lily: UIView {
         let s = Flower.size(bounds.size)
         flower.bounds.size = s
         flower.center = CGPoint(x: Flower.dot((bounds.width - s.width) / 2) + s.width / 2, y: Flower.dot((bounds.height - s.height) / 2) + s.height / 2)
-        if begun == 0 { pose(0) }
+        if last == 0 { pose(0) }
     }
     private func pose(_ t: Double) {
         let k = CGFloat(1 - pow(1 - min(max(t / 1.3, 0), 1), 3.4))
@@ -283,19 +283,21 @@ final class Lily: UIView {
         link = l
     }
     private static func soft(_ v: Double) -> CGFloat { let t = CGFloat(min(max(v, 0), 1)); return t * t * (3 - 2 * t) }
-    /// Worked out from the time since the first picture that was really shown, so a slow start can't swallow the beginning.
+    /// Its own clock begins with the first picture that was really shown, and stands still while the phone is too busy to show the next one:
+    /// so a slow start can't swallow a part of it.
     @objc private func step(_ l: CADisplayLink) {
         seen += 1
         if seen < 4 { return }
         let now = l.targetTimestamp
-        if begun == 0 { begun = now }
-        let t = now - begun
+        if last > 0 { clock += min(now - last, 1.0 / 30) }
+        last = now
+        let t = clock
         pose(t)
-        if left == 0, t >= 1.2 || (quick && t > 0) { left = now }
+        if left < 0, t >= 1.2 || (quick && t > 0) { left = t }
         let here = Lily.soft(t / 0.30)
-        guard left > 0 else { flower.alpha = here; return }
+        guard left >= 0 else { flower.alpha = here; return }
         // the flower goes a little ahead of the black, so no song shows through it
-        let out = now - left
+        let out = t - left
         flower.alpha = here * (1 - Lily.soft(out / (quick ? 0.10 : 0.28)))
         let k = Lily.soft((out - (quick ? 0.06 : 0.20)) / (quick ? 0.14 : 0.36))
         alpha = 1 - k
