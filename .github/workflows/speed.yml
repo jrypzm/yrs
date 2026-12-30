@@ -1,0 +1,13 @@
+name: Speed
+on: { push: { branches: [speed-test] } }
+permissions: { contents: read }
+jobs:
+  speed:
+    runs-on: ${{ matrix.m }}
+    strategy: { fail-fast: false, matrix: { m: [ubuntu-latest, ubuntu-24.04-arm, windows-latest] } }
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd speed && node run.mjs
