@@ -13,12 +13,15 @@ on:
       old:
         description: "yes: test on iOS 15.5 and an iPhone 6s"
         default: "no"
+      only:
+        description: "light: film only the light"
+        default: ""
 
 permissions:
   contents: write
 
 concurrency:
-  group: music-ios-${{ github.ref }}-${{ inputs.mac }}-${{ inputs.old }}
+  group: music-ios-${{ github.ref }}-${{ inputs.mac }}-${{ inputs.old }}-${{ inputs.only }}
   cancel-in-progress: true
 
 jobs:
@@ -41,6 +44,7 @@ jobs:
         run: sh music-ios/old.sh
       - name: Check it on a simulated iPhone, photograph every screen, measure it
         shell: bash
+        env: { ONLY: "${{ inputs.only }}" }
         run: |
           set -o pipefail
           sh music-ios/screens.sh 2>&1 | tee -a music-ios/build.log

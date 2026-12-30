@@ -21,6 +21,13 @@ enum Demo {
                 let l = Library.shared.tracks
                 Player.shared.play(l.first { a.contains("-drum") ? $0.id.hasSuffix("drum.wav") : $0.title == "Lantern Hours" } ?? l[0], from: l)
                 if a.contains("-player") { r.deck.go(1) }
+                if a.contains("-drum") {
+                    var s = ""
+                    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+                        s += String(format: "%.2f %.2f %@\n", Player.shared.position, Player.shared.loud(), r.deck.lives ? "lives" : "still")
+                        try? s.write(to: out.deletingLastPathComponent().appendingPathComponent("loud.txt"), atomically: true, encoding: .utf8)
+                    }
+                }
                 if a.contains("-focus") { r.alone(.focus) }
             }
             if !steps.isEmpty { next() }
