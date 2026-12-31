@@ -13,8 +13,7 @@ jobs:
       - run: |
           pip install --break-system-packages -q "yt-dlp[default]" 2>&1 | tail -2; yt-dlp --version
           export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin
-          brew install -q ffmpeg curl >/tmp/brew.txt 2>&1 || true
           command -v ffmpeg || true
           for c in $(brew --prefix)/opt/curl/bin/curl; do $c -V | head -3 || true; if $c -V | grep HTTP3 >/dev/null; then ln -sf $c curl3; fi; done
           ls -l curl3 || true
-      - run: export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin; python3 race/video.py
+      - run: export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin; python3 race/extra.py
