@@ -23,6 +23,22 @@ def best(a,mime):
     x=[q for q in a if q['mimeType'].startswith(mime) and not q.get('isDrc')]; return max(x,key=lambda q:q.get('averageBitrate',0)) if x else None
 def get(u,ua,lo,hi,extra=()):
     o,e=curl('-A',ua,'-r',f'{lo}-{hi}','-o','/dev/null','-w','%{http_code} %{size_download} %{time_total} %{time_starttransfer} %{http_version}',*extra,u); p=o.decode().split(); return (int(p[0]),int(p[1]),float(p[2]),float(p[3]),p[4]) if len(p)==5 else (0,0,0,0,e.decode()[:80])
+import socket
+from urllib.parse import urlparse,parse_qs
+def fam(h):
+    o=''
+    for n,x in (('4',socket.AF_INET),('6',socket.AF_INET6)):
+        try: socket.getaddrinfo(h,443,x); o+=n
+        except Exception: pass
+    return o or '-'
+def others(u):
+    'the same link on the other servers YouTube names in it'
+    h=urlparse(u).hostname; q=parse_qs(urlparse(u).query); n=h.split('---')[0]; out=[]
+    for m in q.get('mn',[''])[0].split(','):
+        x=f'{n}---{m}.googlevideo.com'
+        if m and x!=h: out.append((x,u.replace(h,x,1)))
+    for f in q.get('fallback_host',[]): out.append((f,u.replace(h,f,1)))
+    return out
 host=lambda u:re.search('//([^/]+)',u)[1]
 print('== doors: fresh visitor and link each time'); keep={}
 for name,f in F.items():
@@ -35,7 +51,11 @@ for name,f in F.items():
         q=best(a,'audio/mp4') or best(a,'video/mp4'); n=int(q['contentLength']); r=get(q['url'],f['ua'],0,min(n,4<<20)-1); codes.append(r[0])
         if r[0]==206: keep[name]=(a,f); good.append(host(q['url']))
         else:
-            bad.append(host(q['url'])); same.append([get(q['url'],f['ua'],0,65535)[0] for _ in range(3)])
+            bad.append(host(q['url']))
+            if len(bad)<=3: print('   refused:',r[0],host(q['url']),'has',fam(host(q['url'])),'others:',[(h,fam(h),get(v,f['ua'],0,min(n,4<<20)-1)[:3]) for h,v in others(q['url'])],{k:v for k,v in parse_qs(urlparse(q['url']).query).items() if k in('mn','ms','mm','mvi','initcwndbps','fallback_host','redirect_counter','rn')})
+            for h,v in others(q['url']):
+                if get(v,f['ua'],0,65535)[0]==206: keep.setdefault(name,([dict(z,url=z['url'].replace(host(z['url']),h,1)) for z in a],f)); break
+            same.append([get(q['url'],f['ua'],0,65535)[0] for _ in range(3)])
         if k==0: print(name,'has',sorted((x['itag'],x.get('averageBitrate',0)//1000) for x in a if x['mimeType'].startswith('audio')),q['itag'],n)
         time.sleep(.4)
     print(f'{name}: codes',{c:codes.count(c) for c in set(codes)},'status',sts,'link median %.2f'%st.median(lt)); 
