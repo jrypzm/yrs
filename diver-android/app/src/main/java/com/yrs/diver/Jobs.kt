@@ -126,7 +126,8 @@ object Jobs {
     private fun sound(j: Job, others: Int) {
         val f = Tube.look(j.song.id, j.stop).first; val k = f.opus ?: f.aac!!; if (j.song.title.isEmpty() || j.song.secs == 0) j.song = f.song; j.size = k.size; room(k.size * 2)
         // its names and its cover come while the sound does
-        val t0 = System.nanoTime(); fun at() = String.format(java.util.Locale.US, "%.2f", (System.nanoTime() - t0) / 1e9); val log = java.util.Collections.synchronizedList(ArrayList<String>()); j.log = log; log.add("asked ${String.format(java.util.Locale.US, "%.2f", (t0 - j.began) / 1e9)}")
+        val t0 = System.nanoTime(); fun at() = String.format(java.util.Locale.US, "%.2f", (System.nanoTime() - t0) / 1e9)
+        val log = java.util.Collections.synchronizedList(ArrayList<String>()); j.log = log; log.add("asked ${String.format(java.util.Locale.US, "%.2f", (t0 - j.began) / 1e9)}")
         val pic = Tube.crew.submit(Callable { cover(f.song, j.stop, 1000).also { log.add("cover ${at()}") } })
         val who = Tube.crew.submit(Callable { (try { Tube.better(f.song, j.stop) } catch (_: Exception) { f.song }).also { log.add("names ${at()}") }.let { s -> s to if (s.art != f.song.art) cover(s, j.stop, 1000) else null } })
         val raw = File(app.cacheDir, "${j.key}.part"); val lanes = if (k.size > 12 shl 20) (if (others == 0) 8 else 3) else if (others == 0) 3 else if (others == 1) 2 else 1
