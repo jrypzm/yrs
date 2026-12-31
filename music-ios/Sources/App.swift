@@ -41,7 +41,7 @@ final class App: UIResponder, UIApplicationDelegate {
             if a.applicationState == .background {
                 // whoever only looks at something else for a moment finds everything as it was; while nothing plays iOS wants the memory sooner
                 if Date().timeIntervalSince(App.locked) < 3 { self?.away = false; self?.root.unhide() }
-                if Player.shared.isPlaying { self?.root.shed(after: 180) } else { self?.root.shed() }
+                else if Player.shared.isPlaying { self?.root.shed(after: 180) } else { self?.root.shed() }
             }
             malloc_zone_pressure_relief(nil, 0)
             self?.finish()
