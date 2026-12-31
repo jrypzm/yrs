@@ -130,7 +130,7 @@ object Jobs {
         val log = java.util.Collections.synchronizedList(ArrayList<String>()); j.log = log; log.add("asked ${String.format(java.util.Locale.US, "%.2f", (t0 - j.began) / 1e9)}")
         val pic = Tube.crew.submit(Callable { cover(f.song, j.stop, 1000).also { log.add("cover ${at()}") } })
         val who = Tube.crew.submit(Callable { (try { Tube.better(f.song, j.stop) } catch (_: Exception) { f.song }).also { log.add("names ${at()}") }.let { s -> s to if (s.art != f.song.art) cover(s, j.stop, 1000) else null } })
-        val raw = File(app.cacheDir, "${j.key}.part"); val lanes = if (k.size > 12 shl 20) (if (others == 0) 6 else 3) else if (others == 0) 5 else if (others == 1) 2 else 1
+        val raw = File(app.cacheDir, "${j.key}.part"); val lanes = if (k.size > 12 shl 20) (if (others == 0) 6 else 3) else if (others == 0) 4 else if (others == 1) 2 else 1
         RandomAccessFile(raw, "rw").use { r ->
             val ch = r.channel; val at = if (k.webm) 0L else Box.HEAD; ch.truncate(at + k.size); val g = Fetch(j.song.id, f, listOf(Want(k.itag, k.size, at)), ch, j.stop); j.fetch = g; g.run(lanes, if (others == 0) 12 else 6); log.add("sound ${at()}")
             // the sound is here; for the rest nobody waits long
@@ -153,7 +153,7 @@ object Jobs {
             val ch = FileOutputStream(p.fileDescriptor).channel; val back = java.io.FileInputStream(p.fileDescriptor).channel
             val at = Box.HEAD + a.size; var last = System.nanoTime()
             val g = Fetch(j.song.id, f, listOf(Want(a.itag, a.size, Box.HEAD), Want(k.itag, k.size, at)), ch, j.stop, j.done.clone() as BitSet) { b -> j.done = b; val t = System.nanoTime(); if (t - last > 1_000_000_000) { last = t; main.post { write() } } }
-            j.fetch = g; if (lanes > 0) g.run(lanes, lanes) else g.run(if (others == 0) 8 else 3, if (others == 0) 20 else 8)
+            j.fetch = g; if (lanes > 0) g.run(lanes, lanes) else g.run(if (others == 0) 10 else 4, if (others == 0) 20 else 8)
             val v = Src(back, at, k.size); val t = if (k.webm) Box.webm(v, true, k.colour) else Box.mp4(v, true); val s = Box.mp4(Src(back, Box.HEAD, a.size), false)
             Box.close(ch, at + k.size, listOf(t, s), Tags(f.song.title, f.song.artist))
         }

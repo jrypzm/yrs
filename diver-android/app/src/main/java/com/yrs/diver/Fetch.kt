@@ -81,16 +81,16 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
         val w = way(mine) ?: return null; var b = free.nextSetBit(0)
         if (b >= 0) {
             val s = spans.last { it.first <= b }; val stopAt = minOf(free.nextClearBit(b), s.first + s.blocks)
-            // about a second's work for one line, never so much that YouTube slows it down, and smaller towards the end so that all are done together
-            val want = if (!big) maxOf(1, (count + most - 1) / maxOf(1, most)) else minOf(if (w.speed > 0) (w.speed * 1.2 / block).toInt().coerceIn(4, 32) else 8, maxOf(3, (free.cardinality() / (maxOf(lanes, 1) * 1.6)).toInt()))
+            // four megabytes, never so much that YouTube slows it down; less towards the end, so that all are done together
+            val want = if (!big) maxOf(1, (count + most - 1) / maxOf(1, most)) else maxOf(4, free.cardinality() / maxOf(lanes, 1)).coerceAtMost(16)
             val e = minOf(stopAt, b + want); free.clear(b, e); return Run(s, b, e, w).also { begin(it) }
         }
         // everything is given out: take the far half of what would take longest
         fun rest(r: Run) = r.left / maxOf(r.speed, 1000.0)
         val slow = runs.filter { !it.lost && it.left > 0 && it.end - it.next >= 2 }.maxByOrNull(::rest)
-        if (slow != null && rest(slow) > 0.4) { val mid = slow.next + (slow.end - slow.next + 1) / 2; if (mid < slow.end) { val e = slow.end; slow.end = mid; return Run(slow.span, mid, e, w).also { begin(it) } } }
+        if (slow != null && rest(slow) > 0.9) { val mid = slow.next + (slow.end - slow.next + 1) / 2; if (mid < slow.end) { val e = slow.end; slow.end = mid; return Run(slow.span, mid, e, w).also { begin(it) } } }
         // the last block of a line that hardly moves: do it too, once, and whoever is first wins
-        val stuck = runs.filter { !it.lost && it.left > 0 && it.end - it.next == 1 && !twice[it.next] && (it.quiet > 0.5 || rest(it) > maxOf(1.0, 3 * (0.15 + block / maxOf(w.speed, 50_000.0)))) }.maxByOrNull(::rest) ?: return null
+        val stuck = runs.filter { !it.lost && it.left > 0 && it.end - it.next == 1 && !twice[it.next] && (it.quiet > 0.6 || rest(it) > 1.8) }.maxByOrNull(::rest) ?: return null
         twice.set(stuck.next); note("again ${stuck.next}, ${stuck.way.name} is slow"); return Run(stuck.span, stuck.next, stuck.next + 1, w).also { begin(it) }
     }
     private fun begin(r: Run) { runs.add(r); r.way.lines++; r.way.tried++ }
