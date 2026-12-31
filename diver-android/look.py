@@ -46,7 +46,7 @@ C=[re.search(r'TotalTime: (\d+)',(sh('shell','am','force-stop','com.android.sett
 for _ in range(4): sh('shell','am','force-stop',P); time.sleep(1); do('born'); time.sleep(3)
 say('\n'.join(l for l in log().splitlines() if l.startswith('born')))
 time.sleep(2); shot('1-empty')
-see('Paste link',40); [tap('^(Wait|Close app)$') for _ in range(2) if find(dump(),'isn.t responding')]; do('clip','--es','text','hello'); wait(lambda:'clip set' in log(),15); time.sleep(5); f=see('Paste link'); sh('shell','input','tap',str(f[0]),str(f[1])); time.sleep(1); shot('2-not-a-link'); ok(bool(find(dump(),'isn.t a YouTube link')),'something else in the clipboard')
+see('Paste link',40); [tap('^(Wait|Close app)$') for _ in range(2) if find(dump(),'isn.t responding')]; do('clip','--es','text','hello'); wait(lambda:'clip set' in log(),15); time.sleep(5); f=see('Paste link'); sh('shell','input','tap',str(f[0]),str(f[1])); time.sleep(1); shot('2-not-a-link'); ok(bool(find(dump(),'know that link')),'something else in the clipboard')
 do('clip','--es','text',V); time.sleep(4); f=find(dump(),'Paste link'); sh('shell','input','tap',str(f[0]),str(f[1])); time.sleep(.12); shot('3-moment'); time.sleep(2.5); shot('4-sheet'); d=dump(); ok(bool(find(d,'^Sound')) and bool(find(d,'best')),'the sheet: '+', '.join(re.findall(r'content-desc="((?:Sound|\d+[pK])[^"]*)"',d)))
 tap('^Sound'); time.sleep(.15); shot('5-sound'); w=wait(lambda:len(files('Music'))>0,20); ok(w is not None,f'pasted, Sound: {files("Music")}'); time.sleep(1); shot('6-here')
 tap('Paste link'); time.sleep(2.5); tap('^1080p'); time.sleep(.6); shot('7-video'); w=wait(lambda:len(files('Movies'))>0,60); ok(w is not None,f'pasted, 1080p: {files("Movies")}'); time.sleep(1.5); shot('8-both')
