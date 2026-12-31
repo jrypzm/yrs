@@ -25,7 +25,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
     // ---- the work: blocks, and the runs of them that a line is busy with ----
 
     /** What is done is kept in blocks of this size; small enough that a slow one is soon over. */
-    private val block = if (big) 1 shl 20 else 128 shl 10
+    private val block = if (big) 256 shl 10 else 128 shl 10
     private class Span(val want: Want, val first: Int, val blocks: Int)
     private val spans = ArrayList<Span>().also { l -> var n = 0; for (w in wants) { val k = ((w.size + block - 1) / block).toInt(); l.add(Span(w, n, k)); n += k } }
     private val count = spans.sumOf { it.blocks }
@@ -58,31 +58,40 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
     private fun fits(f: Found) = wants.all { w -> f.kind(w.itag)?.size == w.size }
     private val lock = Object()
 
-    /** The best way for the next piece of work: one never tried, or else the fastest, each now and then given another chance. */
-    private fun way(): Way? {
-        val l = ways.filter { !it.dead && it.turn >= 0 }; if (l.isEmpty()) return null
-        l.firstOrNull { it.tried == 0 && it !== l[0] }?.let { return it }
-        // two lines on each new way are enough to know it
-        l.firstOrNull { it.speed == 0.0 && it.lines < 2 && it.tried < 4 }?.let { return it }
-        return l.maxBy { it.speed }
+    /** What comes in altogether, in bytes a second, and so how long the rest will take. */
+    private var rate = 0.0
+    private val eta: Double get() = if (rate <= 0) (if (big) 99.0 else 1.0) else (whole - come.get()) / rate
+
+    /** The best way for the next piece of work. While there is time, new ways are tried; near the end a line stays where it is, for a new one costs more than it brings. */
+    private fun way(mine: Way?): Way? {
+        val l = ways.filter { !it.dead && it.turn >= 0 }; if (l.isEmpty()) return null; val best = l.maxBy { it.speed }
+        if (eta > 1.5 && rate > 0) {
+            l.firstOrNull { it.tried == 0 }?.let { return it }
+            // two lines on each new way are enough to know it
+            l.firstOrNull { it.speed == 0.0 && it.lines < 2 && it.tried < 4 }?.let { return it }
+        }
+        // from one way to another only for a real difference
+        if (mine != null && mine in l && (mine.speed == 0.0 && best.speed == 0.0 || mine.speed > best.speed * (if (eta > 1.5) 0.7 else 0.3))) return mine
+        return best
     }
+    private val twice = BitSet()
 
     /** The next piece of work for a line, or nothing if there is none left. */
-    private fun take(): Run? {
-        val w = way() ?: return null; var b = free.nextSetBit(0)
+    private fun take(mine: Way?): Run? {
+        val w = way(mine) ?: return null; var b = free.nextSetBit(0)
         if (b >= 0) {
             val s = spans.last { it.first <= b }; val stopAt = minOf(free.nextClearBit(b), s.first + s.blocks)
-            // about a second's work for one line, but never so much that YouTube slows it down
-            val want = if (!big) maxOf(1, (count + most - 1) / maxOf(1, most)) else if (w.speed > 0) (w.speed * 1.2 / block).toInt().coerceIn(1, 8) else 2
+            // about a second's work for one line, never so much that YouTube slows it down, and smaller towards the end so that all are done together
+            val want = if (!big) maxOf(1, (count + most - 1) / maxOf(1, most)) else minOf(if (w.speed > 0) (w.speed * 1.2 / block).toInt().coerceIn(4, 32) else 8, maxOf(3, (free.cardinality() / (maxOf(lanes, 1) * 1.6)).toInt()))
             val e = minOf(stopAt, b + want); free.clear(b, e); return Run(s, b, e, w).also { begin(it) }
         }
         // everything is given out: take the far half of what would take longest
-        val slow = runs.filter { !it.lost && it.left > 0 }.maxByOrNull { it.left / maxOf(it.speed, 1000.0) } ?: return null
-        val rest = slow.left / maxOf(slow.speed, 1000.0); val mid = slow.next + (slow.end - slow.next + 1) / 2
-        if (slow.end - slow.next >= 2 && rest > 0.25 && mid < slow.end) { val e = slow.end; slow.end = mid; return Run(slow.span, mid, e, w).also { begin(it) } }
-        // the last block, and it hardly moves: do it too, and whoever is first wins
-        if ((slow.quiet > 0.4 || rest > 1.5) && runs.count { it.next == slow.next } < 2) { note("again ${slow.next}, ${slow.way.name} is slow"); return Run(slow.span, slow.next, slow.next + 1, w).also { begin(it) } }
-        return null
+        fun rest(r: Run) = r.left / maxOf(r.speed, 1000.0)
+        val slow = runs.filter { !it.lost && it.left > 0 && it.end - it.next >= 2 }.maxByOrNull(::rest)
+        if (slow != null && rest(slow) > 0.4) { val mid = slow.next + (slow.end - slow.next + 1) / 2; if (mid < slow.end) { val e = slow.end; slow.end = mid; return Run(slow.span, mid, e, w).also { begin(it) } } }
+        // the last block of a line that hardly moves: do it too, once, and whoever is first wins
+        val stuck = runs.filter { !it.lost && it.left > 0 && it.end - it.next == 1 && !twice[it.next] && (it.quiet > 0.5 || rest(it) > maxOf(1.0, 3 * (0.15 + block / maxOf(w.speed, 50_000.0)))) }.maxByOrNull(::rest) ?: return null
+        twice.set(stuck.next); note("again ${stuck.next}, ${stuck.way.name} is slow"); return Run(stuck.span, stuck.next, stuck.next + 1, w).also { begin(it) }
     }
     private fun begin(r: Run) { runs.add(r); r.way.lines++; r.way.tried++ }
     private fun end(r: Run) {
@@ -90,7 +99,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
         r.way.lines--; r.way.got += r.got; r.way.busy += (System.nanoTime() - r.since) / 1e9
         // the newer counts more than the older
         if (r.way.busy > 6) { r.way.got /= 2; r.way.busy /= 2 }
-        for (b in r.next until r.end) if (!done[b] && runs.none { b in it.next until it.end }) { free.set(b); if (b == r.next && r.have > 0) come.addAndGet(-r.have.toLong()) }
+        for (b in r.next until r.end) twice.clear(b); for (b in r.next until r.end) if (!done[b] && runs.none { b in it.next until it.end }) { free.set(b); if (b == r.next && r.have > 0) come.addAndGet(-r.have.toLong()) }
         lock.notifyAll()
     }
 
@@ -107,11 +116,11 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
                 stop.check(); val t = System.nanoTime()
                 // silent ones are let go, and their work is free again
                 val dead = synchronized(lock) { runs.filter { !it.lost && it.quiet > (if (it.got == 0L) minOf(8.0, 2.0 + it.way.fails) else 1.2 + it.way.fails * 0.4) }.onEach { it.lost = true } }
-                for (r in dead) { note("silent ${r.way.name} at ${r.next}"); r.line?.close(); synchronized(lock) { r.way.fails++; if (r.way.fails > (if (ways.count { !it.dead } > 1) 3 else 6)) r.way.dead = true; end(r) } }
+                for (r in dead) { note("silent ${r.way.name} at ${r.next}"); r.line?.close(); synchronized(lock) { if (r.got == 0L) r.way.fails++; if (r.way.fails > (if (ways.count { !it.dead } > 1) 3 else 6)) r.way.dead = true; end(r) } }
                 // what takes longer than a moment is worth looking for a better way
-                if (!asked && now() > (if (big) 0.25 else 0.7)) { asked = true; if (first == 0) more() }
+                if (!asked && now() > (if (big) 0.25 else 0.6) && eta > (if (big) 1.5 else 0.8)) { asked = true; if (first == 0) more() }
                 if ((t - sampled) / 1e9 >= 0.5) {
-                    val s = (come.get() - at) / ((t - sampled) / 1e9); at = come.get(); sampled = t; synchronized(notes) { pace.add((s / 104857.6).toInt() / 10.0) }
+                    val s = (come.get() - at) / ((t - sampled) / 1e9); at = come.get(); sampled = t; synchronized(lock) { rate = if (rate <= 0) s else (rate + s) / 2 }; synchronized(notes) { pace.add((s / 104857.6).toInt() / 10.0) }
                     // more lines, for as long as they bring more
                     if (big && s > best * 1.07 && lanes < top) { best = maxOf(best, s); grown = minOf(top, lanes + 3); last = t } else if (big && lanes < top && t - last > 3e9 && s < best * 0.6) { grown = minOf(top, lanes + 2); best = s; last = t }
                 }
@@ -132,11 +141,11 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
     private fun lane() {
         lanes++
         Tube.crew.execute {
-            var line: Line? = null; val b = ByteArray(256 shl 10)
+            var line: Line? = null; var mine: Way? = null; val b = ByteArray(256 shl 10)
             try {
                 while (true) {
-                    val r = synchronized(lock) { var x: Run?; while (true) { if (fault != null || done.cardinality() >= count) return@execute; if (big && lanes > most) return@execute; x = take(); if (x != null) break; if (ways.all { it.dead }) climb() else lock.wait(60) }; x!! }
-                    line = work(r, line, b)
+                    val r = synchronized(lock) { var x: Run?; while (true) { if (fault != null || done.cardinality() >= count) return@execute; if (big && lanes > most) return@execute; x = take(mine); if (x != null) break; if (ways.all { it.dead }) climb() else lock.wait(60) }; x!! }
+                    mine = r.way; line = work(r, line, b)
                 }
             } catch (e: Exception) { synchronized(lock) { if (fault == null) fault = e; lock.notifyAll() } } finally { synchronized(lock) { lanes-- }; line?.let { Line.back(it) } }
         }
@@ -156,7 +165,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
             }
         } catch (e: Gone) { throw e } catch (e: IOException) {
             stop.check(); line?.close(); val old = line?.old == true && r.got == 0L
-            synchronized(lock) { if (!r.lost) { end(r); if (!old) { w.fails++; note("${w.name} at ${r.next}: ${e.message?.take(50)}"); if (w.fails > (if (ways.count { !it.dead } > 1) 2 else 5)) w.dead = true } } }
+            synchronized(lock) { if (!r.lost) { end(r); if (!old) { if (r.got == 0L) w.fails++; note("${w.name} at ${r.next}: ${e.message?.take(50)}"); if (w.fails > (if (ways.count { !it.dead } > 1) 2 else 5)) w.dead = true } } }
             if (!old) stop.rest(60); return null
         }
     }
@@ -165,7 +174,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
     private fun moved(w: Way, x: Want): Uri = synchronized(lock) { w.where(x) } ?: w.url(x)
 
     /** Nobody may write any more once the download is over: the file goes on to somebody else. */
-    private var over = false; private var writing = 0
+    private var over = false; private var writing = 0; private var kept = System.nanoTime()
     private fun pour(a: Line.Reply, r: Run, b: ByteArray) {
         val w = r.span.want; var n = 0
         // each block is written when it is whole; it counts as done at that moment
@@ -181,7 +190,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
                     synchronized(lock) { if (r.lost) { come.addAndGet(-n.toLong()); return }; r.have += n }; n = 0
                 }
             }
-            val c = synchronized(lock) { r.have = 0; r.next = here + 1; if (done[here]) { come.addAndGet(-size.toLong()); null } else { done.set(here); if (done.cardinality() >= count) lock.notifyAll(); if (each != null) done.clone() as BitSet else null } }; if (c != null) each?.invoke(c)
+            val c = synchronized(lock) { r.have = 0; r.next = here + 1; if (done[here]) { come.addAndGet(-size.toLong()); null } else { done.set(here); if (done.cardinality() >= count) lock.notifyAll(); if (each != null && System.nanoTime() - kept > 1_000_000_000) { kept = System.nanoTime(); done.clone() as BitSet } else null } }; if (c != null) each?.invoke(c)
         }
         // whoever shared the last bit of the work has done it already, or the end came closer
         if (a.read(b, 0, 1) >= 0) r.line?.close()

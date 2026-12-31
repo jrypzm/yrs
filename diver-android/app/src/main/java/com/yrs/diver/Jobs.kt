@@ -130,7 +130,7 @@ object Jobs {
         val log = java.util.Collections.synchronizedList(ArrayList<String>()); j.log = log; log.add("asked ${String.format(java.util.Locale.US, "%.2f", (t0 - j.began) / 1e9)}")
         val pic = Tube.crew.submit(Callable { cover(f.song, j.stop, 1000).also { log.add("cover ${at()}") } })
         val who = Tube.crew.submit(Callable { (try { Tube.better(f.song, j.stop) } catch (_: Exception) { f.song }).also { log.add("names ${at()}") }.let { s -> s to if (s.art != f.song.art) cover(s, j.stop, 1000) else null } })
-        val raw = File(app.cacheDir, "${j.key}.part"); val lanes = if (k.size > 12 shl 20) (if (others == 0) 6 else 3) else if (others == 0) 4 else if (others == 1) 2 else 1
+        val raw = File(app.cacheDir, "${j.key}.part"); val lanes = if (k.size > 12 shl 20) (if (others == 0) 6 else 3) else if (others == 0) 5 else if (others == 1) 2 else 1
         RandomAccessFile(raw, "rw").use { r ->
             val ch = r.channel; val at = if (k.webm) 0L else Box.HEAD; ch.truncate(at + k.size); val g = Fetch(j.song.id, f, listOf(Want(k.itag, k.size, at)), ch, j.stop); j.fetch = g; g.run(lanes, if (others == 0) 12 else 6); log.add("sound ${at()}")
             // the sound is here; for the rest nobody waits long
@@ -198,7 +198,7 @@ object Jobs {
     private val book by lazy { AtomicFile(File(app.filesDir, "jobs.json")) }
     private fun write() {
         val a = JSONArray()
-        for (j in list) a.put(JSONObject().put("id", j.song.id).put("name", j.song.name).put("artist", j.song.artist).put("album", j.song.album).put("secs", j.song.secs).put("art", j.song.art).put("title", j.song.title).put("itag", j.itag).put("label", j.label).put("size", j.size).put("uri", j.uri?.toString() ?: "").put("state", if (j.state == State.GO) "WAIT" else j.state.name).put("why", j.why).put("web", j.web).put("blocks", if (j.film && j.state != State.DONE) java.util.Base64.getEncoder().encodeToString(j.done.toByteArray()) else ""))
+        for (j in list) a.put(JSONObject().put("id", j.song.id).put("name", j.song.name).put("artist", j.song.artist).put("album", j.song.album).put("secs", j.song.secs).put("art", j.song.art).put("title", j.song.title).put("itag", j.itag).put("label", j.label).put("size", j.size).put("uri", j.uri?.toString() ?: "").put("state", if (j.state == State.GO) "WAIT" else j.state.name).put("why", j.why).put("web", j.web).put("quarters", if (j.film && j.state != State.DONE) java.util.Base64.getEncoder().encodeToString(j.done.toByteArray()) else ""))
         val b = a.toString().toByteArray(); pen.execute { try { val o = book.startWrite(); try { o.write(b); book.finishWrite(o) } catch (e: IOException) { book.failWrite(o) } } catch (_: IOException) {} }
     }
     private val pen = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -206,7 +206,7 @@ object Jobs {
         try {
             val a = JSONArray(String(book.readFully()))
             for (i in 0 until a.length()) { val o = a.getJSONObject(i)
-                list.add(Job(Song(o.getString("id"), o.getString("name"), o.optString("artist"), o.optString("album"), o.optInt("secs"), o.optString("art"), o.optString("title")), o.getInt("itag"), o.optString("label")).apply { size = o.optLong("size"); uri = o.optString("uri").ifEmpty { null }?.let(Uri::parse); state = State.valueOf(o.optString("state", "DONE")); why = o.optString("why"); web = o.optBoolean("web"); done = BitSet.valueOf(java.util.Base64.getDecoder().decode(o.optString("blocks"))) }) }
+                list.add(Job(Song(o.getString("id"), o.getString("name"), o.optString("artist"), o.optString("album"), o.optInt("secs"), o.optString("art"), o.optString("title")), o.getInt("itag"), o.optString("label")).apply { size = o.optLong("size"); uri = o.optString("uri").ifEmpty { null }?.let(Uri::parse); state = State.valueOf(o.optString("state", "DONE")); why = o.optString("why"); web = o.optBoolean("web"); done = BitSet.valueOf(java.util.Base64.getDecoder().decode(o.optString("quarters"))) }) }
         } catch (_: java.io.FileNotFoundException) {} catch (e: Exception) { android.util.Log.w("diver", "the list", e) }
     }
 }
