@@ -17,6 +17,8 @@ import java.util.concurrent.atomic.AtomicLong
 class Want(val itag: Int, val size: Long, val at: Long)
 
 class Fetch(private val id: String, found: Found, private val wants: List<Want>, private val ch: FileChannel, private val stop: Stop, val done: BitSet = BitSet(), private val each: ((BitSet) -> Unit)? = null) {
+    /** The other sites have one server only, and it sometimes has to fetch an old video first: asking again makes it no faster. */
+    private val only = found.site != Site.YOUTUBE
     private val whole = wants.sumOf { it.size }; private val come = AtomicLong(); private val big = whole > 12 shl 20
     val part: Double get() = (come.get().toDouble() / whole).coerceAtMost(1.0); val bytes get() = come.get().coerceAtMost(whole)
     val notes = ArrayList<String>(); private val t0 = System.nanoTime(); private fun now() = (System.nanoTime() - t0) / 1e9
@@ -90,7 +92,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
         val slow = runs.filter { !it.lost && it.left > 0 && it.end - it.next >= 2 }.maxByOrNull(::rest)
         if (slow != null && rest(slow) > 0.9) { val mid = slow.next + (slow.end - slow.next + 1) / 2; if (mid < slow.end) { val e = slow.end; slow.end = mid; return Run(slow.span, mid, e, w).also { begin(it) } } }
         // the last block of a line that hardly moves: do it too, once, and whoever is first wins
-        val stuck = runs.filter { !it.lost && it.left > 0 && it.end - it.next == 1 && !twice[it.next] && (it.quiet > 0.6 || rest(it) > 1.8) }.maxByOrNull(::rest) ?: return null
+        val stuck = runs.filter { !it.lost && it.left > 0 && it.end - it.next == 1 && !twice[it.next] && (it.quiet > (if (only) 1.5 else 0.6) || rest(it) > (if (only) 3.0 else 1.8)) }.maxByOrNull(::rest) ?: return null
         twice.set(stuck.next); note("again ${stuck.next}, ${stuck.way.name} is slow"); return Run(stuck.span, stuck.next, stuck.next + 1, w).also { begin(it) }
     }
     private fun begin(r: Run) { runs.add(r); r.way.lines++; r.way.tried++ }
@@ -117,7 +119,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
                 // silent ones are let go, and their work is free again
                 // (one at a time, the most silent first; and if all are silent it is the phone's own internet, which mostly comes back by itself)
                 val dead = synchronized(lock) { val l = runs.filter { !it.lost && it.left > 0 }; val still = l.isNotEmpty() && l.none { it.quiet < 0.5 }
-                    if (t - let < 2e8) emptyList() else l.filter { it.quiet > (if (still) 3.5 else if (it.got == 0L) minOf(8.0, 2.0 + it.way.fails) else 1.2 + it.way.fails * 0.4) }.sortedByDescending { it.quiet }.take(1).onEach { it.lost = true; let = t } }
+                    if (t - let < 2e8) emptyList() else l.filter { it.quiet > (if (still || only) 3.5 else if (it.got == 0L) minOf(8.0, 2.0 + it.way.fails) else 1.2 + it.way.fails * 0.4) }.sortedByDescending { it.quiet }.take(1).onEach { it.lost = true; let = t } }
                 for (r in dead) { note("silent ${r.way.name} at ${r.next}"); r.line?.close(); synchronized(lock) { if (r.got == 0L) r.way.fails++; if (r.way.fails > (if (ways.count { !it.dead } > 1) 3 else 6)) r.way.dead = true; end(r) } }
                 // what takes longer than a moment is worth looking for a better way
                 if (!asked && ways[0].found.site == Site.YOUTUBE && now() > (if (big) 0.25 else 0.6) && eta > (if (big) 1.5 else 0.8)) { asked = true; if (first == 0) more() }

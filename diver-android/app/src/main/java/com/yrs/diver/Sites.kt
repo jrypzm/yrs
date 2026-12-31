@@ -90,12 +90,12 @@ object Sites {
         if (h == "i.redd.it" || h == "preview.redd.it") return Found(Song("rd_$file", "Picture from Reddit", "", "", 0, url), Site.REDDIT, photo = photo("https://i.redd.it/" + file.substringAfterLast("-"), url))
         if (h == "v.redd.it") return film(p[0], Song("rd_v-${p[0]}", "Video from Reddit"), stop)
         if (h == "redd.it") return reddit(p[0], null, stop)
-        if (after("s") != null) return follow(land(url, stop) ?: throw Trouble("Reddit didn’t open its short link. Open the post, then copy its link"), stop, n + 1)
+        if (after("s") != null) return follow(land(url, stop) ?: throw Trouble("Reddit didn’t open its short link. Open it in the browser and copy the link from there"), stop, n + 1)
         if (p.firstOrNull() == "media") u.getQueryParameter("url")?.let { return follow(it, stop, n + 1) }
         val id = after("comments", "gallery") ?: throw Trouble("Copy the link of one post", true); val i = p.indexOf("comments")
         return reddit(id, if (i >= 2) p[i - 2] + "/" + p[i - 1] else null, stop)
     }
-    internal fun peek(url: String): String = ask(url, null).let { "${it.code} ${it.head["location"]?.take(90)} ${it.body.size} bytes, post inside: ${String(it.body).contains("179exao")}" }
+    internal fun peek(url: String): String = ask(url, null).let { "${it.code} ${it.head["location"]?.take(90)} ${it.body.size} bytes, post inside: ${String(it.body).contains("179exao")}" + (if (it.code == 403) " " + String(it.body).replace(Regex("(?s)<(script|style).*?</\\1>"), "").replace(Regex("<[^>]+>|\\s+"), " ").replace(Regex(" +"), " ").take(300) else "") }
     /** Where one of Reddit's short links leads. Reddit answers only a browser there, so if the quick way fails the phone's own one opens it. */
     private fun land(url: String, stop: Stop?): String? {
         fun good(s: String?) = s?.takeIf { it.contains("/comments/") }
