@@ -7,9 +7,9 @@ permissions: { contents: read }
 concurrency: { group: "diver-net-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   net:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 40
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, ubuntu-24.04-arm] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,7 +17,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.11.1" }
       - run: |
-          cd diver-android; D=$(ip route get 1.1.1.1 | grep -oP 'dev \K\S+'); echo "dev $D"; sysctl net.ipv4.tcp_congestion_control net.ipv4.tcp_rmem
+          set +e; cd diver-android; D=$(ip route get 1.1.1.1 | grep -oP 'dev \K\S+'); echo "dev $D"; sysctl net.ipv4.tcp_congestion_control net.ipv4.tcp_rmem
           T() { gradle testLookUnitTest --tests '*NetTest*' -Dnet="$1" 2>&1 | grep -vE "^(>|$|BUILD|Down|WARN)|JAVA|warning|OpenJDK" | grep -E "==|MB|asked|fail|rror|xception" | head -40; }
           T "as it is"
           T "limit"

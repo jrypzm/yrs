@@ -21,7 +21,7 @@ class NetTest {
     /** How often one link may be asked before YouTube has enough of it. */
     @Test fun limit() {
         assumeTrue((System.getProperty("net") ?: "") == "limit"); println("== limit")
-        for ((itag, piece) in listOf(251 to 64 shl 10, 251 to 1 shl 20, 399 to 1 shl 20, 401 to 1 shl 20, 401 to 4 shl 20, 401 to 9 shl 20)) for (round in 0..1) {
+        for ((itag, piece) in listOf(Pair(251, 64 shl 10), Pair(251, 1 shl 20), Pair(399, 1 shl 20), Pair(401, 1 shl 20), Pair(401, 4 shl 20), Pair(401, 9 shl 20))) for (round in 0..1) {
             Tube.forget(id); val f = Tube.look(id).first; val k = f.kind(itag)!!; val u = android.net.Uri.parse(k.url); var l = Line(u.host!!, f.road); val b = ByteArray(256 shl 10); var n = 0; var bytes = 0L; var code = 0; val t = System.nanoTime()
             while (n < 1500 && s(t) < 40) { val from = (n.toLong() * piece) % maxOf(1L, k.size - piece); if (!l.good) l = Line(u.host!!, f.road); val a = l.ask("GET", u.encodedPath + "?" + u.encodedQuery, mapOf("User-Agent" to f.agent, "Range" to "bytes=$from-${from + piece - 1}")); code = a.code; if (code != 206) break; while (true) { val r = a.read(b, 0, b.size); if (r < 0) break; bytes += r }; n++ }
             l.close(); println("MB limit: itag $itag, pieces of ${piece shr 10} KB: $n answers, ${bytes shr 20} MB, ${bytes * 10 / k.size / 10.0} times the file, then $code after %.1f s".format(s(t)))
