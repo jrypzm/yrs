@@ -34,6 +34,7 @@ object Probe {
             "state" -> say("list " + Jobs.list.joinToString(" | ") { "${it.key} ${it.state} ${it.size} ${String.format("%.2f", it.part)} done ${it.done.cardinality()} ${it.why} took ${t(it.took)}" })
             "big" -> Tube.crew.execute { val f = Tube.look(ID).first; val k = Play.picks(f)[0]; Jobs.lanes = 1; on { Jobs.get(f.song, k.kind.itag, k.label) } }
             "speed" -> Tube.crew.execute { val t = Speed.run(x) {}; for (l in t.lines()) say("speed: $l"); say("SPEED END") }
+            "why" -> Tube.crew.execute { try { why() } catch (e: Throwable) { say("stopped: ${Log.getStackTraceString(e)}") }; say("WHY END") }
             "engine" -> Tube.crew.execute { try { engine() } catch (e: Throwable) { ok(false, "stopped: ${Log.getStackTraceString(e)}") }; say("END $right right, $wrong wrong") }
         }
     }
@@ -73,6 +74,23 @@ object Probe {
         for (n2 in listOf(1, 3, 6, 10, 14)) { Jobs.lanes = n2; val k = g.films.filter { it.size > 60 shl 20 }.minBy { it.size }; val x = on { Jobs.job(ID, k.itag)?.let(Jobs::delete); Jobs.get(g.song, k.itag, "lanes") }; x.end(120.0); say("${size(x.size)} over $n2 lines: ${t(x.took)} ${x.why}") }; Jobs.lanes = 0
         // stopped in the middle, and gone
         val k = g.films.maxBy { it.size }; on { Jobs.job(ID, k.itag)?.let(Jobs::delete) }; Thread.sleep(500); val x = on { Jobs.get(g.song, k.itag, "4K") }; wait(20.0) { x.part > 0.15 }; val p = x.part; on { Jobs.delete(x) }; Thread.sleep(1200); ok(!Jobs.here(x) && p < 1, "cancelled at ${(p * 100).toInt()}%, nothing left of it")
+    }
+    /** The same 80 MB again and again, each time with one more part of the app, to see which part makes it slow. */
+    private fun why() {
+        val f = Tube.look(ID).first; val k = f.films.filter { it.size > 60 shl 20 }.minBy { it.size }; val u = android.net.Uri.parse(k.url)
+        fun time(w: String, g: () -> String) { val c0 = android.os.Process.getElapsedCpuTime(); val t0 = System.nanoTime(); val x = try { g() } catch (e: Exception) { "$e" }; val d = (System.nanoTime() - t0) / 1e9; say("why $w: ${t(d)}, ${String.format("%.1f", k.size / 1048576.0 / d)} MB/s, processor ${android.os.Process.getElapsedCpuTime() - c0} ms  ${x.take(260)}"); Thread.sleep(1500) }
+        fun plain(lanes: Int, piece: Long): String { val n = java.util.concurrent.atomic.AtomicLong(); val l = CountDownLatch(lanes); repeat(lanes) { Tube.crew.execute { try { val b = ByteArray(256 shl 10); val x = Line(u.host!!, f.road); while (true) { val a = n.getAndAdd(piece); if (a >= k.size) break; val r = x.ask("GET", u.encodedPath + "?" + u.encodedQuery, mapOf("User-Agent" to f.agent, "Range" to "bytes=$a-${minOf(k.size, a + piece) - 1}")); while (r.read(b, 0, b.size) >= 0) { /* gone */ } }; x.close() } finally { l.countDown() } } }; l.await(); return "" }
+        val c = File(a.cacheDir, "why"); fun engine(lanes: Int, top: Int): String { java.io.RandomAccessFile(c, "rw").use { r -> r.setLength(0); val g = Fetch(ID, Tube.look(ID).first, listOf(Want(k.itag, k.size, 0)), r.channel, Stop()); g.run(lanes, top); return g.story() } }
+        fun row(b: Boolean) = on { Jobs.list.clear(); if (b) { val j = Job(f.song, 401, "4K"); j.state = State.GO; j.size = 200L shl 20; j.fetch = Fetch.fake(0.5, j.size); Jobs.list.add(j); Jobs.beatForTest() }; for (h in Jobs.heard.toList()) h() }
+        repeat(2) {
+            for (n in listOf(1, 4, 10)) time("to nowhere, 4 MB pieces, $n lines") { plain(n, 4L shl 20) }
+            time("to nowhere, 1 MB pieces, 4 lines") { plain(4, 1L shl 20) }
+            row(true); time("to nowhere, 4 lines, with a row that moves") { plain(4, 4L shl 20) }; row(false)
+            for ((x, y) in listOf(1 to 1, 4 to 4, 10 to 10, 10 to 20)) time("the engine, $x to $y lines") { engine(x, y) }
+            row(true); time("the engine, 4 lines, with a row that moves") { engine(4, 4) }; row(false)
+            on { Stay.on(a) }; Thread.sleep(1500); time("to nowhere, 4 lines, with the job that keeps it awake") { plain(4, 4L shl 20) }; on { Stay.off() }
+            for (n in listOf(4, 0)) { Jobs.lanes = n; time("the app, $n lines") { val j = on { Jobs.get(f.song, k.itag, "4K") }; j.end(200.0); val x = j.fetch!!.story(); on { Jobs.delete(j) }; x } }; Jobs.lanes = 0
+        }
     }
     /** How fast this test phone is at all: only the internet, only the disk. */
     private fun raw(f: Found) {

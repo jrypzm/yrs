@@ -120,6 +120,7 @@ object Jobs {
     private var beating = false
     private fun beat() { if (!beating) { beating = true; main.post(object : Runnable { override fun run() { if (list.any { it.state == State.GO }) { said(); main.postDelayed(this, 60) } else beating = false } }) } }
 
+    internal fun beatForTest() = beat()
     private class Full : IOException("Not enough room on the phone")
     private fun room(n: Long) { if (StatFs(Environment.getExternalStorageDirectory().path).availableBytes < n + (80 shl 20)) throw Full() }
 
