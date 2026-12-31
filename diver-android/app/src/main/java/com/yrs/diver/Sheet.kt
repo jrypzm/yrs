@@ -48,10 +48,16 @@ class Sheet(c: Context, private val dim: Int) : FrameLayout(c) {
     fun show(f: Found, sound: Boolean, take: (Int, String) -> Unit) {
         val was = box.height; box.removeAllViews(); list.removeAllViews(); row.song = f.song; box.setPadding(0, 8.dp, 0, 10.dp); box.addView(row, LinearLayout.LayoutParams(-1, 84.dp)); box.addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f))
         fun add(v: Choice, itag: Int, label: String) { v.setOnClickListener { if (!gone) { v.knock(); take(itag, label) } }; list.addView(v) }
-        if (sound) add(Choice(context, "Sound", "", false, size((f.opus ?: f.aac)!!.size)), 0, "")
-        Play.picks(f).forEachIndexed { i, p -> add(Choice(context, p.name, p.more, i == 0, size(p.kind.size + (f.aac?.size ?: 0))), p.kind.itag, p.label) }
+        val own = f.opus ?: f.aac; if (sound && (own != null || f.films.any { !it.mute })) add(Choice(context, "Sound", "", false, if (own != null) size(own.size) else if (f.song.secs > 0) size(f.song.secs * 16_000L) else ""), 0, "")
+        Play.picks(f).forEachIndexed { i, p -> add(Choice(context, p.name, p.more, i == 0, size(p.kind.size + (if (p.kind.whole) 0 else f.aac?.size ?: 0))), p.kind.itag, p.label) }
         // it grows from what it was to what it is
         box.post { val d = (box.height - was).toFloat(); if (d > 0 && box.translationY < d) { box.animate().cancel(); box.translationY = d; box.animate().translationY(0f).setDuration(260).setInterpolator(Look.soft).start() } }
+    }
+    /** Everything in an album, chosen already; a touch leaves one out. */
+    fun album(f: Found, take: (List<Int>) -> Unit) {
+        val was = box.height; box.removeAllViews(); list.removeAllViews(); row.song = f.song; box.setPadding(0, 8.dp, 0, 10.dp); box.addView(row, LinearLayout.LayoutParams(-1, 88.dp)); box.addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f))
+        val go = Go(context); val grid = Grid(context, f.things) { n -> go.say = if (n == 0) "Choose at least one" else if (n == 1) "Save 1" else "Save $n"; go.isEnabled = n > 0 }; list.addView(grid, LinearLayout.LayoutParams(-1, -2)); go.setOnClickListener { if (!gone) { go.knock(); take(grid.chosen) } }
+        box.addView(go, LinearLayout.LayoutParams(-1, 56.dp).apply { setMargins(20.dp, 16.dp, 20.dp, 10.dp) }); box.post { val d = (box.height - was).toFloat(); if (d > 0 && box.translationY < d) { box.animate().cancel(); box.translationY = d; box.animate().translationY(0f).setDuration(260).setInterpolator(Look.soft).start() } }
     }
     fun leave(end: () -> Unit) {
         if (gone) return; gone = true; back.animate().alpha(0f).setDuration(180).start()

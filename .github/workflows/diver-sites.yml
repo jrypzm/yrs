@@ -1,0 +1,48 @@
+name: Diver and the other sites
+# Instagram, X and Reddit: real posts, on real Androids and over a plain line.
+on:
+  push:
+    paths: ["diver-android/sites.py", "diver-android/app/src/main/java/com/yrs/diver/Sites.kt", ".github/workflows/diver-sites.yml"]
+permissions: { contents: read }
+concurrency: { group: "diver-sites-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { api: [34, 36] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: cd diver-android && gradle assembleLook --no-daemon -q
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6_pro
+          disable-animations: false
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8G
+          script: adb install -r diver-android/app/build/outputs/apk/look/app-look.apk && cd diver-android && mkdir -p shots && python3 sites.py | tee shots/shots.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "diver-${{ matrix.api }}", path: diver-android/shots/ }
+  line:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - env: { SITES: "yes", OUT: "/tmp/sites" }
+        run: |
+          cd diver-android && gradle testLookUnitTest --tests '*SiteTest*' 2>&1 | grep -E "SITE|^ {6,}|should say|FAILED|Error:|BUILD" | cut -c1-260
+          sudo apt-get install -y -q ffmpeg >/dev/null 2>&1; for f in /tmp/sites/*; do echo "SITE FILE $(basename $f) $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 "$f" 2>&1 | tr '\n' ' ')"; done

@@ -120,7 +120,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
                     if (t - let < 2e8) emptyList() else l.filter { it.quiet > (if (still) 3.5 else if (it.got == 0L) minOf(8.0, 2.0 + it.way.fails) else 1.2 + it.way.fails * 0.4) }.sortedByDescending { it.quiet }.take(1).onEach { it.lost = true; let = t } }
                 for (r in dead) { note("silent ${r.way.name} at ${r.next}"); r.line?.close(); synchronized(lock) { if (r.got == 0L) r.way.fails++; if (r.way.fails > (if (ways.count { !it.dead } > 1) 3 else 6)) r.way.dead = true; end(r) } }
                 // what takes longer than a moment is worth looking for a better way
-                if (!asked && now() > (if (big) 0.25 else 0.6) && eta > (if (big) 1.5 else 0.8)) { asked = true; if (first == 0) more() }
+                if (!asked && ways[0].found.site == Site.YOUTUBE && now() > (if (big) 0.25 else 0.6) && eta > (if (big) 1.5 else 0.8)) { asked = true; if (first == 0) more() }
                 if ((t - sampled) / 1e9 >= 0.5) {
                     val s = (come.get() - at) / ((t - sampled) / 1e9); at = come.get(); sampled = t; synchronized(lock) { rate = if (rate <= 0) s else (rate + s) / 2 }; synchronized(notes) { pace.add((s / 104857.6).toInt() / 10.0) }
                     // more lines, for as long as they bring more
@@ -128,7 +128,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
                 }
                 synchronized(lock) { most = maxOf(most, grown); while (lanes < (if (big) grown else start) && fault == null && !(free.isEmpty && runs.size >= lanes && runs.none { it.end - it.next > 1 })) lane() }
             }
-        } finally { synchronized(lock) { over = true; while (writing > 0) lock.wait(50); if (fault == null) fault = Gone(); for (r in runs) r.lost = true; runs.toList() }.forEach { it.line?.close() }; synchronized(lock) { ways.filter { !it.dead && it.speed > 0 }.maxByOrNull { it.speed }?.let { Tube.worked(it.found.road) } } }
+        } finally { synchronized(lock) { over = true; while (writing > 0) lock.wait(50); if (fault == null) fault = Gone(); for (r in runs) r.lost = true; runs.toList() }.forEach { it.line?.close() }; synchronized(lock) { ways.filter { !it.dead && it.speed > 0 && it.found.site == Site.YOUTUBE }.maxByOrNull { it.speed }?.let { Tube.worked(it.found.road) } } }
     }
     /** Megabytes a second, every half second. */
     val pace = ArrayList<Double>()
@@ -209,6 +209,7 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
     }
     /** Every way is closed: the other ways of asking, one after another. */
     private fun climb() {
+        ways[0].found.site.let { if (it != Site.YOUTUBE) throw Trouble("${it.says} didn’t give the file. Try again") }
         if (climbing) { lock.wait(100); return }
         climbing = true
         try {

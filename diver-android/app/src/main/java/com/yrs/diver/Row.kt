@@ -70,9 +70,9 @@ class Row(c: Context, private val left: Float = 24f, private val right: Float = 
         drawn = m; told = t; val a = who + side; name = s.name; side = ""; two = null
         val by = listOf(s.artist, if (j == null) "" else s.album).filter { it.isNotEmpty() }.joinToString(", ")
         who = when (j?.state) {
-            null -> by; State.WAIT -> "Waiting"
-            State.GO -> { side = "${(j.part * 100).toInt()}%"; val b = j.fetch?.bytes ?: 0; if (j.film) "Video, ${j.label}" + (if (b > 0) ", ${(b shr 20)} of ${size(j.size)}" else "") else if (j.size > 12 shl 20 && b > 0) "${b shr 20} of ${size(j.size)}" else "Downloading" }
-            State.DONE -> saved ?: if (j.film) listOf(s.artist, "video ${j.label}").filter { it.isNotEmpty() }.joinToString(", ") else by
+            null -> if (Site.of(s.id) != Site.YOUTUBE) listOf(by, Site.of(s.id).says).filter { it.isNotEmpty() }.joinToString(", ") else by; State.WAIT -> "Waiting"
+            State.GO -> if (j.pics) { side = "${(j.part * 100).toInt()}%"; "${j.site.says}, " + if (j.picks.size > 1) "${j.got.size} of ${j.picks.size}" else j.label.ifEmpty { "picture" } } else { side = "${(j.part * 100).toInt()}%"; val b = j.fetch?.bytes ?: 0; if (j.film) "Video, ${j.label}" + (if (b > 0) ", ${(b shr 20)} of ${size(j.size)}" else "") else if (j.size > 12 shl 20 && b > 0) "${b shr 20} of ${size(j.size)}" else "Downloading" }
+            State.DONE -> saved ?: if (j.pics) "${j.site.says}, ${j.label}" else if (j.film && j.site != Site.YOUTUBE) "${j.site.says}, " + (if (j.label.isEmpty() || j.label == "Video") "video" else "video ${j.label}") else if (j.site != Site.YOUTUBE) by.ifEmpty { j.site.says } else if (j.film) listOf(s.artist, "video ${j.label}").filter { it.isNotEmpty() }.joinToString(", ") else by
             State.WRONG -> j.why + ". Tap to try again"
         }
         if (j != null && j.state != State.DONE && wet == null && art != null) paint()

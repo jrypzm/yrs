@@ -34,6 +34,7 @@ object Probe {
             "state" -> say("list " + Jobs.list.joinToString(" | ") { "${it.key} ${it.state} ${it.size} ${String.format("%.2f", it.part)} done ${it.done.cardinality()} ${it.why} took ${t(it.took)}" })
             "big" -> Tube.crew.execute { val f = Tube.look(ID).first; val k = Play.picks(f)[0]; Jobs.lanes = 1; on { Jobs.get(f.song, k.kind.itag, k.label) } }
             "speed" -> Tube.crew.execute { val t = Speed.run(x) {}; for (l in t.lines()) say("speed: $l"); say("SPEED END") }
+            "sites" -> Tube.crew.execute { try { sites() } catch (e: Throwable) { ok(false, "stopped: ${Log.getStackTraceString(e)}") }; say("SITES END $right right, $wrong wrong") }
             "why" -> Tube.crew.execute { try { why() } catch (e: Throwable) { say("stopped: ${Log.getStackTraceString(e)}") }; say("WHY END") }
             "engine" -> Tube.crew.execute { try { engine() } catch (e: Throwable) { ok(false, "stopped: ${Log.getStackTraceString(e)}") }; say("END $right right, $wrong wrong") }
         }
@@ -74,6 +75,19 @@ object Probe {
         for (n2 in listOf(1, 3, 6, 10, 14)) { Jobs.lanes = n2; val k = g.films.filter { it.size > 60 shl 20 }.minBy { it.size }; val x = on { Jobs.job(ID, k.itag)?.let(Jobs::delete); Jobs.get(g.song, k.itag, "lanes") }; x.end(120.0); say("${size(x.size)} over $n2 lines: ${t(x.took)} ${x.why}") }; Jobs.lanes = 0
         // stopped in the middle, and gone
         val k = g.films.maxBy { it.size }; on { Jobs.job(ID, k.itag)?.let(Jobs::delete) }; Thread.sleep(500); val x = on { Jobs.get(g.song, k.itag, "4K") }; wait(20.0) { x.part > 0.15 }; val p = x.part; on { Jobs.delete(x) }; Thread.sleep(1200); ok(!Jobs.here(x) && p < 1, "cancelled at ${(p * 100).toInt()}%, nothing left of it")
+    }
+    /** Posts from the other sites, from the link to the phone's shelf. */
+    private fun sites() {
+        val l = listOf("https://www.reddit.com/r/analog/s/hKrTTvFVwZ" to PICS, "https://www.instagram.com/p/DhkBMRDFPog/" to PICS, "https://www.instagram.com/p/DhnSMFeEcyX/" to PICS, "https://www.instagram.com/p/DhnW19kDRMc/" to PICS, "https://www.instagram.com/reel/CDg_6Y1pxWu/" to 1, "https://www.instagram.com/reel/CDg_6Y1pxWu/" to 0, "https://www.instagram.com/reels/audio/564058920086577/" to 0, "https://www.instagram.com/reels/audio/29204099802589017/" to 0,
+            "https://x.com/i/status/1950259395432239395" to PICS, "https://x.com/perrypumas/status/1065692031626829824" to 1, "https://x.com/perrypumas/status/1065692031626829824" to 0, "https://www.reddit.com/r/Unexpected/comments/1cl9h0u/x/" to 1, "https://www.reddit.com/r/Unexpected/comments/1cl9h0u/x/" to 0, "https://www.reddit.com/gallery/ib32hm" to PICS, "https://www.reddit.com/r/KamenRider/comments/wzqkxp/" to PICS)
+        for ((u, what) in l) try {
+            val t0 = System.nanoTime(); val f = Sites.look(Sites.find(u)!!, null); val t1 = System.nanoTime(); Sites.measure(f, null); val p = if (what == 1) Play.picks(f)[0] else null; val all = f.things.indices.toList().ifEmpty { listOf(0) }
+            val j = on { Jobs.get(f.song, p?.kind?.itag ?: what, p?.label ?: if (what == PICS) f.said(all) else "", if (what == PICS) all else emptyList()) }; val fine = j.end(90.0)
+            var bad = ""; var n = 0; for (x in j.uris) { n++; val c = a.contentResolver.query(x, arrayOf("_display_name", "relative_path", "mime_type", "_size", "is_pending"), null, null, null)!!; if (!c.moveToFirst()) bad += " gone" else { if (n <= 2) say("       ${c.getString(1)}${c.getString(0)} ${c.getString(2)} ${size(c.getLong(3))}"); if (c.getInt(4) != 0) bad += " pending"
+                val m = c.getString(2); if (m.startsWith("image")) { val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }; a.contentResolver.openInputStream(x)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }; if (o.outWidth < 100) bad += " no picture" } else { val r = MediaMetadataRetriever(); r.setDataSource(a, x); val d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0; if (d < 1500) bad += " $d ms"; if (m.startsWith("audio") && r.embeddedPicture == null) say("       (no cover)"); r.release(); val z = CountDownLatch(1); var at = 0; val y = MediaPlayer(); try { y.setDataSource(a, x); y.prepare(); y.start(); Thread.sleep(1200); at = y.currentPosition } catch (e: Exception) { bad += " $e" }; y.release(); if (at < 200) bad += " doesn't play" } }; c.close() }
+            ok(fine && bad.isEmpty() && n == (if (what == PICS) all.size else 1), "$u ${if (what == 0) "sound" else j.label}: found in ${t((t1 - t0) / 1e9)}, ${size(j.size)} here in ${t(j.took)}, $n files$bad ${j.why} ${j.fetch?.notes ?: ""}")
+        } catch (e: Exception) { ok(false, "$u: $e") }
+        on { Jobs.list.toList().forEach(Jobs::delete) }; Thread.sleep(2500); val left = listOf(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI).sumOf { a.contentResolver.query(it, arrayOf("_id"), "relative_path like '%Diver%'", null, null)!!.use { c -> c.count } }; ok(left == 0, "deleted, all of them gone: $left left")
     }
     /** The same 80 MB again and again, each time with one more part of the app, to see which part makes it slow. */
     private fun why() {

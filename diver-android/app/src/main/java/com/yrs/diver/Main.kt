@@ -45,14 +45,16 @@ class Main : Activity() {
 
     /** What was copied, if it is a link; then what can be had of it. */
     fun paste() {
-        val c = getSystemService(ClipboardManager::class.java).primaryClip; val t = if (c != null && c.itemCount > 0) c.getItemAt(0).coerceToText(this)?.toString() ?: "" else ""; val id = Tube.number(t)
-        if (id == null) { home.thump(); home.note(if (t.isBlank()) "Copy a YouTube link first" else if (t.contains("youtu") && t.contains("list=")) "That is a playlist. Copy one video’s link" else "That isn’t a YouTube link"); return }
+        val c = getSystemService(ClipboardManager::class.java).primaryClip; val t = if (c != null && c.itemCount > 0) c.getItemAt(0).coerceToText(this)?.toString() ?: "" else ""; val id = Sites.find(t)
+        if (id == null) { home.thump(); home.note(if (t.isBlank()) "Copy a link first" else if (t.contains("youtu") && t.contains("list=")) "That is a playlist. Copy one video’s link" else "Diver doesn’t know that link"); return }
         home.knock(); choose(id)
     }
     private fun choose(id: String) {
         if (sheet != null) return; val s = Sheet(this, 0xaa000000.toInt()); sheet = s; s.edge(top, low); s.word("One moment", true); s.away = ::shut; root.addView(s, FrameLayout.LayoutParams(-1, -1)); catchBack(true); val stop = Stop(); asking = stop
         Tube.crew.execute {
-            try { val f = Tube.look(id, stop).first; runOnUiThread { if (sheet === s && !s.gone) { Jobs.early(f); s.show(f, true) { itag, label -> Jobs.get(f.song, itag, label); home.top(); shut() } } } }
+            try { val f = Sites.look(id, stop); if (f.site != Site.YOUTUBE) Sites.measure(f, stop); runOnUiThread { if (sheet === s && !s.gone) {
+                fun take(itag: Int, label: String, picks: List<Int> = emptyList()) { Jobs.get(f.song, itag, label, picks); home.top(); shut() }
+                val one = f.sole; if (one != null) { home.knock(); take(one, if (one == PICS) "picture" else "", if (one == PICS) listOf(0) else emptyList()) } else if (f.things.isNotEmpty()) s.album(f) { l -> take(PICS, f.said(l), l) } else { Jobs.early(f); s.show(f, true) { itag, label -> take(itag, label) } } } } }
             catch (e: Exception) { if (!stop.asked) runOnUiThread { s.word(why(e)) } }
         }
     }
@@ -78,10 +80,10 @@ fun offer(c: Context) {
         m.dynamicShortcuts = listOf(one("SOUND", "Diver Sound", 0), one("FILM", "Diver Video", 1))
     } catch (e: Exception) { android.util.Log.w("diver", "share menu: $e") }
 }
-fun why(e: Exception) = when (e) { is Trouble -> e.message ?: "It didn’t work"; is NoRoad -> "No internet"; is java.io.IOException -> "YouTube didn’t answer. Try again"; else -> "It didn’t work" }
+fun why(e: Exception) = when (e) { is Trouble -> e.message ?: "It didn’t work"; is NoRoad -> "No internet"; is java.io.IOException -> "No answer. Try again"; else -> "It didn’t work" }
 fun Activity.play(j: Job) {
     val u = j.uri ?: return
-    try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, if (j.film) "video/mp4" else "audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, contentResolver.getType(u) ?: if (j.pics) "image/*" else if (j.film) "video/mp4" else "audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
 }
 
 /** The big blue button. */
@@ -132,7 +134,7 @@ class Home(private val a: Activity, paste: () -> Unit, speed: () -> Unit) : View
     fun note(s: String) { note = s; tell(); say.announceForAccessibility(s); removeCallbacks(quiet); postDelayed(quiet, 3500) }
     private val quiet = Runnable { note = null; tell() }
     private fun tell() {
-        val n = Jobs.going; val t = note ?: if (n > 0) "Downloading $n" else if (shown.isEmpty()) "Copy a link in YouTube, then paste it here" else "Latest"
+        val n = Jobs.going; val t = note ?: if (n > 0) "Downloading $n" else if (shown.isEmpty()) "Copy a link, then paste it here" else "Latest"
         if (say.text.toString() != t) say.text = t; say.setTextColor(if (note != null) 0xffffffff.toInt() else Look.QUIET); val v = if (note == null && shown.any { it.state == State.DONE || it.state == State.WRONG }) VISIBLE else INVISIBLE; if (clear.visibility != v) clear.visibility = v
     }
     private fun shut() { if (open == null) return; open = null; for (i in 0 until list.childCount) (list.getChildAt(i) as? Row)?.asked = false }

@@ -20,11 +20,19 @@ class Song(val id: String, val name: String, val artist: String = "", val album:
     private fun clean(s: String) = s.replace(Regex("[/\\\\:?*\"<>|\\n\\r\\t]"), " ").replace(Regex(" {2,}"), " ").take(110).trim(' ', '.').ifEmpty { id }
     val file get() = clean(if (artist.isEmpty()) name else "$artist - $name"); val film get() = clean(title)
     /** The cover in any size; YouTube cuts it on demand. */
-    fun cover(side: Int): String { val i = art.lastIndexOf("=w"); return if (i > 0) art.substring(0, i) + "=w$side-h$side-l90-rj" else if (art.startsWith("//")) "https:$art" else art }
+    fun cover(side: Int): String { val i = if (art.contains(".ggpht.com") || art.contains(".googleusercontent.com")) art.lastIndexOf("=w") else -1; return if (i > 0) art.substring(0, i) + "=w$side-h$side-l90-rj" else if (art.startsWith("//")) "https:$art" else art }
 }
-/** One kind of sound or picture YouTube has of a video. */
-class Kind(val url: String, val itag: Int, val mime: String, val codec: String, val size: Long, val rate: Int, val w: Int, val h: Int, val fps: Int, val label: String, val colour: Colour?) { val webm get() = mime.endsWith("webm") }
-class Found(val song: Song, val opus: Kind?, val aac: Kind?, val films: List<Kind>, val from: Long, val till: Long, val agent: String, val road: Road, val face: Int, val asked: Road = road) {
+/** One kind of sound or picture there is of a video. `whole`: a finished file, picture and sound together, as most sites have them; `mute`: it has no
+ *  sound. A site's own picture is one too, with a `small` one of it, and an `other` place if the first doesn't have it. */
+class Kind(val url: String, val itag: Int, val mime: String, val codec: String, @Volatile var size: Long, val rate: Int, @Volatile var w: Int, @Volatile var h: Int, val fps: Int, @Volatile var label: String, val colour: Colour?, val whole: Boolean = false, val mute: Boolean = false, var small: String = "", var other: String = "") { val webm get() = mime.endsWith("webm") }
+class Found(val song: Song, val opus: Kind?, @Volatile var aac: Kind?, @Volatile var films: List<Kind>, val from: Long, val till: Long, val agent: String, way: Road?, val face: Int, asked: Road? = way, val site: Site = Site.YOUTUBE, val photo: Kind? = null, val things: List<Found> = emptyList()) {
+    /** A post from one of the other sites: one picture, one video, one sound, or an album of them. */
+    constructor(s: Song, site: Site, films: List<Kind> = emptyList(), aac: Kind? = null, photo: Kind? = null, things: List<Found> = emptyList()) : this(s, null, aac, films, 0, System.currentTimeMillis() + 2_400_000, "Diver/1.2 (Android)", null, 0, null, site, photo, things)
+    val road: Road by lazy { way ?: Sites.road(Uri.parse((films.firstOrNull() ?: aac)?.url ?: "").host ?: "") }; val asked: Road by lazy { asked ?: road }
+    /** All there is of it, when there is nothing to choose. */
+    val sole: Int? get() = if (things.isNotEmpty() || films.isNotEmpty()) null else if (photo != null) PICS else 0
+    /** "7 pictures", or what else they are. */
+    fun said(l: List<Int>): String { val t = if (things.isEmpty()) listOf(this) else l.mapNotNull { things.getOrNull(it) }; val p = t.count { it.photo != null }; val w = if (p == t.size) "picture" else if (p == 0) "video" else "file"; return if (t.size == 1) w else "${t.size} ${w}s" }
     val good get() = till > System.currentTimeMillis() + 60_000
     fun kind(itag: Int) = opus?.takeIf { it.itag == itag } ?: aac?.takeIf { it.itag == itag } ?: films.firstOrNull { it.itag == itag }
 }
@@ -93,7 +101,7 @@ object Tube {
         throw said
     }
     /** The same question once more, for a new link of the same kind. */
-    fun again(f: Found, stop: Stop?): Found? = asks?.let { return it(f, f.asked) } ?: one(f.song.id, f.face, f.asked, false, stop).also { kept[f.song.id] = it }
+    fun again(f: Found, stop: Stop?): Found? = asks?.let { return it(f, f.asked) } ?: if (f.site != Site.YOUTUBE) (if (f.song.id.isEmpty()) null else { Sites.forget(f.song.id); Sites.look(f.song.id, stop).also { Sites.measure(it, stop) } }) else one(f.song.id, f.face, f.asked, false, stop).also { kept[f.song.id] = it }
     /** The same video over the phone's other kind of address, if it has one. */
     fun other(f: Found, stop: Stop?): Found? = asks?.let { return it(f, Road.SIX) } ?: one(f.song.id, f.face, if (f.asked == Road.FOUR) Road.SIX else Road.FOUR, false, stop)
     fun ask(id: String, w: Road): Found = one(id, 0, w, false, null)

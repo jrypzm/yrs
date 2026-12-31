@@ -104,6 +104,49 @@ object Box {
         return t
     }
 
+    /** The frames of any .mp4, cut in pieces or not. */
+    fun any(d: Src, film: Boolean): Track = if (parts(d, 0, d.size).any { it.kind == "moof" }) mp4(d, film) else plain(d, film)
+
+    /** The frames of an ordinary .mp4: the table at its beginning or its end says where they lie. */
+    private fun plain(d: Src, film: Boolean): Track {
+        fun List<Part>.into(k: String) = one(k).let { parts(d, it.body, it.end) }
+        val moov = parts(d, 0, d.size).into("moov"); val want = if (film) "vide" else "soun"
+        val trak = moov.filter { it.kind == "trak" }.map { parts(d, it.body, it.end) }.firstOrNull { t -> String(d.bytes(t.into("mdia").one("hdlr").body + 8, 4), Charsets.ISO_8859_1) == want } ?: throw Broken(if (film) "no picture in it" else "no sound in it")
+        val mdia = trak.into("mdia"); val b = parts(d, mdia.one("minf").body, mdia.one("minf").end).into("stbl"); val t = Track(film); val m = mdia.one("mdhd").body; t.scale = d.u32(m + if (d.u8(m) == 1) 20 else 12)
+        val sd = b.one("stsd").body; t.entry = d.bytes(sd + 8, d.u32(sd + 8).toInt())
+        trak.firstOrNull { it.kind == "edts" }?.let { e -> parts(d, e.body, e.end).firstOrNull { it.kind == "elst" }?.let { l -> val one = d.u8(l.body) == 1; for (i in 0 until d.u32(l.body + 4)) { val s = if (one) d.u64(l.body + 8 + i * 20 + 8) else d.u32(l.body + 8 + i * 12 + 4).toInt().toLong(); if (s > 0) { t.skip = s; break } } } }
+        val sz = b.one("stsz").body; val same = d.u32(sz + 4).toInt(); val n = d.u32(sz + 8).toInt(); for (i in 0 until n) t.size.add(if (same > 0) same else d.u32(sz + 12 + i * 4L).toInt())
+        fun runs(p: Long, into: Ints) { for (i in 0 until d.u32(p + 4)) { val k = d.u32(p + 8 + i * 8).toInt(); val v = d.u32(p + 12 + i * 8).toInt(); for (x in 0 until k) if (into.n < n) into.add(v) } }
+        runs(b.one("stts").body, t.long); b.firstOrNull { it.kind == "ctts" }?.let { t.bent = true; runs(it.body, t.late) }; while (t.long.n < n) t.long.add(1); while (t.late.n < n) t.late.add(0)
+        if (film) { val s = b.firstOrNull { it.kind == "stss" }; if (s == null) for (i in 0 until n) t.first.add(i) else for (i in 0 until d.u32(s.body + 4)) t.first.add(d.u32(s.body + 8 + i * 4).toInt() - 1); t.w = (t.entry[32].toInt() and 255 shl 8) or (t.entry[33].toInt() and 255); t.h = (t.entry[34].toInt() and 255 shl 8) or (t.entry[35].toInt() and 255) }
+        val wide = b.firstOrNull { it.kind == "co64" }; val co = (wide ?: b.one("stco")).body; val chunks = d.u32(co + 4); val sc = b.one("stsc").body; val rows = d.u32(sc + 4); var row = 0L; var i = 0
+        for (c in 0 until chunks) {
+            while (row + 1 < rows && d.u32(sc + 8 + (row + 1) * 12) <= c + 1) row++
+            var at = if (wide != null) d.u64(co + 8 + c * 8) else d.u32(co + 8 + c * 4); for (x in 0 until d.u32(sc + 12 + row * 12)) { if (i == n) break; t.at.add(d.base + at); at += t.size[i++]; if (at > d.size) throw Broken("the end is missing") }
+        }
+        if (n == 0 || i < n) throw Broken("nothing in it"); return t
+    }
+    /** Only this track's frames, one behind the other, into a file of its own from HEAD on. Returns where they end. */
+    fun pack(from: FileChannel, t: Track, to: FileChannel): Long {
+        val b = ByteBuffer.allocate(256 shl 10); var out = HEAD; var i = 0; val n = t.at.n; fun flush() { b.flip(); while (b.hasRemaining()) out += to.write(b, out); b.clear() }
+        var end = HEAD
+        while (i < n) {
+            // frames that lie together are read together
+            var j = i + 1; var len = t.size[i].toLong(); while (j < n && t.at[j] == t.at[j - 1] + t.size[j - 1] && len + t.size[j] <= b.capacity()) len += t.size[j++]
+            if (len > b.remaining()) flush(); val at = t.at[i]; for (k in i until j) { t.at.a[k] = end; end += t.size[k] }
+            if (len > b.capacity()) { val big = ByteBuffer.allocate(len.toInt()); while (big.hasRemaining()) if (from.read(big, at + big.position()) <= 0) throw Broken("the end is missing"); big.flip(); while (big.hasRemaining()) out += to.write(big, out) }
+            else { val stop = b.position() + len.toInt(); b.limit(stop); val s = b.position(); while (b.position() < stop) if (from.read(b, at + b.position() - s) <= 0) throw Broken("the end is missing"); b.limit(b.capacity()) }
+            i = j
+        }
+        flush(); return end
+    }
+    /** How large the picture is, from the beginning of a file. */
+    fun side(a: ByteArray): Pair<Int, Int>? {
+        fun u16(p: Int) = (a[p].toInt() and 255 shl 8) or (a[p + 1].toInt() and 255)
+        for (p in 4 until a.size - 32) if ((a[p] == 'a'.code.toByte() || a[p] == 'h'.code.toByte()) && String(a, p, 4, Charsets.ISO_8859_1) in setOf("avc1", "hvc1", "hev1", "av01")) { val w = u16(p + 28); val h = u16(p + 30); if (w in 64..8192 && h in 64..8192) return w to h }
+        return null
+    }
+
     // ---- reading a WebM ----
 
     private fun id(d: Src, p: Long): Pair<Long, Int> { val b = d.u8(p); val n = Integer.numberOfLeadingZeros(b) - 23; if (n > 4) throw Broken("a strange file"); var v = 0L; for (i in 0 until n) v = v shl 8 or d.u8(p + i).toLong(); return v to n }
