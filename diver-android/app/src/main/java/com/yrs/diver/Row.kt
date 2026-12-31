@@ -66,7 +66,7 @@ class Row(c: Context, private val left: Float = 24f, private val right: Float = 
     private var drawn: Any? = null; private var told = 0L
     fun look() {
         val j = job; val s = j?.song ?: song ?: return; val m = listOf(j, j?.state, j?.why, j?.size, s, saved, art); val t = System.nanoTime()
-        if (m == drawn) { if (j?.state != State.GO) return; if (Math.abs(j.part.toFloat() - seen) * 56f.dp >= 1f) invalidate(); if (t - told < 250_000_000) return }
+        if (m == drawn) { if (j?.state != State.GO) return; val far = Math.abs(j.part.toFloat() - seen) * 56f.dp; if (far >= 5f) invalidate(); if (t - told < 250_000_000) return; if (far >= 1f) invalidate() }
         drawn = m; told = t; val a = who + side; name = s.name; side = ""; two = null
         val by = listOf(s.artist, if (j == null) "" else s.album).filter { it.isNotEmpty() }.joinToString(", ")
         who = when (j?.state) {
@@ -91,7 +91,7 @@ class Row(c: Context, private val left: Float = 24f, private val right: Float = 
         val h = high.dp.toFloat(); val j = job; val x = left.dp; val y = (h - 56f.dp) / 2; val s = 56f.dp; val r = 9f.dp
         // the cover, and the water over it
         val to = if (j == null || j.state == State.DONE) 1f else j.part.toFloat(); val now = System.nanoTime(); val dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f); last = now
-        if (seen < to) { seen = if ((to - seen) * s < 1f) to else seen + (to - seen) * (1 - Math.exp(-dt * 9.0).toFloat()).coerceAtLeast(0.01f) } else seen = to
+        if (seen < to) { seen = if ((to - seen) * s < 5f) to else seen + (to - seen) * (1 - Math.exp(-dt * 9.0).toFloat()).coerceAtLeast(0.01f) } else seen = to
         c.save(); c.translate(x, y); if (j?.state == State.WAIT) c.saveLayerAlpha(0f, 0f, s, s, 153)
         val d = dry; if (d == null) c.drawRoundRect(0f, 0f, s, s, r, r, none) else if (seen >= 1f || wet == null) c.drawRoundRect(0f, 0f, s, s, r, r, d) else {
             val e = seen * s; c.save(); c.clipRect(0f, 0f, s, e); c.drawRoundRect(0f, 0f, s, s, r, r, d); c.restore(); c.save(); c.clipRect(0f, e, s, s); c.drawRoundRect(0f, 0f, s, s, r, r, wet!!); c.restore() }

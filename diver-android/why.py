@@ -8,3 +8,4 @@ while time.time()-t<1500 and 'WHY END' not in sh('logcat','-d','-s','probe:*','-
 print(sh('logcat','-d','-s','probe:*','-v','raw')); print(sh('shell','top','-b','-n','1','-m','12'))
 # with the screen drawn only when it changes, and fewer lines
 # and with the shelf and the screen apart
+# with four pictures a second

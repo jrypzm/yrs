@@ -21,7 +21,7 @@ class NetTest {
     @Test fun net() {
         val label = System.getProperty("net") ?: ""; assumeTrue(label.isNotEmpty()); println("== $label"); val t = System.nanoTime(); var f = Tube.look(id).first; println("asked: %.2f".format(s(t)))
         for ((name, itag, n) in listOf(Triple("song", 251, 9), Triple("1080p", 399, 5), Triple("4K", 401, 2))) for (new in listOf(false, true)) {
-            Tube.forget(id); Line.clear(); f = Tube.look(id).first; val k = f.kind(itag)!!; val a = (1..n).map { if (itag == 251) Line.clear(); one(k, f, new, if (itag == 251) (if (new) 4 else 3) else if (new) 5 else 10, if (itag == 251) 12 else 20) }; val l = a.map { it.first }.sorted()
+            Tube.forget(id); Line.clear(); f = Tube.look(id).first; val k = f.kind(itag)!!; val a = (1..n).map { if (itag == 251) Line.clear(); one(k, f, new, if (itag == 251) (if (new) 4 else 3) else if (new) 8 else 10, if (itag == 251) 12 else 20) }; val l = a.map { it.first }.sorted()
             println("MB $name ${k.size shr 20} MB ${if (new) "NEW" else "old"}: %.2f s = %.1f MB/s, slowest %.2f   %s".format(l[l.size / 2], k.size / 1048576.0 / l[l.size / 2], l.last(), a.last().second.take(330)))
         }
     }
