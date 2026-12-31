@@ -19,7 +19,7 @@ jobs:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: cd diver-android && gradle assembleLook --no-daemon -q
+      - run: cd diver-android && gradle assembleLook assembleRelease --no-daemon -q
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -35,7 +35,7 @@ jobs:
         run: |
           sudo apt-get install -y -q ffmpeg >/dev/null 2>&1; cd diver-android; mkdir -p shots
           for f in shots/films/* shots/killed/* shots/songs/*; do [ -f "$f" ] || continue; echo "== $f $(stat -c %s "$f")"; ffprobe -v warning -show_entries stream=codec_name,codec_tag_string,width,height,avg_frame_rate,start_time,duration,color_transfer:format=duration:format_tags=title,artist,album:stream_tags=title,artist,album -of compact "$f"; ffmpeg -v error -i "$f" -map 0:a -f null - 2>&1 | head -5; ffmpeg -v error -i "$f" -map 0:v:0 -c copy -f null - 2>&1 | head -5; ffmpeg -v error -ss 100 -t 3 -i "$f" -f null - 2>&1 | head -5; done | tee shots/files.txt
-          mv shots.txt shots/ || true; rm -rf shots/films shots/killed
+          cp app/build/outputs/apk/release/app-release.apk shots/Diver.apk; mv shots.txt shots/ || true; rm -rf shots/films shots/killed
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "diver-${{ matrix.api }}", path: diver-android/shots/ }

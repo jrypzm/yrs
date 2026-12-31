@@ -157,7 +157,12 @@ object Jobs {
             val v = Src(back, at, k.size); val t = if (k.webm) Box.webm(v, true, k.colour) else Box.mp4(v, true); val s = Box.mp4(Src(back, Box.HEAD, a.size), false)
             Box.close(ch, at + k.size, listOf(t, s), Tags(f.song.title, f.song.artist))
         }
-        publish(u)
+        publish(u); if (!here(j)) again(j, all)
+    }
+    /** Android 11 now and then loses a film from its shelf as it is put there, though the file is fine; looked for again, it is found. */
+    private fun again(j: Job, n: Long) {
+        @Suppress("DEPRECATION") val f = File(Environment.getExternalStorageDirectory(), "Movies/Diver").listFiles()?.filter { it.length() >= n }?.maxByOrNull { it.lastModified() } ?: return
+        val l = java.util.concurrent.CountDownLatch(1); android.media.MediaScannerConnection.scanFile(app, arrayOf(f.path), arrayOf("video/mp4")) { _, u -> if (u != null) j.uri = u; l.countDown() }; l.await(8, TimeUnit.SECONDS)
     }
 
     // ---- the phone's own shelves ----

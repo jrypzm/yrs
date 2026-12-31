@@ -60,9 +60,14 @@ sh('pull','/sdcard/Movies/Diver',f'{O}/killed',t=300); do('none'); time.sleep(2)
 sh('shell','am','force-stop',P); sh('shell','svc','wifi','disable'); sh('shell','svc','data','disable'); time.sleep(3); do('clip','--es','text',V); time.sleep(1.5); tap('Paste link'); time.sleep(4); shot('19-no-internet'); ok(bool(find(dump(),'No internet')),'no internet, and it says so'); sh('shell','input','keyevent','BACK'); sh('shell','svc','wifi','enable'); sh('shell','svc','data','enable'); time.sleep(12)
 # the engine, everything
 sh('logcat','-c'); do('engine'); wait(lambda:'END ' in log(),900); l=log(); say(l); u=re.search(r'URL (\S+)',l); g=re.search(r'AGENT (.*)',l)
-if u: [say('curl on the same phone:',sh('shell',f"curl -s -k -o /dev/null -r 0-{(n<<20)-1} -A '{g[1].strip()}' -w '%{{http_code}} %{{size_download}} %{{time_total}} %{{speed_download}}' '{u[1]}'")) for n in (4,10)]
+if u: [say('curl on the same phone:',sh('shell',f"curl -s -k -S -o /dev/null -r 0-{(n<<20)-1} -A '{g[1].strip()}' -w '%{{http_code}} %{{size_download}} %{{time_total}} %{{speed_download}}' '{u[1]}' 2>&1; echo; which curl")) for n in (4,10)]
 bad+=l.count('WRONG')
 sh('pull','/sdcard/Movies/Diver',f'{O}/films',t=600); do('none'); time.sleep(2); tap('Paste link'); time.sleep(2.5); tap('^Sound'); time.sleep(6); sh('pull','/sdcard/Music/Diver',f'{O}/songs')
 do('songs'); time.sleep(1.5); shot('20-list'); do('songs','--ez','go','true'); time.sleep(1.5); shot('21-going')
+# the very app people get
+R='com.yrs.diver'; say(sh('install','-r','app/build/outputs/apk/release/app-release.apk').strip()); sh('shell','rm','-rf','/sdcard/Music/Diver'); say('its version',re.findall(r'versionName=\S+|targetSdk=\d+',sh('shell','dumpsys','package',R))[:2],'asks for',re.findall(r'android.permission.\w+',sh('shell','dumpsys','package',R).split('requested permissions')[-1].split('install permissions')[0]))
+sh('shell','am','start','-n',R+'/com.yrs.diver.Main'); time.sleep(4); shot('22-release'); sh('shell','am','start','-a','android.settings.SETTINGS'); time.sleep(2); sh('shell',f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{V}' -n {R}/com.yrs.diver.Sound"); w=wait(lambda:len(files('Music'))>0,25); ok(w is not None,f'the finished app, shared to: {files("Music")}'); time.sleep(3)
+sh('shell',f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{V}' -n {R}/com.yrs.diver.Film"); time.sleep(4); n=len(files('Movies')); tap('^360p'); w=wait(lambda:len(files('Movies'))>n,40); ok(w is not None,f'the finished app, a video: {files("Movies")[-1:]}'); shot('23-release-video')
+sh('shell','input','keyevent','HOME'); sh('shell',"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '%s'"%V); time.sleep(3); shot('24-share-list')
 say('crashes:',sh('logcat','-d','-b','crash','-v','raw')[:3000] or 'none'); w=[l for l in log('diver').splitlines()]; say('notes:','\n'.join(w[:30]))
 say('ALL RIGHT' if not bad else f'{bad} WRONG')
