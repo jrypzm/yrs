@@ -20,8 +20,10 @@ jobs:
           cd diver-android; D=$(ip route get 1.1.1.1 | grep -oP 'dev \K\S+'); echo "dev $D"; sysctl net.ipv4.tcp_congestion_control net.ipv4.tcp_rmem
           T() { gradle testLookUnitTest --tests '*NetTest*' -Dnet="$1" 2>&1 | grep -vE "^(>|$|BUILD|Down|WARN)|JAVA|warning|OpenJDK" | grep -E "==|MB|asked|fail|rror|xception" | head -40; }
           T "as it is"
+          T "limit"
           sudo modprobe ifb numifbs=1 || (sudo apt-get update -q >/dev/null; sudo apt-get install -y -q linux-modules-extra-$(uname -r) >/dev/null 2>&1; sudo modprobe ifb numifbs=1) || echo "no ifb"
-          sudo ip link set ifb0 up && sudo tc qdisc add dev $D handle ffff: ingress && sudo tc filter add dev $D parent ffff: protocol ip u32 match u32 0 0 action mirred egress redirect dev ifb0
+          sudo ip link show ifb0 || sudo ip link add ifb0 type ifb; sudo ip link set ifb0 up; tc qdisc show dev $D | head -5
+          sudo tc qdisc replace dev $D clsact || (sudo tc qdisc del dev $D ingress; sudo tc qdisc add dev $D clsact); sudo tc filter add dev $D ingress matchall action mirred egress redirect dev ifb0
           N() { sudo tc qdisc del dev ifb0 root 2>/dev/null; sudo tc qdisc add dev ifb0 root netem $2 limit 20000 && T "$1"; }
           N "home, 300 Mbit, 30 ms" "delay 30ms rate 300mbit"
           N "home, 300 Mbit, 30 ms, one packet in 200 lost" "delay 30ms 5ms rate 300mbit loss 0.5%"
