@@ -25,3 +25,13 @@ struct Show: Codable, Equatable {
         return stride(from: 0, to: left, by: step).map { now.addingTimeInterval($0) }
     }
 }
+
+/// What Pearl does, counted, so that a change can be proven. Only in the copy that is used for testing; in the real app this is nothing.
+enum Meter {
+    #if DEMO
+    static let lock = NSLock(); static var n: [String: Int] = [:]
+    static func hit(_ s: String) { lock.lock(); n[s, default: 0] += 1; lock.unlock() }
+    #else
+    @inline(__always) static func hit(_ s: @autoclosure () -> String) {}
+    #endif
+}

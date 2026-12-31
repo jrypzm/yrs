@@ -53,6 +53,7 @@ final class Timeline: UIControl {
         // less than a fifth of a dot is nothing to draw
         if abs(at - drawn) < 0.1, rail.bounds.width == bounds.width { return }
         drawn = at
+        Meter.hit("line drawn")
         rail.frame = CGRect(x: 0, y: y, width: bounds.width, height: thick)
         // thirds of a dot: the edge is softened by hand so the line creeps instead of stepping
         fill.frame = CGRect(x: 0, y: y, width: bounds.width * k, height: thick)

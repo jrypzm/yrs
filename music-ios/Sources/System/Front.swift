@@ -92,6 +92,7 @@ enum Front {
         guard let c = Art.square(t, px: need.map { room($0).width }.max()! * k).image.cgImage else { return }
         for s in need where !stop() {
             autoreleasepool {
+                Meter.hit("widget pictures drawn")
                 guard let i = picture(c, s, k), let d = UIImage(cgImage: i).jpegData(compressionQuality: 0.94) else { return }
                 Shelf.put(d, key, s)
             }
@@ -163,6 +164,7 @@ enum Front {
     private static var call: (@convention(c) () -> Void)?
     /// Apple's widget code is opened only when there is a widget: it would cost every phone memory otherwise.
     private static func reload() {
+        Meter.hit("widgets woken")
         guard knocked || Shelf.Size.allCases.contains(where: Shelf.wanted) else { return }
         if call == nil, let p = Bundle.main.privateFrameworksPath, let h = dlopen(p + "/Reach.dylib", RTLD_NOW), let f = dlsym(h, "pearl_reload") {
             call = unsafeBitCast(f, to: (@convention(c) () -> Void).self)

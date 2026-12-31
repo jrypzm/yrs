@@ -85,6 +85,7 @@ enum Art {
 
     static func file(_ t: Track, px: CGFloat) -> UIImage? {
         guard let u = Places.url(t.id) else { return nil }
+        Meter.hit("covers read from files")
         var d = Tags.read(u.path, art: true)?.art
         if d == nil, t.ext != "flac" {
             var f: AudioFileID?

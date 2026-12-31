@@ -59,12 +59,12 @@ echo "Pearl.ipa: $(du -k build/Pearl.ipa | cut -f1) KB, program $(du -k build/Pa
 
 if [ "${1:-}" = "--simulator" ]; then
     t="$(uname -m)-apple-ios15.0-simulator"
-    app iphonesimulator "$t" build/sim Pearl com.yrs.music "-DDEMO -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements" $all Widget/Card.swift Tests/Demo.swift
+    app iphonesimulator "$t" build/sim Pearl com.yrs.music "-DDEMO -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker Widget/Widget.entitlements" $all Widget/Card.swift Tests/Demo.swift Tests/Battery.swift
     mix="-DTRACE"
     widget iphonesimulator "$t" build/sim Widget/Widget.entitlements
     sign build/sim/Pearl.app Widget/Widget.entitlements Widget/Widget.entitlements
     # TrollStore, as it is: iOS takes the app for another one ("GTA Tracker") and keeps it from the shared folder
-    app iphonesimulator "$t" build/sim-app Pearl com.yrs.music "-DDEMO -DTRACE" $all Widget/Card.swift Tests/Demo.swift
+    app iphonesimulator "$t" build/sim-app Pearl com.yrs.music "-DDEMO -DTRACE" $all Widget/Card.swift Tests/Demo.swift Tests/Battery.swift
     cp -R build/sim/Pearl.app/PlugIns build/sim/Pearl.app/Frameworks build/sim-app/Pearl.app/
     codesign -f -s - --timestamp=none -i com.icraze.gtatracker build/sim-app/Pearl.app
     # and as it was before 2.0.10: the widget too

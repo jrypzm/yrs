@@ -307,6 +307,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
 
     /// The moment is written every half a minute too, so even a sudden stop loses only seconds.
     @objc private func keep() {
+        Meter.hit("notes written")
         let d = UserDefaults.standard
         d.set(current?.id, forKey: "now")
         d.set(position, forKey: "at")

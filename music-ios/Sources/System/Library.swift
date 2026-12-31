@@ -102,6 +102,7 @@ final class Library {
         if let t = then { afterScan.append(t) }
         if scanning { again = true; return }
         scanning = true
+        Meter.hit("library walks")
         let known = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), sort = Settings.sort, up = Settings.up
         let on = Settings.folders
         let roots = on.filter { r in !on.contains { r != $0 && r.hasPrefix($0 + "/") } }

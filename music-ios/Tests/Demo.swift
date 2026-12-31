@@ -12,11 +12,12 @@ enum Demo {
     static func start(_ r: Root) -> Bool {
         let a = ProcessInfo.processInfo.arguments
         root = r
-        guard a.contains("-shots") || a.contains("-checks") || a.contains("-wide") || a.contains("-widgets") || a.contains("-play") || a.contains("-player") || a.contains("-focus") || a.contains("-stand") else { return false }
+        guard a.contains("-shots") || a.contains("-checks") || a.contains("-wide") || a.contains("-widgets") || a.contains("-battery") || a.contains("-play") || a.contains("-player") || a.contains("-focus") || a.contains("-stand") else { return false }
         quick = true
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         r.view.subviews.filter { $0 is Lily }.forEach { $0.removeFromSuperview() }
         Library.shared.scan {
+            if a.contains("-battery") { NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in Battery.opened() }; Task { await Battery.run(r, out) }; return }
             if a.contains("-shots") { shots() } else if a.contains("-wide") { wide() } else if a.contains("-widgets") { widgets() } else if a.contains("-checks") { checks() } else {
                 let l = Library.shared.tracks
                 Player.shared.play(l.first { $0.title == "Lantern Hours" } ?? l[0], from: l)
@@ -28,6 +29,8 @@ enum Demo {
         }
         return true
     }
+    /// The screen of a simulator never goes dark; the tests say so instead.
+    static func dark(_ on: Bool) {}
     private static func next() {
         if steps.isEmpty { finish(); return }
         let s = steps.removeFirst()

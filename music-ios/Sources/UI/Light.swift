@@ -29,6 +29,7 @@ final class Melted {
         let k = key(t, s, shape), scale = UIScreen.main.scale
         work.async {
             guard DispatchQueue.main.sync(execute: { still() && !kept.contains { $0.0 == k } }) else { DispatchQueue.main.async { then(ready(t, s, shape)) }; return }
+            Meter.hit("melting covers made")
             let m = autoreleasepool { build(t, s, shape, scale) }
             DispatchQueue.main.async {
                 if let m = m { kept.append((k, m)); if kept.count > 1 { kept.removeFirst() } }

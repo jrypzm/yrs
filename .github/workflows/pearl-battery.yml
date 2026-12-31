@@ -1,0 +1,15 @@
+name: Pearl's battery on the iPhone
+# Counts the processor's work, the wake-ups and the drawing in every situation. Nothing is published.
+on:
+  push:
+    paths: ["music-ios/battery.sh", "music-ios/Tests/Battery.swift"]
+permissions: { contents: read }
+concurrency: { group: "pearl-battery-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  measure:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh music-ios/build.sh --simulator > build.log 2>&1 || { grep -E "error|warning: unused" build.log | head -30; tail -20 build.log; exit 1; }
+      - run: sh music-ios/battery.sh
