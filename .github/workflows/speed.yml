@@ -3,7 +3,7 @@ on: { push: { branches: [speed-test] } }
 permissions: { contents: read }
 jobs:
   race:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, ubuntu-24.04, ubuntu-22.04, ubuntu-24.04-arm, ubuntu-22.04-arm] } }
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, ubuntu-24.04, ubuntu-24.04-arm] } }
     runs-on: ${{ matrix.os }}
     env: { HOMEBREW_NO_AUTO_UPDATE: 1 }
     timeout-minutes: 25
@@ -17,4 +17,4 @@ jobs:
           command -v ffmpeg || true
           for c in $(brew --prefix)/opt/curl/bin/curl; do $c -V | head -3 || true; if $c -V | grep HTTP3 >/dev/null; then ln -sf $c curl3; fi; done
           ls -l curl3 || true
-      - run: export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin; python3 race/race.py
+      - run: export PATH=$PATH:/home/linuxbrew/.linuxbrew/bin; python3 race/video.py
