@@ -73,17 +73,17 @@ class Fetch(private val id: String, private var found: Found, private val wants:
                     // sent on to another server, it stays there
                     val u = moved?.takeIf { it.first === p.want }?.second ?: url(d, p.want)
                     try {
-                        val h = u.host!!; var l = line; if (l == null || !l.good || l.host != h || l.road != d.found.road) { l?.close(); l = Line(h, d.found.road, stop); line = l }
+                        val h = u.host!!; var l = line; if (l == null || !l.good || l.host != h || l.road != d.found.road) { if (l != null) Line.back(l); l = Line.get(h, d.found.road, stop); line = l }
                         val a = l.ask("GET", u.encodedPath + "?" + u.encodedQuery, mapOf("User-Agent" to d.found.agent, "Accept-Encoding" to "identity", "Range" to "bytes=${p.from + have}-$to"))
                         if (a.code in 301..308) { l.close(); val v = Uri.parse(a.head["location"] ?: throw IOException("a strange answer")); if (++hops > 8 || v.scheme != "https") refused(d, a.code) else moved = p.want to v; continue }
                         if (a.code != 206 && !(a.code == 200 && p.from + have == 0L && p.size.toLong() == p.want.size)) { l.close(); refused(d, a.code); continue }
                         have = pour(a, p, have, b)
                     } catch (e: Broke) { have = e.have; if (++breaks > 6) throw IOException("the line broke"); note("piece $k at $have: ${e.message}"); line?.close(); line = null; stop.rest(150L * breaks)
-                    } catch (e: Gone) { throw e } catch (e: IOException) { stop.check(); line?.close(); line = null; lost(d, e); stop.rest(100) }
+                    } catch (e: Gone) { throw e } catch (e: IOException) { stop.check(); val was = line; was?.close(); line = null; if (was?.old == true) continue; lost(d, e); stop.rest(100) }
                 }
                 finished(k)
             }
-        } finally { line?.let { it.close() } }
+        } finally { line?.let { Line.back(it) } }
     }
     private class Broke(val have: Int, s: String?) : IOException(s)
     /** The answer into the file, a quarter of a megabyte at a time. */
@@ -91,7 +91,7 @@ class Fetch(private val id: String, private var found: Found, private val wants:
         var have = from; var n = 0
         fun put() { val w = ByteBuffer.wrap(b, 0, n); while (w.hasRemaining()) ch.write(w, p.want.at + p.from + have + w.position()); have += n; n = 0 }
         try { while (true) { val r = a.read(b, n, minOf(b.size - n, p.size - have - n)); if (r < 0) break; n += r; come.addAndGet(r.toLong()); if (n == b.size) put(); if (have + n == p.size) break } } catch (e: Gone) { throw e } catch (e: IOException) { put(); throw Broke(have, e.message) }
-        put(); if (have < p.size) throw Broke(have, "the end is missing"); a.read(b, 0, b.size); return have
+        put(); if (have < p.size) throw Broke(have, "the end is missing"); a.read(b, 0, 1); return have
     }
     companion object { /** The tests begin with another server. */ internal var first = 0
         internal fun fake(p: Double, n: Long): Fetch { val s = Song("", ""); return Fetch("", Found(s, null, null, emptyList(), 0, 0, "", Road.FOUR, 0), listOf(Want(0, n, 0)), FAKE, Stop()).apply { come.set((n * p).toLong()) } }

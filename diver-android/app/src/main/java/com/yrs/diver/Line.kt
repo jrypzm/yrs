@@ -32,12 +32,14 @@ class Stop {
     fun rest(ms: Long) { var left = ms; while (left > 0) { check(); val k = minOf(left, 100); Thread.sleep(k); left -= k }; check() }
 }
 
-class Line(val host: String, val road: Road?, private val stop: Stop? = null) : Closeable {
+class Line(val host: String, val road: Road?, private var stop: Stop? = null) : Closeable {
     private var raw = Socket(); private val sock: Socket; private val buf = ByteArray(64 shl 10); private var at = 0; private var end = 0
     private val out by lazy { sock.getOutputStream() }; private val ins by lazy { sock.getInputStream() }
     /** Whether another question may go over it. */
     var good = true; private set
-    private val born = System.nanoTime(); val age: Double get() = (System.nanoTime() - born) / 1e9
+    private var last = System.nanoTime(); /** How long it has been silent. */ val idle: Double get() = (System.nanoTime() - last) / 1e9
+    /** It comes from the shelf, so it may have died there; that says nothing about the server. */
+    var old = false; private set
 
     init {
         stop?.add(this)
@@ -70,7 +72,7 @@ class Line(val host: String, val road: Road?, private val stop: Stop? = null) : 
     inner class Reply(val code: Int, val head: Map<String, String>) {
         private val chunked = head["transfer-encoding"]?.contains("chunked", true) == true; private var left = if (chunked) 0L else head["content-length"]?.toLongOrNull() ?: if (code == 204 || code == 304) 0L else -1L; private var over = false
         init { if (!chunked && left == 0L) finish() }
-        private fun finish() { over = true; good = head["connection"]?.equals("close", true) != true && (chunked || left == 0L) }
+        private fun finish() { over = true; last = System.nanoTime(); good = head["connection"]?.equals("close", true) != true && (chunked || left == 0L) }
         /** The next bytes of the answer, or -1 when it is whole. */
         fun read(b: ByteArray, off: Int, len: Int): Int {
             if (over) return -1
@@ -87,5 +89,15 @@ class Line(val host: String, val road: Road?, private val stop: Stop? = null) : 
             return if (head["content-encoding"] == "gzip") GZIPInputStream(ByteArrayInputStream(o.toByteArray()), 16384).readBytes() else o.toByteArray()
         }
     }
-    companion object { private val tls by lazy { SSLSocketFactory.getDefault() as SSLSocketFactory }; var plain = false; var port = 443 }
+    companion object {
+        // lines that have done their work and may do more: opening one takes three trips to the server, asking again takes one
+        private val shelf = ArrayList<Line>()
+        fun get(host: String, road: Road?, stop: Stop?): Line {
+            synchronized(shelf) { val i = shelf.iterator(); while (i.hasNext()) { val l = i.next(); if (l.idle > 25) { i.remove(); l.close() } }; val l = shelf.lastOrNull { it.host == host && it.road == road }; if (l != null) { shelf.remove(l); l } else null }?.let { l -> l.stop = stop; l.old = true; stop?.add(l); return l }
+            return Line(host, road, stop)
+        }
+        fun back(l: Line) { if (!l.good) { l.close(); return }; l.stop?.drop(l); l.stop = null; if (l.good) synchronized(shelf) { shelf.add(l); while (shelf.size > 24) shelf.removeAt(0).close() } }
+        fun has(host: String, road: Road?) = synchronized(shelf) { shelf.any { it.host == host && it.road == road && it.idle < 25 } }
+        private val tls by lazy { SSLSocketFactory.getDefault() as SSLSocketFactory }; var plain = false; var port = 443
+    }
 }

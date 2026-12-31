@@ -33,7 +33,7 @@ enum class State { WAIT, GO, DONE, WRONG }
 class Job(@Volatile var song: Song, val itag: Int, val label: String) {
     val key = "${song.id}-$itag"; val film get() = itag != 0
     @Volatile var state = State.WAIT; @Volatile var why = ""; @Volatile var web = false; @Volatile var uri: Uri? = null; @Volatile var size = 0L; @Volatile var fetch: Fetch? = null
-    var stop = Stop(); var done = BitSet(); var began = 0L; var took = 0.0
+    var stop = Stop(); var done = BitSet(); var began = 0L; var took = 0.0; var log: List<String> = emptyList()
     /** Not chosen yet: it may come, but nothing of it is put on the phone. */
     private var hidden = false; private val gate = Object()
     fun hide() { hidden = true }
@@ -126,16 +126,19 @@ object Jobs {
     private fun sound(j: Job, others: Int) {
         val f = Tube.look(j.song.id, j.stop).first; val k = f.opus ?: f.aac!!; if (j.song.title.isEmpty() || j.song.secs == 0) j.song = f.song; j.size = k.size; room(k.size * 2)
         // its names and its cover come while the sound does
-        val art = Tube.crew.submit(Callable { val s = try { Tube.better(f.song, j.stop) } catch (_: Exception) { f.song }; s to cover(s, j.stop, 1000) })
+        val t0 = System.nanoTime(); fun at() = String.format(java.util.Locale.US, "%.2f", (System.nanoTime() - t0) / 1e9); val log = java.util.Collections.synchronizedList(ArrayList<String>()); j.log = log; log.add("asked ${String.format(java.util.Locale.US, "%.2f", (t0 - j.began) / 1e9)}")
+        val pic = Tube.crew.submit(Callable { cover(f.song, j.stop, 1000).also { log.add("cover ${at()}") } })
+        val who = Tube.crew.submit(Callable { (try { Tube.better(f.song, j.stop) } catch (_: Exception) { f.song }).also { log.add("names ${at()}") }.let { s -> s to if (s.art != f.song.art) cover(s, j.stop, 1000) else null } })
         val raw = File(app.cacheDir, "${j.key}.part"); val lanes = if (k.size > 12 shl 20) (if (others == 0) 8 else 3) else if (others == 0) 3 else if (others == 1) 2 else 1
         RandomAccessFile(raw, "rw").use { r ->
-            val ch = r.channel; val at = if (k.webm) 0L else Box.HEAD; ch.truncate(at + k.size); val g = Fetch(j.song.id, f, listOf(Want(k.itag, k.size, at)), ch, j.stop); j.fetch = g; g.run(lanes)
-            val (s, c) = try { art.get(4, TimeUnit.SECONDS) } catch (_: Exception) { f.song to null }; j.song = s; c?.let { thumb(j, it) }
+            val ch = r.channel; val at = if (k.webm) 0L else Box.HEAD; ch.truncate(at + k.size); val g = Fetch(j.song.id, f, listOf(Want(k.itag, k.size, at)), ch, j.stop); j.fetch = g; g.run(lanes); log.add("sound ${at()}")
+            // the sound is here; for the rest nobody waits long
+            val (s, c0) = try { who.get(900, TimeUnit.MILLISECONDS) } catch (_: Exception) { f.song to null }; val c = c0 ?: try { pic.get(2500, TimeUnit.MILLISECONDS) } catch (_: Exception) { null }; j.song = s; c?.let { thumb(j, it) }; log.add("ready ${at()}")
             val big = c?.let { jpeg(it, 92) }; val tags = Tags(s.name, s.artist, s.album, big, c?.width ?: 0); val end = at + k.size
             if (k.webm) { val d = Src(ch, 0, end, 64 shl 10); val t = Box.webm(d, false); save(j, s.file + ".opus", "audio/ogg") { o -> val b = o.buffered(1 shl 20); Box.opus(d, t, tags) { a, n -> b.write(a, 0, n) }; b.flush() } }
             else { val n = Box.close(ch, end, listOf(Box.mp4(Src(ch, at, k.size), false)), tags, sound = true); save(j, s.file + ".m4a", "audio/mp4") { o -> var p = 0L; while (p < n) p += ch.transferTo(p, n - p, o.channel) } }
         }
-        raw.delete()
+        raw.delete(); log.add("saved ${at()}")
     }
     internal var lanes = 0
     private fun film(j: Job, others: Int) {

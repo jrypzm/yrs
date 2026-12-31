@@ -24,7 +24,7 @@ def tap(what,long=False):
     if not f: say('   not found:',what); return False
     x,y,_=f; sh('shell','input','swipe',str(x),str(y),str(x),str(y),'700') if long else sh('shell','input','tap',str(x),str(y)); return True
 def log(tag='probe'): return sh('logcat','-d','-s',tag+':*','-v','raw')
-def files(d): return [l for l in sh('shell','ls','-la',f'/sdcard/{d}/Diver').splitlines() if '.' in l.split()[-1]]
+def files(d): return [l for l in sh('shell','ls','-la',f'/sdcard/{d}/Diver').splitlines() if '.' in l.split()[-1] and '.pending' not in l and l.split()[-1] not in('.','..')]
 def share(a,text): sh('shell',f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{text}' -n {P}/com.yrs.diver.{a}")
 def wait(f,s):
     t=time.time()
@@ -34,6 +34,10 @@ def wait(f,s):
         time.sleep(.12)
 sh('logcat','-G','8M'); sh('logcat','-c'); v=sh('shell','getprop','ro.build.version.release').strip(); say('Android',v,sh('shell','wm','size').strip())
 S=[re.search(r'TotalTime: (\d+)',(sh('shell','am','force-stop',P),time.sleep(1),sh('shell','am','start','-W','-n',M))[2]) for _ in range(6)]; say('opens in',[int(m[1]) for m in S if m],'ms')
+
+C=[re.search(r'TotalTime: (\d+)',(sh('shell','am','force-stop','com.android.settings'),time.sleep(1),sh('shell','am','start','-W','-a','android.settings.SETTINGS'))[2]) for _ in range(4)]; say('Android\'s own settings open in',[int(m[1]) for m in C if m],'ms')
+for _ in range(4): sh('shell','am','force-stop',P); time.sleep(1); do('born'); time.sleep(3)
+say('\n'.join(l for l in log().splitlines() if l.startswith('born')))
 time.sleep(2); shot('1-empty')
 do('clip','--es','text','hello'); time.sleep(1.5); tap('Paste link'); time.sleep(.8); shot('2-not-a-link'); ok(bool(find(dump(),'isn.t a YouTube link')),'something else in the clipboard')
 do('clip','--es','text',V); time.sleep(4); f=find(dump(),'Paste link'); sh('shell','input','tap',str(f[0]),str(f[1])); time.sleep(.12); shot('3-moment'); time.sleep(2.5); shot('4-sheet'); d=dump(); ok(bool(find(d,'^Sound')) and bool(find(d,'best')),'the sheet: '+', '.join(re.findall(r'content-desc="((?:Sound|\d+[pK])[^"]*)"',d)))
@@ -53,9 +57,11 @@ w=wait(lambda:len(files('Movies'))>0,150); ok(w is not None,f'the largest one, o
 do('big'); time.sleep(4); do('state'); time.sleep(.5); sh('shell','am','force-stop',P); time.sleep(1); sh('shell','am','start','-n',M); time.sleep(1.5); do('state'); time.sleep(.3); shot('18-again'); w=wait(lambda:len(files('Movies'))>0,150); ok(w is not None,f'killed in the middle, it went on: {files("Movies")}'); do('state'); time.sleep(.5); say('\n'.join(l for l in log().splitlines() if l.startswith('list')))
 sh('pull','/sdcard/Movies/Diver',f'{O}/killed',t=300); do('none'); time.sleep(2)
 # without internet, and with it again
-sh('shell','svc','wifi','disable'); sh('shell','svc','data','disable'); time.sleep(3); do('clip','--es','text',V); time.sleep(1.5); tap('Paste link'); time.sleep(4); shot('19-no-internet'); ok(bool(find(dump(),'No internet')),'no internet, and it says so'); sh('shell','input','keyevent','BACK'); sh('shell','svc','wifi','enable'); sh('shell','svc','data','enable'); time.sleep(12)
+sh('shell','am','force-stop',P); sh('shell','svc','wifi','disable'); sh('shell','svc','data','disable'); time.sleep(3); do('clip','--es','text',V); time.sleep(1.5); tap('Paste link'); time.sleep(4); shot('19-no-internet'); ok(bool(find(dump(),'No internet')),'no internet, and it says so'); sh('shell','input','keyevent','BACK'); sh('shell','svc','wifi','enable'); sh('shell','svc','data','enable'); time.sleep(12)
 # the engine, everything
-sh('logcat','-c'); do('engine'); wait(lambda:'END ' in log(),900); l=log(); say(l); bad+=l.count('WRONG')
+sh('logcat','-c'); do('engine'); wait(lambda:'END ' in log(),900); l=log(); say(l); u=re.search(r'URL (\S+)',l); g=re.search(r'AGENT (.*)',l)
+if u: [say('curl on the same phone:',sh('shell',f"curl -s -k -o /dev/null -r 0-{(n<<20)-1} -A '{g[1].strip()}' -w '%{{http_code}} %{{size_download}} %{{time_total}} %{{speed_download}}' '{u[1]}'")) for n in (4,10)]
+bad+=l.count('WRONG')
 sh('pull','/sdcard/Movies/Diver',f'{O}/films',t=600); do('none'); time.sleep(2); tap('Paste link'); time.sleep(2.5); tap('^Sound'); time.sleep(6); sh('pull','/sdcard/Music/Diver',f'{O}/songs')
 do('songs'); time.sleep(1.5); shot('20-list'); do('songs','--ez','go','true'); time.sleep(1.5); shot('21-going')
 say('crashes:',sh('logcat','-d','-b','crash','-v','raw')[:3000] or 'none'); w=[l for l in log('diver').splitlines()]; say('notes:','\n'.join(w[:30]))

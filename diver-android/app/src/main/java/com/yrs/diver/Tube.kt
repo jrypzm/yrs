@@ -51,20 +51,16 @@ object Tube {
 
     // ---- lines that are ready before they are needed ----
 
-    private const val HOME = "www.youtube.com"; private val ready = ArrayList<Line>(); private var warming = false
+    private const val HOME = "www.youtube.com"; private val lock = Object(); private var warming = false
     /** Opens the line to YouTube, and gets the number it knows a visitor by, while nobody is waiting yet. */
     fun warm() {
-        synchronized(ready) { ready.removeAll { !it.good || it.age > 50 }; if (warming || ready.isNotEmpty()) return; warming = true }
-        crew.execute { try { val l = Line(HOME, liked); if (guest.isEmpty() || System.currentTimeMillis() - since > 5 * 86_400_000L) visitor(l, true); if (l.good) back(l) } catch (_: Exception) {} finally { synchronized(ready) { warming = false; (ready as Object).notifyAll() } } }
+        synchronized(lock) { if (warming || Line.has(HOME, liked)) return; warming = true }
+        crew.execute { try { val l = Line(HOME, liked); if (guest.isEmpty() || System.currentTimeMillis() - since > 5 * 86_400_000L) visitor(l, true); Line.back(l) } catch (_: Exception) {} finally { synchronized(lock) { warming = false; lock.notifyAll() } } }
     }
-    private fun back(l: Line) = synchronized(ready) { if (l.good) ready.add(l) }
     private fun line(w: Road, stop: Stop?): Line {
-        synchronized(ready) {
-            // one that is being opened this moment is nearly there
-            if (warming && w == liked) { val till = System.nanoTime() + 1_500_000_000; while (warming && ready.isEmpty() && System.nanoTime() < till) (ready as Object).wait(100) }
-            while (ready.isNotEmpty()) { val l = ready.removeAt(ready.size - 1); if (l.good && l.age < 50 && l.road == w) return l; l.close() }
-        }
-        return Line(HOME, w, stop)
+        // one that is being opened this moment is nearly there
+        synchronized(lock) { if (warming && w == liked) { val till = System.nanoTime() + 1_500_000_000; while (warming && System.nanoTime() < till) lock.wait(100) } }
+        return Line.get(HOME, w, stop)
     }
     private fun visitor(l: Line, fresh: Boolean): String {
         if (!fresh && guest.length > 20) return guest
@@ -105,9 +101,9 @@ object Tube {
             val v = visitor(l, fresh); val l2 = if (l.good) l else line(w, stop)
             val b = """{"context":{"client":{"clientName":"${f.name}","clientVersion":"${f.version}","hl":"en","gl":"US","visitorData":${JSONObject.quote(v)},${f.more}}},"videoId":"$id","contentCheckOk":true,"racyCheckOk":true,"playbackContext":{"contentPlaybackContext":{}}}"""
             val a = l2.ask("POST", "/youtubei/v1/player?prettyPrint=false&fields=$fields", mapOf("Content-Type" to "application/json", "User-Agent" to f.agent, "X-YouTube-Client-Name" to f.number, "X-YouTube-Client-Version" to f.version, "X-Goog-Visitor-Id" to v, "Origin" to "https://www.youtube.com", "Accept-Language" to "en-US,en;q=0.9", "Accept-Encoding" to "gzip"), b.toByteArray())
-            val t = String(a.all()); back(l2); if (a.code != 200) throw Trouble("YouTube answered ${a.code}")
+            val t = String(a.all()); Line.back(l2); if (a.code != 200) throw Trouble("YouTube answered ${a.code}")
             return read(JSONObject(t), id, w, n, f.agent)
-        } catch (e: Exception) { if (!l.good) l.close(); throw e }
+        } catch (e: Exception) { if (!l.good) l.close(); if (l.old && e is IOException && e !is Gone) return one(id, n, w, fresh, stop); throw e }
     }
     private fun read(j: JSONObject, id: String, w: Road, n: Int, agent: String): Found {
         if (at(j, "playabilityStatus", "status") != "OK") { val r = at(j, "playabilityStatus", "reason") as? String ?: "YouTube said no"; val bot = r.contains("bot"); throw Trouble(if (bot) "YouTube said no for now" else if (r.contains("unavailable") || r.contains("not available")) "Not on YouTube" else r, final = !bot && !r.contains("later"), bot = bot) }
@@ -157,12 +153,12 @@ object Tube {
     fun better(s: Song, stop: Stop?): Song {
         val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() - 3 * 86_400_000L))
         val b = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.$day.01.00","hl":"en","gl":"US"}},"query":${JSONObject.quote("${s.artist} ${s.name}")},"params":"EgWKAQIIAWoMEA4QChADEAQQCRAF"}"""
-        val h = "music.youtube.com"; val l = Line(h, liked, stop)
+        val h = "music.youtube.com"; val l = Line.get(h, liked, stop)
         try {
             val a = l.ask("POST", "/youtubei/v1/search?prettyPrint=false", mapOf("Content-Type" to "application/json", "User-Agent" to MAC, "Origin" to "https://$h", "Accept-Language" to "en-US,en;q=0.9", "X-Goog-Visitor-Id" to guest, "Accept-Encoding" to "gzip"), b.toByteArray())
             if (a.code != 200) return s; var hit: Song? = null; walk(JSONObject(String(a.all()))) { r -> if (hit == null) hit = song(r)?.takeIf { it.id == s.id } }
             return hit?.let { Song(s.id, it.name, it.artist, it.album, s.secs, it.art.ifEmpty { s.art }, s.title) } ?: s
-        } finally { l.close() }
+        } finally { Line.back(l) }
     }
     private fun walk(o: Any?, f: (JSONObject) -> Unit) { if (o is JSONObject) { val r = o.optJSONObject("musicResponsiveListItemRenderer"); if (r != null) f(r) else for (k in o.keys()) walk(o.opt(k), f) } else if (o is JSONArray) for (i in 0 until o.length()) walk(o.opt(i), f) }
     private fun song(r: JSONObject): Song? {
@@ -173,8 +169,9 @@ object Tube {
         return Song(id, words(0), p.getOrElse(0) { "" }, p.getOrElse(1) { "" }, 0, t?.let { at(it, it.length() - 1, "url") as? String } ?: "")
     }
     fun picture(url: String, stop: Stop? = null): ByteArray? {
-        val u = Uri.parse(url); val l = Line(u.host ?: return null, null, stop)
-        try { val a = l.ask("GET", (u.encodedPath ?: "/") + (u.encodedQuery?.let { "?$it" } ?: ""), mapOf("User-Agent" to MAC)); val b = a.all(); return if (a.code == 200 && b.size > 500) b else null } finally { l.close() }
+        val u = Uri.parse(url)
+        for (n in 0..1) { val l = Line.get(u.host ?: return null, null, stop); try { val a = l.ask("GET", (u.encodedPath ?: "/") + (u.encodedQuery?.let { "?$it" } ?: ""), mapOf("User-Agent" to MAC)); val b = a.all(); return if (a.code == 200 && b.size > 500) b else null } catch (e: IOException) { if (!l.old || e is Gone) throw e } finally { Line.back(l) } }
+        return null
     }
 
     /** Down into an answer, by name or by number; nothing if the way isn't there. */

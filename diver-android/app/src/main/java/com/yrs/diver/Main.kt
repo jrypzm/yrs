@@ -28,14 +28,15 @@ class Main : Activity() {
     private val heard = { home.look() }; private var back: Any? = null
 
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); Look.open(this); Jobs.open(this)
+        val t0 = System.nanoTime(); super.onCreate(b); Look.open(this); Jobs.open(this)
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false); if (Build.VERSION.SDK_INT < 35) @Suppress("DEPRECATION") { window.statusBarColor = 0; window.navigationBarColor = 0 }; window.isNavigationBarContrastEnforced = false
         root = FrameLayout(this); home = Home(this, ::paste); root.addView(home, FrameLayout.LayoutParams(-1, -1)); setContentView(root)
         root.setOnApplyWindowInsetsListener { _, i ->
             if (Build.VERSION.SDK_INT >= 30) { val x = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); top = x.top; low = x.bottom } else @Suppress("DEPRECATION") { top = i.systemWindowInsetTop; low = i.systemWindowInsetBottom }
             home.edge(top, low); sheet?.edge(top, low); i }
-        Probe.start(this, intent)
+        made = (System.nanoTime() - t0) / 1_000_000; Probe.start(this, intent)
     }
+    companion object { internal var made = 0L }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); Probe.start(this, i) }
     override fun onStart() { super.onStart(); Jobs.heard.add(heard); Jobs.back(); home.fill() }
     override fun onStop() { super.onStop(); Jobs.heard.remove(heard) }

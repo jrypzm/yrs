@@ -29,6 +29,7 @@ object Probe {
         when (d) {
             "clip" -> main.postDelayed({ x.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", i.getStringExtra("text") ?: "")); say("clip set") }, 400)
             "songs" -> songs(i.getBooleanExtra("go", false)); "none" -> { for (j in Jobs.list.toList()) Jobs.delete(j) }
+            "born" -> x.window.decorView.post { say("born: from the process to the screen ${android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()} ms, of it the app's own ${Main.made} ms") }
             "state" -> say("list " + Jobs.list.joinToString(" | ") { "${it.key} ${it.state} ${it.size} ${String.format("%.2f", it.part)} done ${it.done.cardinality()} ${it.why} took ${t(it.took)}" })
             "big" -> Tube.crew.execute { val f = Tube.look(ID).first; val k = Play.picks(f)[0]; Jobs.lanes = 1; on { Jobs.get(f.song, k.kind.itag, k.label) } }
             "engine" -> Tube.crew.execute { try { engine() } catch (e: Throwable) { ok(false, "stopped: ${Log.getStackTraceString(e)}") }; say("END $right right, $wrong wrong") }
@@ -48,8 +49,8 @@ object Probe {
         say("offered: " + Play.picks(f).joinToString { "${it.label} ${it.kind.codec} ${size(it.kind.size + f.aac!!.size)}" }); Play.all = false; say("this phone says it plays: " + Play.picks(f).joinToString { it.label }); Play.all = true
 
         // one song, from nothing to a file
-        val j = on { Tube.forget(ID); Jobs.get(f.song, 0) }; ok(j.end(), "song in ${t(j.took)} ${j.why} ${j.fetch?.notes}"); if (j.state != State.DONE) return; about(j)
-        val s = ArrayList<Double>(); repeat(12) { val k = on { Jobs.delete(j); Jobs.list.firstOrNull()?.let(Jobs::delete); Tube.forget(ID); Jobs.get(f.song, 0) }; if (k.end()) s.add(k.took) else ok(false, "again: ${k.why} ${k.fetch?.notes}") }; s.sort(); ok(s.size == 12, "twelve songs one after another: ${t(s[s.size / 2])} each, slowest ${t(s.last())}")
+        val j = on { Tube.forget(ID); Jobs.get(f.song, 0) }; ok(j.end(), "song in ${t(j.took)} ${j.why} ${j.fetch?.notes} ${j.log}"); if (j.state != State.DONE) return; about(j)
+        val s = ArrayList<Double>(); repeat(12) { val k = on { Jobs.delete(j); Jobs.list.firstOrNull()?.let(Jobs::delete); Tube.forget(ID); Jobs.get(f.song, 0) }; if (k.end()) { s.add(k.took); say("       ${t(k.took)} ${k.log} ${k.fetch?.notes}") } else ok(false, "again: ${k.why} ${k.fetch?.notes}") }; s.sort(); ok(s.size == 12, "twelve songs one after another: ${t(s[s.size / 2])} each, slowest ${t(s.last())}")
         on { Jobs.list.firstOrNull()?.let(Jobs::delete) }
 
         // the other servers, and a link YouTube refuses
@@ -61,8 +62,9 @@ object Probe {
 
         // ten at once
         val g = Tube.look(ID).first; val t0 = System.nanoTime(); val ten = on { (0..9).map { val id = "TEN0000000$it"; val z = Song(id, "Song $it", "Test", "", 213, f.song.art); Tube.kept[id] = Found(z, g.opus, g.aac, g.films, 0, g.till, g.agent, g.road, 0); Jobs.get(z, 0) } }
-        val all = ten.all { it.end() }; ok(all, "ten songs at once in ${t((System.nanoTime() - t0) / 1e9)}"); on { ten.forEach(Jobs::delete) }
+        val all = ten.all { it.end() }; ok(all, "ten songs at once in ${t((System.nanoTime() - t0) / 1e9)}"); ten.forEach { say("       ${t(it.took)} ${it.log} ${it.fetch?.notes}") }; on { ten.forEach(Jobs::delete) }
 
+        raw(g)
         // every quality
         for (p in Play.picks(g)) { val x = on { Jobs.get(g.song, p.kind.itag, p.label) }; ok(x.end(180.0), "video ${p.label} ${p.kind.codec}, ${size(x.size)} in ${t(x.took)} ${x.why} ${x.fetch?.notes}"); if (x.state == State.DONE) about(x) }
         for (c in listOf("vp9", "avc1")) g.films.filter { it.codec.startsWith(c) && minOf(it.w, it.h) == 1080 }.forEach { q -> val x = on { Jobs.get(g.song, q.itag, "1080p $c") }; ok(x.end(120.0), "video 1080p $c, ${size(x.size)} in ${t(x.took)} ${x.why}"); if (x.state == State.DONE) about(x) }
@@ -70,9 +72,18 @@ object Probe {
         // stopped in the middle, and gone
         val k = g.films.maxBy { it.size }; on { Jobs.job(ID, k.itag)?.let(Jobs::delete) }; Thread.sleep(500); val x = on { Jobs.get(g.song, k.itag, "4K") }; wait(20.0) { x.part > 0.15 }; val p = x.part; on { Jobs.delete(x) }; Thread.sleep(1200); ok(!Jobs.here(x) && p < 1, "cancelled at ${(p * 100).toInt()}%, nothing left of it")
     }
+    /** How fast this test phone is at all: only the internet, only the disk. */
+    private fun raw(f: Found) {
+        val k = f.films.filter { it.size > 60 shl 20 }.minBy { it.size }; val u = android.net.Uri.parse(k.url); say("URL ${k.url}"); say("AGENT ${f.agent}")
+        for (lanes in listOf(1, 4, 8)) { val t0 = System.nanoTime(); val c0 = android.os.Process.getElapsedCpuTime(); val n = java.util.concurrent.atomic.AtomicInteger(); (1..lanes).map { Thread { val b = ByteArray(256 shl 10); val l = Line(u.host!!, f.road); while (true) { val p = n.getAndIncrement(); if (p >= 10) break; val from = p * (4L shl 20); val r = l.ask("GET", u.encodedPath + "?" + u.encodedQuery, mapOf("User-Agent" to f.agent, "Range" to "bytes=$from-${from + (4 shl 20) - 1}")); while (r.read(b, 0, b.size) >= 0) { /* gone */ } }; l.close() }.also { it.start() } }.forEach { it.join() }; val d = (System.nanoTime() - t0) / 1e9; say("40 MB from the internet to nowhere, $lanes lines: ${t(d)}, ${(40 / d).toInt()} MB/s, processor ${(android.os.Process.getElapsedCpuTime() - c0)} ms") }
+        val b = java.nio.ByteBuffer.allocate(256 shl 10); fun disk(w: String, ch: java.nio.channels.FileChannel) { val t0 = System.nanoTime(); val c0 = android.os.Process.getElapsedCpuTime(); for (i in 0 until 160) { b.clear(); ch.write(b, i * (256L shl 10)) }; val d = (System.nanoTime() - t0) / 1e9; say("40 MB to $w: ${t(d)}, processor ${(android.os.Process.getElapsedCpuTime() - c0)} ms") }
+        val c = File(a.cacheDir, "disk"); java.io.RandomAccessFile(c, "rw").use { disk("the app's own room", it.channel) }; c.delete()
+        val v = a.contentResolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, android.content.ContentValues().apply { put("_display_name", "disk.mp4"); put("mime_type", "video/mp4"); put("is_pending", 1) })!!; a.contentResolver.openFileDescriptor(v, "rw")!!.use { disk("the phone's shelf", java.io.FileOutputStream(it.fileDescriptor).channel) }; a.contentResolver.delete(v, null, null)
+    }
     /** What Android itself finds in a finished file, and whether it plays. */
     private fun about(j: Job) {
-        val u = j.uri!!; val m = MediaMetadataRetriever(); m.setDataSource(a, u); fun x(k: Int) = m.extractMetadata(k)
+        val u = j.uri!!; if (!Jobs.here(j)) { ok(false, "       it isn't on its shelf"); a.contentResolver.query(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf("_id", "_display_name", "is_pending"), null, null, null)?.use { while (it.moveToNext()) say("       ${it.getString(0)} ${it.getString(1)} ${it.getString(2)}") }; return }
+        val m = MediaMetadataRetriever(); m.setDataSource(a, u); fun x(k: Int) = m.extractMetadata(k)
         val c = a.contentResolver.query(u, arrayOf("_display_name", "relative_path", "mime_type", "title", "artist", "album", "duration", "_size", "_data", "width", "height"), null, null, null)!!; c.moveToFirst(); val row = (0 until c.columnCount).joinToString { c.getColumnName(it) + "=" + c.getString(it) }; c.close(); say("       shelf: $row")
         val pic = m.embeddedPicture; ok(x(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() in 212_000L..214_000L && x(MediaMetadataRetriever.METADATA_KEY_TITLE)?.contains("Never") == true && (j.film || pic != null), "       file: title ${x(MediaMetadataRetriever.METADATA_KEY_TITLE)}, artist ${x(MediaMetadataRetriever.METADATA_KEY_ARTIST)}, album ${x(MediaMetadataRetriever.METADATA_KEY_ALBUM)}, ${x(MediaMetadataRetriever.METADATA_KEY_DURATION)} ms, ${x(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)}x${x(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)} cover ${pic?.size}")
         val e = MediaExtractor(); e.setDataSource(a, u, null); say("       tracks: " + (0 until e.trackCount).joinToString { e.getTrackFormat(it).toString().take(260) }); e.release()

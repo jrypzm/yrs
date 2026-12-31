@@ -38,14 +38,15 @@ class Share : Activity() {
         job = j; Jobs.heard.add(heard); val s = sheet; val c = FrameLayout(this); card = c; val r = Row(this, 20f, 22f, 96); row = r; r.saved = "Saved"; r.job = j; r.isClickable = true; r.open = { if (j.state == State.WRONG) Jobs.again(j) else if (j.state == State.DONE) { play(j); finish() } }
         c.setBackgroundColor(0xff111418.toInt()); c.clipToOutline = true; c.outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, 26f.dp) }; c.addView(r, FrameLayout.LayoutParams(-1, 96.dp))
         root.addView(c, FrameLayout.LayoutParams(-1, 96.dp, Gravity.BOTTOM).apply { setMargins(12.dp, 0, 12.dp, maxOf(low + 10.dp, 24.dp)) }); c.alpha = 0f; c.animate().alpha(1f).setDuration(140).start()
-        s?.leave {}; sheet = null; root.setBackgroundColor(0); look()
+        s?.leave {}; sheet = null; shade(0x66, 140); look()
         // a video takes longer than anybody wants to look at a card
         root.postDelayed({ if (job?.state != State.WRONG) away() }, if (j.film) 3500 else 9000)
     }
+    private fun shade(to: Int, ms: Long) { val from = root.background?.alpha ?: 0; val d = android.graphics.drawable.ColorDrawable(0xff000000.toInt()).apply { alpha = from }; root.background = d; android.animation.ValueAnimator.ofInt(from, to).setDuration(ms).apply { addUpdateListener { d.alpha = it.animatedValue as Int } }.start() }
     private var over = false
     private fun look() { row?.look(); if (job?.state == State.DONE && !over) { over = true; row?.knock(); root.postDelayed({ away() }, 1000) } }
     private fun away() {
-        if (leaving) return; leaving = true; if (job == null) stop.now(); val c = card
+        if (leaving) return; leaving = true; if (job == null) stop.now(); val c = card; if (c != null) shade(0, 180)
         if (c != null) c.animate().translationY(c.height + 60f.dp + low).setDuration(200).setInterpolator(android.view.animation.AccelerateInterpolator(1.4f)).withEndAction { finish(); still() }.start() else sheet?.leave { finish(); still() } ?: finish()
     }
     @Suppress("DEPRECATION") private fun still() { if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0) else overridePendingTransition(0, 0) }
