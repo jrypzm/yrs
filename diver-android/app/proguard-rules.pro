@@ -1,0 +1,3 @@
+-allowaccessmodification
+-repackageclasses
+-assumenosideeffects class kotlin.jvm.internal.Intrinsics { static void check*(...); static void throw*(...); }
