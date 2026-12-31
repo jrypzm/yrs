@@ -167,7 +167,8 @@ final class Alone: UIView, UIGestureRecognizerDelegate {
     @objc private func changed() {
         let p = Player.shared
         guard let t = p.current else { root.alone(nil); return }
-        UIApplication.shared.isIdleTimerDisabled = p.isPlaying
+        // with the battery saver on, the screen may go off by itself here too: its light costs more than all the rest together
+        UIApplication.shared.isIdleTimerDisabled = p.isPlaying && !Settings.saver
         play.set(p.isPlaying)
         loop?.set(p.mode == .one ? "Repeat one" : "Repeat", p.mode != .off)
         if track != t {

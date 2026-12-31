@@ -26,7 +26,7 @@ struct Source: TimelineProvider {
         if w == nil || p == nil { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Shelf.knock), nil, nil, true) }
         // Pearl calls when something changes. Should a call ever get lost, the widget looks for itself: when the song is over, or now and then
         let met = Shelf.met, left = w.map { $0.secs - $0.moment(date) } ?? 0
-        let next = date.addingTimeInterval(w?.playing == true && p != nil ? max(left, 60) + 3 : w == nil || p == nil ? 600 : 1800)
+        let next = date.addingTimeInterval(w?.playing == true && p != nil && left > 1 ? max(left, 60) + 3 : w == nil || p == nil ? 600 : 1800)
         // the line glides by itself: only its beginning and its end are told. Where it can't, it goes in small steps, never too many: iOS
         // refuses a timeline that is too heavy and leaves a blank square instead
         let glides = Hand.there && s != .small && w?.playing == true && left > 1

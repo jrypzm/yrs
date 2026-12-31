@@ -48,10 +48,10 @@ enum Battery {
         while UIApplication.shared.applicationState != .background { await wait(0.1) }
         await wait(6); p.play(l.max { $0.secs < $1.secs }!, from: l); await wait(4)
         begin(); await wait(30); end("playing, another app on the screen")
-        Demo.dark(true); await wait(2)
+        Sight.pretend(true); await wait(2)
         begin(); await wait(30); end("playing, in the pocket")
         begin(); for _ in 0..<12 { p.next(); await wait(4) }; end("next song, 12 times, in the pocket", per: 12, "a song")
-        Demo.dark(false); await wait(0.2); begin(); await wait(5); end("the screen goes on")
+        Sight.pretend(false); await wait(0.2); begin(); await wait(5); end("the screen goes on")
         write("back.txt")
         for i in 0..<5 {
             let had = backs; while backs == had { await wait(0.02) }

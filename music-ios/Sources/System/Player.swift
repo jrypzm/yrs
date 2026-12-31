@@ -33,6 +33,8 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         super.init()
         let s = AVAudioSession.sharedInstance(), nc = NotificationCenter.default
         try? s.setCategory(.playback, mode: .default, options: [])
+        // the sound is handed over in the largest pieces iOS allows, so the phone wakes for it as rarely as it can
+        try? s.setPreferredIOBufferDuration(0.093)
         nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: s)
         nc.addObserver(self, selector: #selector(routed(_:)), name: AVAudioSession.routeChangeNotification, object: s)
         nc.addObserver(self, selector: #selector(reset), name: AVAudioSession.mediaServicesWereResetNotification, object: s)
@@ -75,10 +77,25 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         audio?.pause()
         keep()
         tell()
+        hush()
+    }
+    /// A song that is only paused keeps the phone's sound awake, half as much as one that plays. So after a few seconds it is let go;
+    /// it stays where it is, and goes on from there.
+    private var quiet: Timer?
+    private func hush() {
+        quiet?.invalidate()
+        quiet = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+            guard let s = self, !s.isPlaying, let a = s.audio else { return }
+            let at = a.currentTime
+            a.stop()
+            if abs(a.currentTime - at) > 0.05 { a.currentTime = at }
+        }
+        quiet?.tolerance = 2
     }
 
     private func start() {
         guard current != nil else { return }
+        quiet?.invalidate(); quiet = nil
         guard let a = audio else { load(play: true, from: held); return }
         try? AVAudioSession.sharedInstance().setActive(true)
         isPlaying = a.play()
@@ -102,8 +119,24 @@ final class Player: NSObject, AVAudioPlayerDelegate {
 
     private static func open(_ t: Track) -> AVAudioPlayer? {
         guard let u = Places.url(t.id), let p = try? AVAudioPlayer(contentsOf: u), p.duration > 0 else { return nil }
+        fetch(u, t.size)
         p.prepareToPlay()
         return p
+    }
+
+    /// The whole song is read in one go: then the phone's storage can sleep until the next one, and is not woken for every few seconds of it.
+    private static func fetch(_ u: URL, _ size: Int) {
+        let f = Darwin.open(u.path, O_RDONLY)
+        guard f >= 0 else { return }
+        var a = radvisory(ra_offset: 0, ra_count: Int32(clamping: size))
+        _ = fcntl(f, F_RDADVISE, &a)
+        close(f)
+    }
+    /// Where the way out allows it (headphones; the speaker of a 6s can't), the sound goes out as it is in the file, and nothing has to be
+    /// converted all the time. Only before a song begins, never between two that run into each other.
+    private func suit(_ p: AVAudioPlayer) {
+        let s = AVAudioSession.sharedInstance(), r = p.format.sampleRate
+        if r == 44_100 || r == 48_000, s.preferredSampleRate != r { try? s.setPreferredSampleRate(r) }
     }
 
     private func load(play: Bool, from: TimeInterval = 0) {
@@ -114,6 +147,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         while let t = current {
             if let p = Player.open(t) {
                 p.delegate = self
+                suit(p)
                 if tries == 0, from > 0 { p.currentTime = min(from, p.duration - 0.5) }
                 audio = p
                 break
@@ -124,7 +158,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             guard tries <= 5, let i = queue.following(mode, skipping: true), i != queue.at else { break }
             queue = queue.reached(i)
         }
-        if play, audio != nil { start() } else { isPlaying = false; tell() }
+        if play, audio != nil { start() } else { isPlaying = false; tell(); hush() }
         keep()
     }
 
@@ -144,8 +178,8 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             alarm = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in self?.ready() }
             alarm?.tolerance = 1.5
         }
-        keeper = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.keep() }
-        keeper?.tolerance = 15
+        keeper = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in self?.keep() }
+        keeper?.tolerance = 60
     }
 
     private func ready() {
@@ -174,7 +208,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             drop()
             isPlaying = false
             p.currentTime = 0
-            keep(); tell()
+            keep(); tell(); hush()
         }
     }
     func audioPlayerDecodeErrorDidOccur(_ p: AVAudioPlayer, error: Error?) {
@@ -274,7 +308,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         ]
         if coverFor == t.artKey, let old = c.nowPlayingInfo?[MPMediaItemPropertyArtwork] { i[MPMediaItemPropertyArtwork] = old } else {
             // opened only when the lock screen asks, at the size it asks for
-            i[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: CGSize(width: 600, height: 600)) { s in Art.file(t, px: max(s.width, s.height)) ?? Art.letter(t, side: max(s.width, s.height), radius: 0) }
+            i[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: CGSize(width: 600, height: 600)) { s in Art.playing(t, px: max(s.width, s.height)) ?? Art.letter(t, side: max(s.width, s.height), radius: 0) }
             coverFor = t.artKey
         }
         c.nowPlayingInfo = i
@@ -282,8 +316,12 @@ final class Player: NSObject, AVAudioPlayerDelegate {
 
     private func tell() {
         nowPlaying()
-        NotificationCenter.default.post(name: Player.changed, object: nil)
+        // behind another app, or in a pocket, there is no screen of Pearl's to change: it is told once, when it is seen again
+        if UIApplication.shared.applicationState == .background { unsaid = true } else { NotificationCenter.default.post(name: Player.changed, object: nil) }
     }
+    private var unsaid = false
+    /// The app is about to be seen.
+    func catchUp() { if unsaid { unsaid = false; NotificationCenter.default.post(name: Player.changed, object: nil) } }
 
     // ---------- remembered ----------
 
@@ -302,10 +340,10 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     }
 
     /// The widgets, from scratch: one was added, or the app has just come back.
-    func front() { Front.tell(current, at: position, secs: duration, playing: isPlaying, anyway: true) }
+    func front(anyway: Bool = true) { Front.tell(current, at: position, secs: duration, playing: isPlaying, anyway: anyway) }
     @objc private func leave() { keep(); Front.quit(at: position) }
 
-    /// The moment is written every half a minute too, so even a sudden stop loses only seconds.
+    /// The moment is written now and then too, so even a sudden stop loses little.
     @objc private func keep() {
         Meter.hit("notes written")
         let d = UserDefaults.standard

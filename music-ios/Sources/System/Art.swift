@@ -15,7 +15,28 @@ enum Art {
     private static var waiting: [NSString: [(UIImage) -> Void]] = [:]       // main thread only
 
     /// Only the big ones and the many: visible covers stay with the rows that show them.
-    static func forget() { small.removeAllObjects() }
+    static func forget() { small.removeAllObjects(); hold.lock(); held = nil; hold.unlock() }
+
+    // ---------- the one that plays ----------
+
+    /// The player, its colour, its melting picture and the widgets all want the cover of the song that plays, and all at the same moment.
+    /// It is read from the file once, as large as the screen is wide, and everything smaller is made from that.
+    private static var held: (key: String, image: UIImage?)?
+    private static let hold = NSLock()
+    private static let whole: CGFloat = min(UIScreen.main.nativeBounds.width, UIScreen.main.nativeBounds.height)
+    static func playing(_ t: Track, px: CGFloat) -> UIImage? {
+        guard px <= whole else { return file(t, px: px) }
+        hold.lock()
+        if held?.key != t.artKey { held = (t.artKey, file(t, px: whole)) }
+        let i = held!.image
+        hold.unlock()
+        guard let c = i?.cgImage, CGFloat(min(c.width, c.height)) > px * 1.5 else { return i }
+        let k = px / CGFloat(min(c.width, c.height)), w = Int((CGFloat(c.width) * k).rounded()), h = Int((CGFloat(c.height) * k).rounded())
+        guard let x = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return i }
+        x.interpolationQuality = .high
+        x.draw(c, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return x.makeImage().map { UIImage(cgImage: $0) } ?? i
+    }
 
     // ---------- small ----------
 
@@ -122,7 +143,7 @@ enum Art {
         }
     }
     static func square(_ t: Track, px: CGFloat) -> (image: UIImage, real: Bool) {
-        var i = file(t, px: px)
+        var i = playing(t, px: px)
         if let c = i?.cgImage, c.width != c.height {
             let s = min(c.width, c.height)
             i = c.cropping(to: CGRect(x: (c.width - s) / 2, y: (c.height - s) / 2, width: s, height: s)).map { UIImage(cgImage: $0) }
@@ -138,7 +159,7 @@ enum Art {
         if let c = colours[t.artKey] { then(c); return }
         DispatchQueue.global(qos: .userInitiated).async {
             var out = Ink.peach
-            if let c = file(t, px: 64)?.cgImage {
+            if let c = playing(t, px: 64)?.cgImage {
                 let w = min(c.width, 64), h = min(c.height, 64)
                 var px = [UInt8](repeating: 0, count: w * h * 4)
                 px.withUnsafeMutableBytes { b in

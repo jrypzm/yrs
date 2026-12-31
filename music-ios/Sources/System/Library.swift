@@ -108,10 +108,12 @@ final class Library {
         let roots = on.filter { r in !on.contains { r != $0 && r.hasPrefix($0 + "/") } }
         work.async {
             var found: [Track] = [], soon = false
+            self.rooms = [:]
             for r in roots {
                 guard let u = Places.url(r), FileManager.default.isReadableFile(atPath: u.path) else { continue }
                 soon = self.walk(r, u, known, &found) || soon
             }
+            self.walked = Date()
             let same = found.count == known.count && found.allSatisfy { known[$0.id] === $0 }
             let o = same ? [] : sort.order(found, up: up)
             if !same { try? Track.write(o).write(to: self.file, atomically: true, encoding: .utf8) }
@@ -130,14 +132,29 @@ final class Library {
         }
     }
 
+    private var rooms: [String: Double] = [:], walked = Date.distantPast      // the folders of the last walk and when each was last changed; only touched on `work`
+    /// The app was opened again. A folder says itself when something came or went, so as long as none does, no file has to be looked at.
+    func glance() {
+        work.async {
+            let same = !self.rooms.isEmpty && Date().timeIntervalSince(self.walked) < 6 * 3600 && self.rooms.allSatisfy { Library.when($0.key) == $0.value }
+            if !same { DispatchQueue.main.async { self.scan() } }
+        }
+    }
+    private static func when(_ path: String) -> Double {
+        var s = stat()
+        return stat(path, &s) == 0 ? Double(s.st_mtimespec.tv_sec) + Double(s.st_mtimespec.tv_nsec) / 1e9 : -1
+    }
+
     /// Returns true when a file is so fresh that it may still be on its way.
     private func walk(_ root: String, _ u: URL, _ known: [String: Track], _ found: inout [Track]) -> Bool {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey, .isDirectoryKey]
+        rooms[u.path] = Library.when(u.path)
         guard let e = FileManager.default.enumerator(at: u, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return false }
         let base = Places.flat(u.path).count, now = Date().timeIntervalSince1970
         var soon = false
         for case let f as URL in e {
             autoreleasepool {
+                if f.hasDirectoryPath { rooms[f.path] = Library.when(f.path); return }
                 guard Library.kinds.contains(f.pathExtension.lowercased()), let v = try? f.resourceValues(forKeys: keys), v.isRegularFile == true else { return }
                 let id = root + Places.flat(f.path).dropFirst(base), when = v.contentModificationDate?.timeIntervalSince1970 ?? 0, size = v.fileSize ?? 0
                 if let t = known[id], t.changed == when, t.size == size { found.append(t); return }

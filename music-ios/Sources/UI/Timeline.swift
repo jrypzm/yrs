@@ -59,7 +59,10 @@ final class Timeline: UIControl {
         fill.frame = CGRect(x: 0, y: y, width: bounds.width * k, height: thick)
     }
     /// How long until the line has moved far enough to be worth drawing again.
-    var step: TimeInterval { if Settings.saver { return 1 }; return min(max(Player.shared.duration / Double(max(bounds.width, 1) * 4), 1 / 30), 0.25) }
+    var step: TimeInterval { if Settings.saver { return 1 }; return Timeline.step(bounds.width, 4) }
+    /// The line moves on by one dot of the screen at a time: anything finer is drawn for nobody. One to `most` times a second, always whole
+    /// parts of a second.
+    static func step(_ wide: CGFloat, _ most: Double) -> TimeInterval { 1 / min(max((Double(wide * UIScreen.main.scale) / max(Player.shared.duration, 1)).rounded(.up), 1), most) }
 
     // ---------- a finger ----------
 

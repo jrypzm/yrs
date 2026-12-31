@@ -9,6 +9,9 @@ enum Front {
     /// Called with every change of the song, and quick to see that nothing did change.
     static func tell(_ t: Track?, at: Double, secs: Double, playing: Bool, anyway: Bool = false) {
         guard !Shelf.folders.isEmpty else { return }
+        // the screen is off: the widgets are drawn when it is lit again, once, for the song that plays then. That it stopped is said at once.
+        if Sight.dark, playing, t != nil { owed = true; return }
+        owed = false
         guard let t = t else {
             if last != nil || anyway { last = nil; turn += 1; job?.cancel(); Shelf.write(nil); reload() }
             return
@@ -42,8 +45,18 @@ enum Front {
         }
     }
 
-    /// The app is in front: look where the widgets live now, and tell them that Pearl is here.
+    private static var owed = false
+    /// The screen is lit again.
+    static func lit() { if owed { owed = false; Player.shared.front(anyway: false) } }
+
+    private static var woke = Date.distantPast
+    /// The app is in front: look where the widgets live now, and tell them that Pearl is here. That is a long look through the phone's
+    /// folders, so it is taken once, and then only every few hours; otherwise only what changed is told.
+    static func back() {
+        if Date().timeIntervalSince(woke) > 4 * 3600 { wake { Player.shared.front() } } else { Player.shared.front(anyway: false) }
+    }
     static func wake(_ then: @escaping () -> Void) {
+        woke = Date()
         work.async { Shelf.again(); Shelf.here(); DispatchQueue.main.async(execute: then) }
     }
 
@@ -55,7 +68,9 @@ enum Front {
         var task = UIBackgroundTaskIdentifier.invalid
         task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task); task = .invalid }
         work.async {
-            draw(t, key, Shelf.Size.allCases)
+            // for the widgets there are; without any, once a day for the one that may come
+            let have = Shelf.Size.allCases.filter(Shelf.wanted), d = UserDefaults.standard
+            if !have.isEmpty { draw(t, key, have) } else if Date().timeIntervalSince1970 - d.double(forKey: "ready") > 86_400 { d.set(Date().timeIntervalSince1970, forKey: "ready"); draw(t, key, Shelf.Size.allCases) }
             DispatchQueue.main.async { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
         }
     }

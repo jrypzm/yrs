@@ -392,7 +392,7 @@ final class Deck: UIView, UIGestureRecognizerDelegate {
         if f > 0, !layered { time.tick() }
     }
     /// How long the next step can wait; nil when nothing here moves.
-    var pace: TimeInterval? { layered || track == nil ? nil : f > 0 ? time.step : Settings.saver ? 1 : 0.5 }
+    var pace: TimeInterval? { layered || track == nil ? nil : f > 0 ? time.step : Settings.saver ? 1 : Timeline.step(bounds.width, 2) }
 
     // ---------- up next, over the player ----------
 

@@ -29,8 +29,6 @@ enum Demo {
         }
         return true
     }
-    /// The screen of a simulator never goes dark; the tests say so instead.
-    static func dark(_ on: Bool) {}
     private static func next() {
         if steps.isEmpty { finish(); return }
         let s = steps.removeFirst()

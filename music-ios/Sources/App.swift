@@ -14,6 +14,7 @@ final class App: UIResponder, UIApplicationDelegate {
         w.rootViewController = root
         w.makeKeyAndVisible()
         window = w
+        Sight.watch { Front.lit() }
         Front.wake { Player.shared.front() }
         Front.renew { Front.wake { Player.shared.front(); Front.knockUp() } }
         #if DEMO
@@ -38,7 +39,9 @@ final class App: UIResponder, UIApplicationDelegate {
         errand = a.beginBackgroundTask { [weak self] in self?.finish() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             if a.applicationState == .background {
-                if Date().timeIntervalSince(App.locked) < 3 { self?.away = false; self?.root.unhide() } else { self?.root.shed() }
+                // whoever only looks at something else for a moment finds everything as it was; while nothing plays iOS wants the memory sooner
+                if Date().timeIntervalSince(App.locked) < 3 { self?.away = false; self?.root.unhide() }
+                if Player.shared.isPlaying { self?.root.shed(after: 180) } else { self?.root.shed() }
             }
             malloc_zone_pressure_relief(nil, 0)
             self?.finish()
@@ -49,9 +52,10 @@ final class App: UIResponder, UIApplicationDelegate {
     func applicationWillEnterForeground(_ a: UIApplication) {
         if !away { root.unhide() }
         away = false
+        Player.shared.catchUp()
         root.wake()
-        Front.wake { Player.shared.front() }
-        if Settings.lookOnOpen { Library.shared.scan() }
+        Front.back()
+        if Settings.lookOnOpen { Library.shared.glance() }
     }
     func applicationDidBecomeActive(_ a: UIApplication) { root.bloom() }
     func applicationDidReceiveMemoryWarning(_ a: UIApplication) { Art.forget() }
@@ -96,6 +100,7 @@ final class Root: UIViewController, UIGestureRecognizerDelegate {
         view.addGestureRecognizer(g)
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: Player.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(trouble), name: Player.trouble, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(jumped), name: Player.moved, object: nil)
         deck.changed(); changed()
         hide()
     }
@@ -161,19 +166,23 @@ final class Root: UIViewController, UIGestureRecognizerDelegate {
         guard let p = pace else { clock?.invalidate(); clock = nil; return }
         if let c = clock, c.isValid, abs(c.timeInterval - p) < 0.002 { return }
         clock?.invalidate()
-        let c = Timer(timeInterval: p, repeats: true) { [weak self] _ in if let o = self?.only { o.tick() } else { self?.deck.tick() } }
+        // in step with the seconds of the song, so that the line and the clock beside it change in one go
+        let c = Timer(fire: Date(timeIntervalSinceNow: p - Player.shared.position.truncatingRemainder(dividingBy: p) + 0.02), interval: p, repeats: true) { [weak self] _ in if let o = self?.only { o.tick() } else { self?.deck.tick() } }
         c.tolerance = p / 5
         RunLoop.main.add(c, forMode: .common)
         clock = c
     }
-    func sleep() { clock?.invalidate(); clock = nil; Melted.forget() }
+    /// Another place in the song: its seconds begin somewhere else.
+    @objc private func jumped() { clock?.invalidate(); clock = nil; beat() }
+    func sleep() { clock?.invalidate(); clock = nil }
     func wake() {
+        soon?.invalidate(); soon = nil
         only?.tick(); deck.tick()
         DispatchQueue.main.async { self.deck.woke(); self.only?.woke(); self.beat() }
     }
 
     private var tinted: Track?
-    @objc private func changed() { beat(); if tinted != Player.shared.current { tint() } }
+    @objc private func changed() { jumped(); if tinted != Player.shared.current { tint() } }
     func tint() {
         let t = Player.shared.current
         tinted = t
@@ -227,6 +236,12 @@ final class Root: UIViewController, UIGestureRecognizerDelegate {
     /// Only the screen was off: what was there is there again.
     func unhide() { if let l = lily, !l.blooming { l.removeFromSuperview() } }
     /// Nobody will look for a while.
+    private var soon: Timer?
+    func shed(after s: TimeInterval) {
+        soon?.invalidate()
+        soon = Timer.scheduledTimer(withTimeInterval: s, repeats: false) { [weak self] _ in self?.shed(); malloc_zone_pressure_relief(nil, 0) }
+        soon?.tolerance = 60
+    }
     func shed() { deck.shed(); only?.shed(); Melted.forget(); Art.forget() }
 }
 

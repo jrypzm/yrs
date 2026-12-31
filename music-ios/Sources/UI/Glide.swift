@@ -54,7 +54,7 @@ final class Glide: UIView, CAAnimationDelegate {
     private func go() {
         guard way > 0, open, !running, window != nil, moves || !shown, !Settings.saver, UIApplication.shared.applicationState != .background else { return }
         running = true
-        let run = Double(way / 34) + 0.9, wait = shown ? 2.4 : 2.0, all = wait + run
+        let run = Double(way / 34) + 0.9, wait = shown ? (rounds < 2 ? 2.4 : 12) : 2.0, all = wait + run
         let a = CAKeyframeAnimation(keyPath: "transform.translation.x")
         a.values = [0, 0, -way]; a.keyTimes = [0, NSNumber(value: wait / all), 1]
         a.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(controlPoints: 0.08, 0, 0.92, 1)]
@@ -64,8 +64,11 @@ final class Glide: UIView, CAAnimationDelegate {
         e.keyTimes = [0, NSNumber(value: wait / all), NSNumber(value: (wait + 0.8) / all), NSNumber(value: (all - 0.8) / all), 1]
         e.duration = all
         belt.layer.add(a, forKey: "glide"); soft.add(e, forKey: "edge")
+        rounds = shown ? rounds + 1 : 1
         shown = true
     }
+    /// How often this name has gone by. Who has read it twice does not need it all the time: then it rests longer in between.
+    private var rounds = 0
     private func rest() { running = false; belt.layer.removeAnimation(forKey: "glide"); soft.removeAnimation(forKey: "edge") }
     func animationDidStop(_ a: CAAnimation, finished: Bool) { if finished { running = false; go() } }
 }
