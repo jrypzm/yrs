@@ -82,14 +82,19 @@ object Probe {
         fun plain(lanes: Int, piece: Long): String { val n = java.util.concurrent.atomic.AtomicLong(); val l = CountDownLatch(lanes); repeat(lanes) { Tube.crew.execute { try { val b = ByteArray(256 shl 10); val x = Line(u.host!!, f.road); while (true) { val a = n.getAndAdd(piece); if (a >= k.size) break; val r = x.ask("GET", u.encodedPath + "?" + u.encodedQuery, mapOf("User-Agent" to f.agent, "Range" to "bytes=$a-${minOf(k.size, a + piece) - 1}")); while (r.read(b, 0, b.size) >= 0) { /* gone */ } }; x.close() } finally { l.countDown() } } }; l.await(); return "" }
         val c = File(a.cacheDir, "why"); fun engine(lanes: Int, top: Int): String { java.io.RandomAccessFile(c, "rw").use { r -> r.setLength(0); val g = Fetch(ID, Tube.look(ID).first, listOf(Want(k.itag, k.size, 0)), r.channel, Stop()); g.run(lanes, top); return g.story() } }
         fun row(b: Boolean) = on { Jobs.list.clear(); if (b) { val j = Job(f.song, 401, "4K"); j.state = State.GO; j.size = 200L shl 20; j.fetch = Fetch.fake(0.5, j.size); Jobs.list.add(j); Jobs.beatForTest() }; for (h in Jobs.heard.toList()) h() }
+        fun shelf(lanes: Int, top: Int, each: Boolean): String { val v = a.contentResolver.insert(android.provider.MediaStore.Video.Media.getContentUri("external_primary"), android.content.ContentValues().apply { put("_display_name", "why.mp4"); put("mime_type", "video/mp4"); put("relative_path", "Movies/Diver"); put("is_pending", 1) })!!
+            try { a.contentResolver.openFileDescriptor(v, "rw")!!.use { val g = Fetch(ID, Tube.look(ID).first, listOf(Want(k.itag, k.size, 0)), java.io.FileOutputStream(it.fileDescriptor).channel, Stop(), each = if (each) { _ -> } else null); g.run(lanes, top); return g.story() } } finally { a.contentResolver.delete(v, null, null) } }
+        fun app(n: Int): String { Jobs.lanes = n; val j = on { Jobs.get(f.song, k.itag, "4K") }; j.end(200.0); Jobs.lanes = 0; val x = j.fetch!!.story(); on { Jobs.delete(j) }; return x }
+        var frames = 0; val fr = android.view.Window.OnFrameMetricsAvailableListener { _, _, _ -> frames++ }; on { a.window.addOnFrameMetricsAvailableListener(fr, main) }
         repeat(2) {
-            for (n in listOf(1, 4, 10)) time("to nowhere, 4 MB pieces, $n lines") { plain(n, 4L shl 20) }
-            time("to nowhere, 1 MB pieces, 4 lines") { plain(4, 1L shl 20) }
-            row(true); time("to nowhere, 4 lines, with a row that moves") { plain(4, 4L shl 20) }; row(false)
-            for ((x, y) in listOf(5 to 16)) time("the engine, $x to $y lines") { engine(x, y) }
-            row(true); time("the engine, 4 lines, with a row that moves") { engine(4, 4) }; row(false)
-            on { Stay.on(a) }; Thread.sleep(1500); time("to nowhere, 4 lines, with the job that keeps it awake") { plain(4, 4L shl 20) }; on { Stay.off() }
-            for (n in listOf(0, 4)) { Jobs.lanes = n; time("the app, $n lines") { val j = on { Jobs.get(f.song, k.itag, "4K") }; j.end(200.0); val x = j.fetch!!.story(); on { Jobs.delete(j) }; x } }; Jobs.lanes = 0
+            time("to nowhere, 4 MB pieces, 4 lines") { plain(4, 4L shl 20) }
+            time("the engine, 4 lines, the app's own room") { engine(4, 4) }
+            time("the engine, 4 lines, the phone's shelf") { shelf(4, 4, false) }
+            frames = 0; time("the app, 4 lines") { app(4) }; say("why   frames drawn: $frames")
+            frames = 0; time("the app, as it is") { app(0) }; say("why   frames drawn: $frames")
+            on { a.moveTaskToBack(true) }; Thread.sleep(2500)
+            frames = 0; time("the app, 4 lines, not on the screen") { app(4) }; time("the app, as it is, not on the screen") { app(0) }; say("why   frames drawn: $frames")
+            on { a.startActivity(android.content.Intent(a, Main::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }; Thread.sleep(2500)
         }
     }
     /** How fast this test phone is at all: only the internet, only the disk. */
