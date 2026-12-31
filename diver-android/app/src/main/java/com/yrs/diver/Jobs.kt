@@ -174,7 +174,7 @@ object Jobs {
         try {
             (r.openFileDescriptor(u, "rw") ?: throw IOException("can't write")).use { p ->
                 val ch = FileOutputStream(p.fileDescriptor).channel; val back = java.io.FileInputStream(p.fileDescriptor).channel; val at = if (k.whole) 0L else Box.HEAD + (a?.size ?: 0)
-                val g = Fetch(f.song.id, f, listOfNotNull(a?.let { Want(it.itag, it.size, Box.HEAD) }, Want(k.itag, k.size, at)), ch, j.stop, if (keep) j.done.clone() as BitSet else BitSet(), if (keep) { b -> j.done = b } else null); shown(g); g.run(3, 6)
+                val g = Fetch(f.song.id, f, listOfNotNull(a?.let { Want(it.itag, it.size, Box.HEAD) }, Want(k.itag, k.size, at)), ch, j.stop, if (keep) j.done.clone() as BitSet else BitSet(), if (keep) { b -> j.done = b } else null); shown(g); if (all > 4 shl 20) g.run(5, 8) else g.run(3, 3)
                 if (!k.whole) Box.close(ch, at + k.size, listOfNotNull(Box.any(Src(back, at, k.size), true), a?.let { Box.any(Src(back, Box.HEAD, it.size), false) }), Tags(f.song.title, f.song.artist)) else ch.truncate(k.size)
             }
             publish(u); return u
@@ -186,7 +186,7 @@ object Jobs {
         val k = f.aac ?: f.films.filter { !it.mute }.let { l -> l.filter { it.size <= 40 shl 20 }.maxByOrNull { it.size } ?: l.minByOrNull { it.size } } ?: throw Trouble("There is no sound in it")
         val pic = Tube.crew.submit(Callable { cover(f.song, j.stop, 1000) }); val raw = File(app.cacheDir, "${j.key}.part"); val out = File(app.cacheDir, "${j.key}.out.part"); room(k.size * 2)
         try {
-            RandomAccessFile(raw, "rw").use { r -> val ch = r.channel; ch.truncate(k.size); val g = Fetch(f.song.id, f, listOf(Want(k.itag, k.size, 0)), ch, j.stop); j.fetch = g; g.run(if (k.size > 1 shl 20) 3 else 1, 6)
+            RandomAccessFile(raw, "rw").use { r -> val ch = r.channel; ch.truncate(k.size); val g = Fetch(f.song.id, f, listOf(Want(k.itag, k.size, 0)), ch, j.stop); j.fetch = g; if (k.size > 4 shl 20) g.run(5, 8) else g.run(if (k.size > 1 shl 20) 3 else 1, 3)
                 val t = Box.any(Src(ch, 0, k.size, 64 shl 10), false); val c = try { pic.get(2500, TimeUnit.MILLISECONDS) } catch (_: Exception) { null }; c?.let { thumb(j, it) }
                 RandomAccessFile(out, "rw").use { o -> val to = o.channel; to.truncate(0); val end = Box.pack(ch, t, to); val n = Box.close(to, end, listOf(t), Tags(f.song.name, f.song.artist, "", c?.let { jpeg(it, 92) }, c?.width ?: 0), sound = true); j.size = n; save(j, f.song.file + ".m4a", "audio/mp4") { s -> var p = 0L; while (p < n) p += to.transferTo(p, n - p, s.channel) } } }
         } finally { raw.delete(); out.delete() }
