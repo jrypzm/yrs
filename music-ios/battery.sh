@@ -15,3 +15,4 @@ till leave.txt; xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null
 till back.txt; for i in 1 2 3 4 5; do xcrun simctl launch "$UDID" com.yrs.music >/dev/null; sleep 5; xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null; sleep 4; done
 till done.txt; cat "$S/done.txt" | tee battery.txt
 
+
