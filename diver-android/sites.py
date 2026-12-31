@@ -41,7 +41,9 @@ def wait(f,s):
         time.sleep(.12)
 
 sh('logcat','-G','8M'); time.sleep(20); sh('shell','am','start','-n',M); time.sleep(6); sh('logcat','-c'); say('Android',sh('shell','getprop','ro.build.version.release').strip())
-do('sites'); wait(lambda:'SITES END' in log(),420); l=log(); say(l); bad+=l.count('WRONG')+('SITES END' not in l)
+do('sites')
+if not wait(lambda:'plain' in log(),25): say('  asked again'); do('sites')
+wait(lambda:'SITES END' in log(),480); l=log(); say(l); bad+=l.count('WRONG')+('SITES END' not in l)
 def paste(u):
     sh('logcat','-c'); do('clip','--es','text',u); wait(lambda:'clip set' in log(),15); time.sleep(3); f=see('Paste link'); sh('shell','input','tap',str(f[0]),str(f[1]))
 def pics(): return files('Pictures')

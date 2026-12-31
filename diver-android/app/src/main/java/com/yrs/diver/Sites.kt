@@ -95,6 +95,7 @@ object Sites {
         val id = after("comments", "gallery") ?: throw Trouble("Copy the link of one post", true); val i = p.indexOf("comments")
         return reddit(id, if (i >= 2) p[i - 2] + "/" + p[i - 1] else null, stop)
     }
+    internal fun peek(url: String): String = ask(url, null).let { "${it.code} ${it.head["location"]?.take(90)} ${it.body.size} bytes, post inside: ${String(it.body).contains("179exao")}" }
     /** Where one of Reddit's short links leads. Reddit answers only a browser there, so if the quick way fails the phone's own one opens it. */
     private fun land(url: String, stop: Stop?): String? {
         fun good(s: String?) = s?.takeIf { it.contains("/comments/") }
