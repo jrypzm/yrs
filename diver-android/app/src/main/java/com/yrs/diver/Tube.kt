@@ -24,7 +24,7 @@ class Song(val id: String, val name: String, val artist: String = "", val album:
 }
 /** One kind of sound or picture YouTube has of a video. */
 class Kind(val url: String, val itag: Int, val mime: String, val codec: String, val size: Long, val rate: Int, val w: Int, val h: Int, val fps: Int, val label: String, val colour: Colour?) { val webm get() = mime.endsWith("webm") }
-class Found(val song: Song, val opus: Kind?, val aac: Kind?, val films: List<Kind>, val from: Long, val till: Long, val agent: String, val road: Road, val face: Int) {
+class Found(val song: Song, val opus: Kind?, val aac: Kind?, val films: List<Kind>, val from: Long, val till: Long, val agent: String, val road: Road, val face: Int, val asked: Road = road) {
     val good get() = till > System.currentTimeMillis() + 60_000
     fun kind(itag: Int) = opus?.takeIf { it.itag == itag } ?: aac?.takeIf { it.itag == itag } ?: films.firstOrNull { it.itag == itag }
 }
@@ -92,6 +92,13 @@ object Tube {
         }
         throw said
     }
+    /** The same question once more, for a new link of the same kind. */
+    fun again(f: Found, stop: Stop?): Found? = asks?.let { return it(f, f.asked) } ?: one(f.song.id, f.face, f.asked, false, stop).also { kept[f.song.id] = it }
+    /** The same video over the phone's other kind of address, if it has one. */
+    fun other(f: Found, stop: Stop?): Found? = asks?.let { return it(f, Road.SIX) } ?: one(f.song.id, f.face, if (f.asked == Road.FOUR) Road.SIX else Road.FOUR, false, stop)
+    fun ask(id: String, w: Road): Found = one(id, 0, w, false, null)
+    /** The tests answer for YouTube. */
+    internal var asks: ((Found, Road) -> Found?)? = null
     fun forget(id: String) { kept.remove(id) }
     fun worked(w: Road) { if (w != liked) { liked = w; book?.edit()?.putString("road", w.name)?.apply() } }
 
@@ -121,9 +128,9 @@ object Tube {
         val opus = sounds.filter { it.webm && it.codec.startsWith("opus") }.maxByOrNull { it.rate }; val aac = sounds.filter { it.mime == "audio/mp4" && it.codec.startsWith("mp4a") }.maxByOrNull { it.rate }
         if (opus == null && aac == null) throw Trouble("YouTube has no sound for it")
         val u = Uri.parse((aac ?: opus!!).url); val ip = u.getQueryParameter("ip") ?: ""; val now = System.currentTimeMillis()
-        // the link itself says which address it was made for
-        val road = if (ip.contains(':')) Road.SIX else if (ip.contains('.')) Road.FOUR else w
-        return Found(plain(j, id), opus, aac, films, now + adverts(j), (u.getQueryParameter("expire")?.toLongOrNull() ?: (now / 1000 + 3600)) * 1000, agent, road, n)
+        // the link itself says which address it was made for; behind a VPN or a proxy that can be a kind this phone has no way for, and then it goes the way it was asked
+        val road = (if (ip.contains(':')) Road.SIX else if (ip.contains('.')) Road.FOUR else w).let { r -> if (r == w || Line.can(u.host ?: "", r)) r else w }
+        return Found(plain(j, id), opus, aac, films, now + adverts(j), (u.getQueryParameter("expire")?.toLongOrNull() ?: (now / 1000 + 3600)) * 1000, agent, road, n, w)
     }
     private fun code(s: String) = when { s.endsWith("BT709") -> 1; s.endsWith("BT2020") || s.endsWith("BT2020_NCL") -> 9; s.endsWith("SMPTEST2084") -> 16; s.endsWith("ARIB_STD_B67") -> 18; s.contains("BT470") -> 5; s.contains("SMPTE170M") || s.contains("BT601") -> 6; s.contains("BT2020_10") -> 14; s.contains("IEC61966") -> 13; else -> 1 }
 

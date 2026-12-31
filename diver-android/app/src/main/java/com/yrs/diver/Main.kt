@@ -30,7 +30,7 @@ class Main : Activity() {
     override fun onCreate(b: Bundle?) {
         val t0 = System.nanoTime(); super.onCreate(b); Look.open(this); Jobs.open(this)
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false); if (Build.VERSION.SDK_INT < 35) @Suppress("DEPRECATION") { window.statusBarColor = 0; window.navigationBarColor = 0 }; window.isNavigationBarContrastEnforced = false
-        root = FrameLayout(this); home = Home(this, ::paste); root.addView(home, FrameLayout.LayoutParams(-1, -1)); setContentView(root)
+        root = FrameLayout(this); home = Home(this, ::paste, ::speed); root.addView(home, FrameLayout.LayoutParams(-1, -1)); setContentView(root)
         root.setOnApplyWindowInsetsListener { _, i ->
             if (Build.VERSION.SDK_INT >= 30) { val x = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); top = x.top; low = x.bottom } else @Suppress("DEPRECATION") { top = i.systemWindowInsetTop; low = i.systemWindowInsetBottom }
             home.edge(top, low); sheet?.edge(top, low); i }
@@ -55,6 +55,11 @@ class Main : Activity() {
             try { val f = Tube.look(id, stop).first; runOnUiThread { if (sheet === s && !s.gone) { Jobs.early(f); s.show(f, true) { itag, label -> Jobs.get(f.song, itag, label); home.top(); shut() } } } }
             catch (e: Exception) { if (!stop.asked) runOnUiThread { s.word(why(e)) } }
         }
+    }
+    /** Held at the top: why is it slow? */
+    private fun speed() {
+        if (sheet != null) return; val s = Sheet(this, 0xaa000000.toInt()); sheet = s; s.edge(top, low); s.word("Testing your internet", true); s.away = ::shut; root.addView(s, FrameLayout.LayoutParams(-1, -1)); catchBack(true)
+        Tube.crew.execute { val t = try { Speed.run(this) { x -> runOnUiThread { s.word(x, !x.contains("Copied")) } } } catch (e: Exception) { "Diver: $e".also { runOnUiThread { s.word(why(e)) } } }; android.util.Log.i("diver", t); runOnUiThread { getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Diver", t)) } }
     }
     private fun shut() { val s = sheet ?: return; asking?.now(); asking = null; Jobs.notEarly(); catchBack(false); s.leave { if (sheet === s) sheet = null }; sheet = null }
 
@@ -94,7 +99,7 @@ class Paste(c: Context) : View(c) {
     }
 }
 
-class Home(private val a: Activity, paste: () -> Unit) : ViewGroup(a) {
+class Home(private val a: Activity, paste: () -> Unit, speed: () -> Unit) : ViewGroup(a) {
     private val word = ImageView(a); private val button = Paste(a); private val say = TextView(a); private val clear = TextView(a); private val list = ListView(a); private var up = 0; private var low = 0; private var note: String? = null; private var open: Job? = null; private var shown = ArrayList<Job>()
     private val rows = object : BaseAdapter() {
         override fun getCount() = shown.size; override fun getItem(p: Int) = shown[p]; override fun getItemId(p: Int) = shown[p].key.hashCode().toLong(); override fun hasStableIds() = true
@@ -103,7 +108,7 @@ class Home(private val a: Activity, paste: () -> Unit) : ViewGroup(a) {
             r.hold = { shut(); open = j; r.asked = true; r.thump(); true }; r.off = { r.knock(); remove(j, r) } }
     }
     init {
-        setBackgroundColor(0xff000000.toInt()); word.setImageResource(R.drawable.word); word.scaleType = ImageView.ScaleType.FIT_XY; word.contentDescription = "Diver"
+        setBackgroundColor(0xff000000.toInt()); word.setImageResource(R.drawable.word); word.scaleType = ImageView.ScaleType.FIT_XY; word.contentDescription = "Diver"; word.setOnLongClickListener { word.thump(); speed(); true }
         say.typeface = Look.text(14f, 0).typeface; say.textSize = 14f; say.setTextColor(Look.QUIET); say.gravity = 16; clear.typeface = say.typeface; clear.textSize = 14f; clear.setTextColor(0xff9aa2ad.toInt()); clear.text = "Clear"; clear.gravity = 21; clear.setOnClickListener { clear.knock(); shut(); Jobs.clear() }
         list.divider = null; list.selector = android.graphics.drawable.ColorDrawable(0); list.isVerticalScrollBarEnabled = false; list.clipToPadding = false; list.adapter = rows; list.itemsCanFocus = true
         list.setOnScrollListener(object : AbsListView.OnScrollListener { override fun onScrollStateChanged(l: AbsListView, s: Int) { if (s == 1) shut() }; override fun onScroll(l: AbsListView, a: Int, b: Int, c: Int) {} })

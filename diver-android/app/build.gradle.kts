@@ -11,8 +11,8 @@ android {
         applicationId = "com.yrs.diver"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         resourceConfigurations += "en"
     }
     signingConfigs {
@@ -40,6 +40,6 @@ android {
     lint { checkReleaseBuilds = false }
     dependenciesInfo { includeInApk = false; includeInBundle = false }
     packaging { resources { excludes += listOf("kotlin/**", "META-INF/*.kotlin_module", "META-INF/*.version", "DebugProbesKt.bin", "kotlin-tooling-metadata.json") } }
-    testOptions { unitTests.all { it.systemProperty("samples", System.getProperty("samples") ?: "/tmp/fl/samples"); it.testLogging.showStandardStreams = true; it.systemProperty("net", System.getProperty("net") ?: ""); it.maxHeapSize = "2g"; it.outputs.upToDateWhen { false } }; unitTests.isIncludeAndroidResources = true }
+    testOptions { unitTests.all { it.systemProperty("samples", System.getProperty("samples") ?: "/tmp/fl/samples"); it.testLogging.showStandardStreams = true; it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2"); it.systemProperty("robolectric.dependency.repo.id", "mirror"); it.systemProperty("net", System.getProperty("net") ?: ""); it.maxHeapSize = "2g"; it.outputs.upToDateWhen { false } }; unitTests.isIncludeAndroidResources = true }
 }
 dependencies { testImplementation("junit:junit:4.13.2"); testImplementation("org.robolectric:robolectric:4.14.1") }

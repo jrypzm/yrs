@@ -33,6 +33,7 @@ object Probe {
             "born" -> x.window.decorView.post { say("born: from the process to the screen ${android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()} ms, of it the app's own ${Main.made} ms") }
             "state" -> say("list " + Jobs.list.joinToString(" | ") { "${it.key} ${it.state} ${it.size} ${String.format("%.2f", it.part)} done ${it.done.cardinality()} ${it.why} took ${t(it.took)}" })
             "big" -> Tube.crew.execute { val f = Tube.look(ID).first; val k = Play.picks(f)[0]; Jobs.lanes = 1; on { Jobs.get(f.song, k.kind.itag, k.label) } }
+            "speed" -> Tube.crew.execute { val t = Speed.run(x) {}; for (l in t.lines()) say("speed: $l"); say("SPEED END") }
             "engine" -> Tube.crew.execute { try { engine() } catch (e: Throwable) { ok(false, "stopped: ${Log.getStackTraceString(e)}") }; say("END $right right, $wrong wrong") }
         }
     }

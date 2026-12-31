@@ -44,7 +44,7 @@ class Line(val host: String, val road: Road?, private var stop: Stop? = null) : 
     init {
         stop?.add(this)
         try {
-            val all = try { InetAddress.getAllByName(host).filter { road == null || (if (road == Road.FOUR) it is Inet4Address else it is Inet6Address) } } catch (e: UnknownHostException) { emptyList() }
+            val all = try { where(host).filter { road == null || (if (road == Road.FOUR) it is Inet4Address else it is Inet6Address) } } catch (e: UnknownHostException) { emptyList() }
             if (all.isEmpty()) throw NoRoad("no way to $host")
             var last: IOException? = null; var made = false
             for (a in all.take(3)) { try { raw.tcpNoDelay = true; raw.connect(InetSocketAddress(a, port), 3000); made = true; break } catch (e: IOException) { stop?.check(); last = e; try { raw.close() } catch (_: IOException) {}; raw = Socket() } }
@@ -97,7 +97,12 @@ class Line(val host: String, val road: Road?, private var stop: Stop? = null) : 
             return Line(host, road, stop)
         }
         fun back(l: Line) { if (!l.good) { l.close(); return }; l.stop?.drop(l); l.stop = null; if (l.good) synchronized(shelf) { shelf.add(l); while (shelf.size > 24) shelf.removeAt(0).close() } }
+        /** Whether this phone has a way of that kind to it at all. */
+        fun can(host: String, road: Road) = try { where(host).any { if (road == Road.FOUR) it is Inet4Address else it is Inet6Address } } catch (_: Exception) { false }
+        internal fun clear() = synchronized(shelf) { shelf.forEach { it.close() }; shelf.clear() }
         fun has(host: String, road: Road?) = synchronized(shelf) { shelf.any { it.host == host && it.road == road && it.idle < 25 } }
         private val tls by lazy { SSLSocketFactory.getDefault() as SSLSocketFactory }; var plain = false; var port = 443
+        /** Where a name lives; the tests have their own servers. */
+        var where: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) }
     }
 }

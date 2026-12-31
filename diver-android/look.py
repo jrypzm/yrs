@@ -74,7 +74,7 @@ sh('logcat','-c'); do('engine'); wait(lambda:'END ' in log(),900); l=log(); say(
 if u: [say('curl on the same phone:',sh('shell',f"curl -s -k -S -o /dev/null -r 0-{(n<<20)-1} -A '{g[1].strip()}' -w '%{{http_code}} %{{size_download}} %{{time_total}} %{{speed_download}}' '{u[1]}' 2>&1; echo; which curl")) for n in (4,10)]
 bad+=l.count('WRONG')
 sh('pull','/sdcard/Movies/Diver',f'{O}/films',t=600); do('none'); time.sleep(2); tap('Paste link'); time.sleep(2.5); tap('^Sound'); time.sleep(6); sh('pull','/sdcard/Music/Diver',f'{O}/songs')
-do('songs'); time.sleep(1.5); shot('20-list'); do('songs','--ez','go','true'); time.sleep(1.5); shot('21-going')
+sh('logcat','-c'); do('speed'); wait(lambda:'SPEED END' in log(),90); say(log()); bad+=('YouTube' not in log() and 'server' not in log()); do('songs'); time.sleep(1.5); shot('20-list'); do('songs','--ez','go','true'); time.sleep(1.5); shot('21-going')
 # the very app people get
 R='com.yrs.diver'; say(sh('install','-r','app/build/outputs/apk/release/app-release.apk').strip()); sh('shell','rm','-rf','/sdcard/Music/Diver'); say('its version',re.findall(r'versionName=\S+|targetSdk=\d+',sh('shell','dumpsys','package',R))[:2],'asks for',re.findall(r'android.permission.\w+',sh('shell','dumpsys','package',R).split('requested permissions')[-1].split('install permissions')[0]))
 sh('shell','am','start','-n',R+'/com.yrs.diver.Main'); time.sleep(4); shot('22-release'); sh('shell','am','start','-a','android.settings.SETTINGS'); time.sleep(2); sh('shell',f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{V}' -n {R}/com.yrs.diver.Sound"); w=wait(lambda:len(files('Music'))>0,25); ok(w is not None,f'the finished app, shared to: {files("Music")}'); time.sleep(3)
