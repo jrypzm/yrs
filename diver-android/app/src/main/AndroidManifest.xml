@@ -7,6 +7,7 @@
     <application android:label="Diver" android:icon="@mipmap/icon" android:theme="@style/Black" android:allowBackup="false" android:usesCleartextTraffic="false" android:enableOnBackInvokedCallback="true">
         <activity android:name="com.yrs.diver.Main" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/targets" />
         </activity>
         <activity android:name="com.yrs.diver.Share" android:exported="false" android:theme="@style/Clear" android:taskAffinity="" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <activity-alias android:name="com.yrs.diver.Sound" android:targetActivity="com.yrs.diver.Share" android:exported="true" android:label="Diver">

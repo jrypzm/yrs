@@ -34,6 +34,7 @@ class Main : Activity() {
         root.setOnApplyWindowInsetsListener { _, i ->
             if (Build.VERSION.SDK_INT >= 30) { val x = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); top = x.top; low = x.bottom } else @Suppress("DEPRECATION") { top = i.systemWindowInsetTop; low = i.systemWindowInsetBottom }
             home.edge(top, low); sheet?.edge(top, low); i }
+        Tube.crew.execute { offer(this) }
         made = (System.nanoTime() - t0) / 1_000_000; Probe.start(this, intent)
     }
     companion object { internal var made = 0L }
@@ -63,6 +64,14 @@ class Main : Activity() {
         if (on) { val c = OnBackInvokedCallback { shut() }; back = c; onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, c) } else { (back as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }; back = null }
     }
     @Deprecated("for older phones") override fun onBackPressed() { if (sheet != null) shut() else @Suppress("DEPRECATION") super.onBackPressed() }
+}
+/** Both ways of sharing stand in Android's share menu by themselves, not behind one Diver. */
+fun offer(c: Context) {
+    try {
+        val m = c.getSystemService(android.content.pm.ShortcutManager::class.java); val i = Intent(Intent.ACTION_MAIN).setClassName(c, "com.yrs.diver.Main")
+        fun one(id: String, name: String, n: Int) = android.content.pm.ShortcutInfo.Builder(c, id).setShortLabel(name).setIcon(android.graphics.drawable.Icon.createWithResource(c, R.mipmap.icon)).setCategories(setOf("com.yrs.diver.$id")).setIntent(i).setRank(n).setLongLived(true).build()
+        m.dynamicShortcuts = listOf(one("SOUND", "Diver Sound", 0), one("FILM", "Diver Video", 1))
+    } catch (e: Exception) { android.util.Log.w("diver", "share menu: $e") }
 }
 fun why(e: Exception) = when (e) { is Trouble -> e.message ?: "It didn’t work"; is NoRoad -> "No internet"; is java.io.IOException -> "YouTube didn’t answer. Try again"; else -> "It didn’t work" }
 fun Activity.play(j: Job) {

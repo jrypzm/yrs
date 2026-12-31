@@ -19,8 +19,15 @@ def find(s,what):
     for m in re.finditer(r'<node [^>]*>',s):
         n=m[0]; d=re.search(r'content-desc="([^"]*)"',n)[1]; x=re.search(r' text="([^"]*)"',n)[1]
         if re.search(what,d) or re.search(what,x): b=list(map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n)[1]))); return (b[0]+b[2])//2,(b[1]+b[3])//2,d or x
+def see(what,s=15):
+    'waits until it is there: the test machines are slow'
+    t=time.time()
+    while True:
+        f=find(dump(),what)
+        if f or time.time()-t>s: return f
+        time.sleep(.3)
 def tap(what,long=False):
-    f=find(dump(),what)
+    f=see(what)
     if not f: say('   not found:',what); return False
     x,y,_=f; sh('shell','input','swipe',str(x),str(y),str(x),str(y),'700') if long else sh('shell','input','tap',str(x),str(y)); return True
 def log(tag='probe'): return sh('logcat','-d','-s',tag+':*','-v','raw')
@@ -39,7 +46,7 @@ C=[re.search(r'TotalTime: (\d+)',(sh('shell','am','force-stop','com.android.sett
 for _ in range(4): sh('shell','am','force-stop',P); time.sleep(1); do('born'); time.sleep(3)
 say('\n'.join(l for l in log().splitlines() if l.startswith('born')))
 time.sleep(2); shot('1-empty')
-do('clip','--es','text','hello'); time.sleep(1.5); tap('Paste link'); time.sleep(.8); shot('2-not-a-link'); ok(bool(find(dump(),'isn.t a YouTube link')),'something else in the clipboard')
+see('Paste link',40); [tap('^(Wait|Close app)$') for _ in range(2) if find(dump(),'isn.t responding')]; do('clip','--es','text','hello'); wait(lambda:'clip set' in log(),15); time.sleep(5); f=see('Paste link'); sh('shell','input','tap',str(f[0]),str(f[1])); time.sleep(1); shot('2-not-a-link'); ok(bool(find(dump(),'isn.t a YouTube link')),'something else in the clipboard')
 do('clip','--es','text',V); time.sleep(4); f=find(dump(),'Paste link'); sh('shell','input','tap',str(f[0]),str(f[1])); time.sleep(.12); shot('3-moment'); time.sleep(2.5); shot('4-sheet'); d=dump(); ok(bool(find(d,'^Sound')) and bool(find(d,'best')),'the sheet: '+', '.join(re.findall(r'content-desc="((?:Sound|\d+[pK])[^"]*)"',d)))
 tap('^Sound'); time.sleep(.15); shot('5-sound'); w=wait(lambda:len(files('Music'))>0,20); ok(w is not None,f'pasted, Sound: {files("Music")}'); time.sleep(1); shot('6-here')
 tap('Paste link'); time.sleep(2.5); tap('^1080p'); time.sleep(.6); shot('7-video'); w=wait(lambda:len(files('Movies'))>0,60); ok(w is not None,f'pasted, 1080p: {files("Movies")}'); time.sleep(1.5); shot('8-both')
@@ -51,13 +58,17 @@ t=time.time(); share('Sound',V); time.sleep(.5); shot('11-share'); w=wait(lambda
 share('Film','Look at this '+V); time.sleep(3.5); shot('14-share-video'); d=dump(); ok(bool(find(d,'best')) and not find(d,'^Sound'),'shared to Diver Video: '+', '.join(re.findall(r'content-desc="(\d+[pK][^"]*)"',d))); tap('^720p'); time.sleep(.8); shot('15-share-going'); w=wait(lambda:len(files('Movies'))>0,40); ok(w is not None,f'720p: {files("Movies")}'); time.sleep(4)
 share('Sound','https://example.com/x'); time.sleep(1.5); shot('16-share-wrong'); sh('shell','input','keyevent','BACK'); time.sleep(1)
 do('none'); time.sleep(1.5)
+do('chooser'); time.sleep(5); shot('16b-chooser'); d=dump(); say('share menu:',[x for x in re.findall(r' text="([^"]*)"',d) if x]); f=find(d,'^Diver$')
+if f: sh('shell','input','tap',str(f[0]),str(f[1])); time.sleep(2); shot('16c-chooser'); say('behind Diver:',[x for x in re.findall(r' text="([^"]*)"',dump()) if x])
+for _ in range(3): sh('shell','input','keyevent','BACK'); time.sleep(.5)
+sh('shell','am','start','-n',M); time.sleep(1)
 # closed in the middle: it goes on; killed in the middle: it goes on from there
 do('big'); time.sleep(3); sh('shell','input','keyevent','HOME'); time.sleep(.5); say('job:',re.findall(r'JOB #[^\n]*diver[^\n]*|user-initiated[^\n]*',sh('shell','dumpsys','jobscheduler',P))[:4]); r=sh('shell','am','stack','list'); i=re.search(r'taskId=(\d+): '+P,r); i and sh('shell','am','stack','remove',i[1]); time.sleep(2); say('swiped away; its process:',sh('shell','pidof',P).strip()); shot('17-home')
 w=wait(lambda:len(files('Movies'))>0,150); ok(w is not None,f'the largest one, over one line, with the app swiped away: {files("Movies")}'); do('none'); time.sleep(2)
 do('big'); time.sleep(4); do('state'); time.sleep(.5); sh('shell','am','force-stop',P); time.sleep(1); sh('shell','am','start','-n',M); time.sleep(1.5); do('state'); time.sleep(.3); shot('18-again'); w=wait(lambda:len(files('Movies'))>0,150); ok(w is not None,f'killed in the middle, it went on: {files("Movies")}'); do('state'); time.sleep(.5); say('\n'.join(l for l in log().splitlines() if l.startswith('list')))
 sh('pull','/sdcard/Movies/Diver',f'{O}/killed',t=300); do('none'); time.sleep(2)
 # without internet, and with it again
-sh('shell','am','force-stop',P); sh('shell','svc','wifi','disable'); sh('shell','svc','data','disable'); time.sleep(3); do('clip','--es','text',V); time.sleep(1.5); tap('Paste link'); time.sleep(4); shot('19-no-internet'); ok(bool(find(dump(),'No internet')),'no internet, and it says so'); sh('shell','input','keyevent','BACK'); sh('shell','svc','wifi','enable'); sh('shell','svc','data','enable'); time.sleep(12)
+sh('shell','am','force-stop',P); sh('shell','svc','wifi','disable'); sh('shell','svc','data','disable'); time.sleep(3); sh('logcat','-c'); do('clip','--es','text',V); wait(lambda:'clip set' in log(),20); time.sleep(5); tap('Paste link'); time.sleep(4); shot('19-no-internet'); ok(bool(see('No internet')),'no internet, and it says so'); sh('shell','input','keyevent','BACK'); sh('shell','svc','wifi','enable'); sh('shell','svc','data','enable'); time.sleep(12)
 # the engine, everything
 sh('logcat','-c'); do('engine'); wait(lambda:'END ' in log(),900); l=log(); say(l); u=re.search(r'URL (\S+)',l); g=re.search(r'AGENT (.*)',l)
 if u: [say('curl on the same phone:',sh('shell',f"curl -s -k -S -o /dev/null -r 0-{(n<<20)-1} -A '{g[1].strip()}' -w '%{{http_code}} %{{size_download}} %{{time_total}} %{{speed_download}}' '{u[1]}' 2>&1; echo; which curl")) for n in (4,10)]

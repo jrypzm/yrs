@@ -29,6 +29,7 @@ object Probe {
         when (d) {
             "clip" -> main.postDelayed({ x.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", i.getStringExtra("text") ?: "")); say("clip set") }, 400)
             "songs" -> songs(i.getBooleanExtra("go", false)); "none" -> { for (j in Jobs.list.toList()) Jobs.delete(j) }
+            "chooser" -> x.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$ID"), null))
             "born" -> x.window.decorView.post { say("born: from the process to the screen ${android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()} ms, of it the app's own ${Main.made} ms") }
             "state" -> say("list " + Jobs.list.joinToString(" | ") { "${it.key} ${it.state} ${it.size} ${String.format("%.2f", it.part)} done ${it.done.cardinality()} ${it.why} took ${t(it.took)}" })
             "big" -> Tube.crew.execute { val f = Tube.look(ID).first; val k = Play.picks(f)[0]; Jobs.lanes = 1; on { Jobs.get(f.song, k.kind.itag, k.label) } }

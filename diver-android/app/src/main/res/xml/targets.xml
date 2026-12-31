@@ -1,0 +1,4 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.yrs.diver.Sound"><data android:mimeType="text/plain" /><category android:name="com.yrs.diver.SOUND" /></share-target>
+    <share-target android:targetClass="com.yrs.diver.Film"><data android:mimeType="text/plain" /><category android:name="com.yrs.diver.FILM" /></share-target>
+</shortcuts>
