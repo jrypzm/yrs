@@ -154,7 +154,7 @@ object Jobs {
             val ch = FileOutputStream(p.fileDescriptor).channel; val back = java.io.FileInputStream(p.fileDescriptor).channel
             val at = Box.HEAD + a.size; var last = System.nanoTime()
             val g = Fetch(j.song.id, f, listOf(Want(a.itag, a.size, Box.HEAD), Want(k.itag, k.size, at)), ch, j.stop, j.done.clone() as BitSet) { b -> j.done = b; val t = System.nanoTime(); if (t - last > 1_000_000_000) { last = t; main.post { write() } } }
-            j.fetch = g; if (lanes > 0) g.run(lanes, lanes) else g.run(if (others == 0) 10 else 4, if (others == 0) 20 else 8)
+            j.fetch = g; if (lanes > 0) g.run(lanes, lanes) else g.run(if (others == 0) 5 else 3, if (others == 0) 16 else 8)
             val v = Src(back, at, k.size); val t = if (k.webm) Box.webm(v, true, k.colour) else Box.mp4(v, true); val s = Box.mp4(Src(back, Box.HEAD, a.size), false)
             Box.close(ch, at + k.size, listOf(t, s), Tags(f.song.title, f.song.artist))
         }

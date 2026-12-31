@@ -109,20 +109,22 @@ class Fetch(private val id: String, found: Found, private val wants: List<Want>,
         for (b in 0 until count) if (done[b]) come.addAndGet(size(b).toLong()) else free.set(b)
         val wait = ways[0].found.from - System.currentTimeMillis(); if (wait > 0) { note("advert ${wait} ms"); stop.rest(minOf(wait, 40_000)) }
         most = start; synchronized(lock) { repeat(start) { lane() } }
-        var last = 0L; var best = 0.0; var asked = false; var sampled = System.nanoTime(); var at = come.get(); var grown = start
+        var last = 0L; var best = 0.0; var asked = false; var sampled = System.nanoTime(); var at = come.get(); var grown = start; var let = 0L
         try {
             while (true) {
                 synchronized(lock) { fault?.let { throw it }; if (done.cardinality() >= count) return; lock.wait(100) }
                 stop.check(); val t = System.nanoTime()
                 // silent ones are let go, and their work is free again
-                val dead = synchronized(lock) { runs.filter { !it.lost && it.quiet > (if (it.got == 0L) minOf(8.0, 2.0 + it.way.fails) else 1.2 + it.way.fails * 0.4) }.onEach { it.lost = true } }
+                // (one at a time, the most silent first; and if all are silent it is the phone's own internet, which mostly comes back by itself)
+                val dead = synchronized(lock) { val l = runs.filter { !it.lost && it.left > 0 }; val still = l.isNotEmpty() && l.none { it.quiet < 0.5 }
+                    if (t - let < 2e8) emptyList() else l.filter { it.quiet > (if (still) 3.5 else if (it.got == 0L) minOf(8.0, 2.0 + it.way.fails) else 1.2 + it.way.fails * 0.4) }.sortedByDescending { it.quiet }.take(1).onEach { it.lost = true; let = t } }
                 for (r in dead) { note("silent ${r.way.name} at ${r.next}"); r.line?.close(); synchronized(lock) { if (r.got == 0L) r.way.fails++; if (r.way.fails > (if (ways.count { !it.dead } > 1) 3 else 6)) r.way.dead = true; end(r) } }
                 // what takes longer than a moment is worth looking for a better way
                 if (!asked && now() > (if (big) 0.25 else 0.6) && eta > (if (big) 1.5 else 0.8)) { asked = true; if (first == 0) more() }
                 if ((t - sampled) / 1e9 >= 0.5) {
                     val s = (come.get() - at) / ((t - sampled) / 1e9); at = come.get(); sampled = t; synchronized(lock) { rate = if (rate <= 0) s else (rate + s) / 2 }; synchronized(notes) { pace.add((s / 104857.6).toInt() / 10.0) }
                     // more lines, for as long as they bring more
-                    if (big && s > best * 1.07 && lanes < top) { best = maxOf(best, s); grown = minOf(top, lanes + 3); last = t } else if (big && lanes < top && t - last > 3e9 && s < best * 0.6) { grown = minOf(top, lanes + 2); best = s; last = t }
+                    if (big && s > best * 1.1 && lanes < top) { best = maxOf(best, s); grown = minOf(top, lanes + 3); last = t } else if (big && lanes < top && t - last > 3e9 && s < best * 0.6) { grown = minOf(top, lanes + 2); best = s; last = t }
                 }
                 synchronized(lock) { most = maxOf(most, grown); while (lanes < (if (big) grown else start) && fault == null && !(free.isEmpty && runs.size >= lanes && runs.none { it.end - it.next > 1 })) lane() }
             }

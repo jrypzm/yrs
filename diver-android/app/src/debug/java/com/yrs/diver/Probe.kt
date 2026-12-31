@@ -86,10 +86,10 @@ object Probe {
             for (n in listOf(1, 4, 10)) time("to nowhere, 4 MB pieces, $n lines") { plain(n, 4L shl 20) }
             time("to nowhere, 1 MB pieces, 4 lines") { plain(4, 1L shl 20) }
             row(true); time("to nowhere, 4 lines, with a row that moves") { plain(4, 4L shl 20) }; row(false)
-            for ((x, y) in listOf(1 to 1, 4 to 4, 10 to 10, 10 to 20)) time("the engine, $x to $y lines") { engine(x, y) }
+            for ((x, y) in listOf(5 to 16)) time("the engine, $x to $y lines") { engine(x, y) }
             row(true); time("the engine, 4 lines, with a row that moves") { engine(4, 4) }; row(false)
             on { Stay.on(a) }; Thread.sleep(1500); time("to nowhere, 4 lines, with the job that keeps it awake") { plain(4, 4L shl 20) }; on { Stay.off() }
-            for (n in listOf(4, 0)) { Jobs.lanes = n; time("the app, $n lines") { val j = on { Jobs.get(f.song, k.itag, "4K") }; j.end(200.0); val x = j.fetch!!.story(); on { Jobs.delete(j) }; x } }; Jobs.lanes = 0
+            for (n in listOf(0, 4)) { Jobs.lanes = n; time("the app, $n lines") { val j = on { Jobs.get(f.song, k.itag, "4K") }; j.end(200.0); val x = j.fetch!!.story(); on { Jobs.delete(j) }; x } }; Jobs.lanes = 0
         }
     }
     /** How fast this test phone is at all: only the internet, only the disk. */

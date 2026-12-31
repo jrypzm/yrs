@@ -62,8 +62,12 @@ class Row(c: Context, private val left: Float = 24f, private val right: Float = 
 
     // ---- what is said ----
 
+    /** What was said last, and when: the screen is drawn only when something on it is different. Drawn all the time, it takes the processor from the download, and halves its speed. */
+    private var drawn: Any? = null; private var told = 0L
     fun look() {
-        val j = job; val s = j?.song ?: song ?: return; name = s.name; side = ""; two = null
+        val j = job; val s = j?.song ?: song ?: return; val m = listOf(j, j?.state, j?.why, j?.size, s, saved, art); val t = System.nanoTime()
+        if (m == drawn) { if (j?.state != State.GO) return; if (Math.abs(j.part.toFloat() - seen) * 56f.dp >= 1f) invalidate(); if (t - told < 250_000_000) return }
+        drawn = m; told = t; val a = who + side; name = s.name; side = ""; two = null
         val by = listOf(s.artist, if (j == null) "" else s.album).filter { it.isNotEmpty() }.joinToString(", ")
         who = when (j?.state) {
             null -> by; State.WAIT -> "Waiting"
@@ -72,6 +76,7 @@ class Row(c: Context, private val left: Float = 24f, private val right: Float = 
             State.WRONG -> j.why + ". Tap to try again"
         }
         if (j != null && j.state != State.DONE && wet == null && art != null) paint()
+        if (j?.state == State.GO && a == who + side) return
         words(); contentDescription = listOf(name, who, side, if (j?.state == State.DONE) "downloaded" else "").filter { it.isNotEmpty() }.joinToString(", "); invalidate()
     }
     private fun words() {
@@ -86,7 +91,7 @@ class Row(c: Context, private val left: Float = 24f, private val right: Float = 
         val h = high.dp.toFloat(); val j = job; val x = left.dp; val y = (h - 56f.dp) / 2; val s = 56f.dp; val r = 9f.dp
         // the cover, and the water over it
         val to = if (j == null || j.state == State.DONE) 1f else j.part.toFloat(); val now = System.nanoTime(); val dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f); last = now
-        if (seen < to) { seen = if (to - seen < 0.003f) to else seen + (to - seen) * (1 - Math.exp(-dt * 9.0).toFloat()).coerceAtLeast(0.01f) } else seen = to
+        if (seen < to) { seen = if ((to - seen) * s < 1f) to else seen + (to - seen) * (1 - Math.exp(-dt * 9.0).toFloat()).coerceAtLeast(0.01f) } else seen = to
         c.save(); c.translate(x, y); if (j?.state == State.WAIT) c.saveLayerAlpha(0f, 0f, s, s, 153)
         val d = dry; if (d == null) c.drawRoundRect(0f, 0f, s, s, r, r, none) else if (seen >= 1f || wet == null) c.drawRoundRect(0f, 0f, s, s, r, r, d) else {
             val e = seen * s; c.save(); c.clipRect(0f, 0f, s, e); c.drawRoundRect(0f, 0f, s, s, r, r, d); c.restore(); c.save(); c.clipRect(0f, e, s, s); c.drawRoundRect(0f, 0f, s, s, r, r, wet!!); c.restore() }
@@ -101,7 +106,7 @@ class Row(c: Context, private val left: Float = 24f, private val right: Float = 
         if (asked) { val w = 86f.dp; val l = width - 18f.dp - w; c.drawRoundRect(l, h / 2 - 22f.dp, l + w, h / 2 + 22f.dp, 12f.dp, 12f.dp, bad); val k = if (j?.state == State.WAIT || j?.state == State.GO) "Cancel" else "Delete"; c.drawText(k, l + w / 2, Look.mid(del, h / 2), del) }
         else if (j?.state == State.GO) c.drawText(side, e, Look.mid(num, h / 2), num)
         else if (j?.state == State.DONE) { c.save(); c.translate(e - 20f.dp, h / 2 - 8f.dp); c.drawPath(tick, mark); c.restore() }
-        if (seen < to || j?.state == State.GO && seen != to) postInvalidateOnAnimation()
+        if (seen < to) postInvalidateOnAnimation()
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
