@@ -1,13 +1,16 @@
-name: Speed
+name: speed
 on: { push: { branches: [speed-test] } }
 permissions: { contents: read }
 jobs:
-  speed:
-    runs-on: ${{ matrix.m }}
-    strategy: { fail-fast: false, matrix: { m: [ubuntu-latest, windows-latest, ubuntu-24.04-arm] } }
-    timeout-minutes: 15
+  race:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-15] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: node speed/big.mjs
+      - uses: denoland/setup-deno@v2
+      - run: |
+          pip install --break-system-packages -q "yt-dlp[default]" 2>&1 | tail -2; yt-dlp --version
+          command -v ffmpeg || (sudo apt-get install -y -q ffmpeg || brew install -q ffmpeg) >/dev/null 2>&1
+          (brew install -q curl >/dev/null 2>&1; for c in /opt/homebrew/opt/curl/bin/curl /home/linuxbrew/.linuxbrew/opt/curl/bin/curl; do [ -x $c ] && $c -V | grep -q HTTP3 && ln -sf $c curl3; done); ls curl3 || true
+      - run: python3 race/race.py
