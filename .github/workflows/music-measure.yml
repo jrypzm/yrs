@@ -19,7 +19,7 @@ jobs:
       - run: cd music && gradle testDebugUnitTest --no-daemon --continue
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: tests, path: "music/app/build/test-results/testDebugUnitTest/*.xml" }
+        with: { name: tests, path: music/app/build/test-results/testDebugUnitTest }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens, path: music/app/build/screens/ }
@@ -59,3 +59,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "measure-${{ matrix.api }}", path: measure/ }
+# run 2
