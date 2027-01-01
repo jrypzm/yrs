@@ -26,8 +26,15 @@ def pid(): return sh('shell','pidof',P).strip().split(' ')[0]
 def busy(p):
     s=sh('shell','cat',f'/proc/{p}/stat').rsplit(')',1)[-1].split(); io=sh('shell','cat',f'/proc/{p}/io')
     w=re.search(r'\nwrite_bytes: (\d+)',io); return (int(s[11])+int(s[12]))*10 if len(s)>12 else 0, int(w[1]) if w else 0
+def threads(p):
+    o=sh('shell',f'for t in /proc/{p}/task/*; do echo "$(cat $t/schedstat) $(grep ^voluntary $t/status | tr -dc 0-9) $(cat $t/comm)"; done'); r={}
+    for l in o.splitlines():
+        w=l.split(' ',4)
+        if len(w)==5 and w[0].isdigit(): x=r.setdefault(w[4],[0,0]); x[0]+=int(w[0])/1e6; x[1]+=int(w[3] or 0)
+    return r
 def measure(sec=45):
-    p=pid(); a=busy(p); t=time.time(); time.sleep(sec); b=busy(p); d=time.time()-t
+    p=pid(); q=threads(p); a=busy(p); t=time.time(); time.sleep(sec); b=busy(p); d=time.time()-t; r=threads(p); d2=time.time()-t
+    l=sorted(((v[0]-q.get(k,[0,0])[0])/d2,(v[1]-q.get(k,[0,0])[1])/d2,k) for k,v in r.items())[::-1][:7]; say('        '+', '.join(f'{k} {x:.1f} ms {y:.0f}x' for x,y,k in l if x>.2 or y>1))
     return (b[0]-a[0])/d,(b[1]-a[1])/d*60/1024
 def state():
     d=sh('shell','dumpsys','media_session'); i=d.find(f'package={P}'); m=re.search(r'state=PlaybackState \{state=([A-Z]*)\(?(\d+)\)?, position=(\d+)',d[i:] if i>=0 else ''); return (m[1] or m[2],int(m[3])) if m else ('none',0)
@@ -78,7 +85,7 @@ sh('shell','input','keyevent','MEDIA_PAUSE'); time.sleep(2); ok(not plays(),'pau
 # closed: the player goes too, also after the screen was made anew
 sh('shell','input','keyevent','HOME'); time.sleep(1); sh('shell','input','keyevent','APP_SWITCH'); time.sleep(3); sh('shell','input','swipe','360','800','360','100','120'); time.sleep(6)
 ok('PlaybackService' not in sh('shell','dumpsys','activity','services',P),'swept away while paused, nothing of it stays behind'); shot('6-swept')
-sh('shell','am','start','-n',f'{P}/com.dn0ne.player.MainActivity'); time.sleep(7); d=dump(); ok(bool(find('Now playing',d)),'and the song is back when it is opened again'); shot('7-back')
+sh('shell','am','start','-n',f'{P}/com.dn0ne.player.MainActivity'); time.sleep(7); d=dump(); ok('Song 0700' in d,'and the song is back when it is opened again'); shot('7-back')
 # search by words in any order
 tap('^Search$',d); time.sleep(3); sh('shell','input','text','0042%sSong'); time.sleep(2); ok(bool(find('^Song 0042$')),'two words in the other order find it'); shot('8-search')
 say('crashes:',sh('logcat','-d','-b','crash','-v','raw')[:2500] or 'none')

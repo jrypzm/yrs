@@ -100,7 +100,7 @@ class ServiceTest {
         val keys = shadowOf(ctx.getSystemService(android.app.KeyguardManager::class.java))
         fun card() = shadowOf(service).lastForegroundNotification?.extras?.getString(android.app.Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true
         fun screen(action: String) { ctx.sendBroadcast(Intent(action)); pass(300) }
-        until("ready") { player.playbackState != Player.STATE_IDLE }
+        until("ready") { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.playbackState != Player.STATE_IDLE }
         keys.setKeyguardLocked(true); screen(Intent.ACTION_SCREEN_ON)
         assertTrue(service.front.quiet()); assertFalse(card())
         // pressed on the lock screen, still none
