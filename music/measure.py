@@ -37,7 +37,10 @@ def measure(sec=45):
     l=sorted(((v[0]-q.get(k,[0,0])[0])/d2,(v[1]-q.get(k,[0,0])[1])/d2,k) for k,v in r.items())[::-1][:7]; say('        '+', '.join(f'{k} {x:.1f} ms {y:.0f}x' for x,y,k in l if x>.2 or y>1))
     return (b[0]-a[0])/d,(b[1]-a[1])/d*60/1024
 def state():
-    d=sh('shell','dumpsys','media_session'); i=d.find(f'package={P}'); m=re.search(r'state=PlaybackState \{state=([A-Z]*)\(?(\d+)\)?, position=(\d+)',d[i:] if i>=0 else ''); return (m[1] or m[2],int(m[3])) if m else ('none',0)
+    up=float((sh('shell','cat','/proc/uptime') or '0').split()[0])*1000
+    d=sh('shell','dumpsys','media_session'); i=d.find(f'package={P}'); m=re.search(r'state=PlaybackState \{state=([A-Z]*)\(?(\d+)\)?, position=(\d+), buffered position=-?\d+, speed=([\d.]+), updated=(\d+)',d[i:] if i>=0 else '')
+    if not m: return ('none',0)
+    on=(m[1] or m[2]) in ('PLAYING','3'); return m[1] or m[2],int(int(m[3])+((up-int(m[5]))*float(m[4]) if on else 0))
 def plays(): return state()[0] in ('PLAYING','3')
 W,H=720,1600
 sh('root'); time.sleep(4); sh('wait-for-device'); sh('shell','wm','size',f'{W}x{H}'); sh('shell','wm','density','280'); sh('shell','settings','put','system','screen_off_timeout','1800000'); sh('shell','settings','put','global','hide_error_dialogs','1'); sh('shell','svc','power','stayon','true')
@@ -89,10 +92,10 @@ sh('shell','am','start','-n',f'{P}/com.dn0ne.player.MainActivity'); time.sleep(7
 # the battery saver, turned on and off while a song plays: it goes on, and the moment is right
 view('file:///sdcard/Music/song-0700.ogg'); time.sleep(5)
 def saver(): tap('^More$'); time.sleep(1.5); tap('^Battery saver'); time.sleep(4)
-a=state(); t=time.time(); saver(); b=state(); d=(time.time()-t)*1000; ok(plays() and abs(b[1]-a[1]-d)<2500,f'battery saver on: {a} {b} after {d:.0f} ms'); say('       ',measure(30)); shot('9-saver')
-a=state(); t=time.time(); saver(); b=state(); d=(time.time()-t)*1000; ok(plays() and abs(b[1]-a[1]-d)<2500,f'and off: {a} {b} after {d:.0f} ms')
+a=state(); t=time.time(); saver(); b=state(); d=(time.time()-t)*1000; ok(plays() and abs(b[1]-a[1]-d)<1500,f'battery saver on: {a} {b} after {d:.0f} ms'); say('       ',measure(30)); shot('9-saver')
+a=state(); t=time.time(); saver(); b=state(); d=(time.time()-t)*1000; ok(plays() and abs(b[1]-a[1]-d)<1500,f'and off: {a} {b} after {d:.0f} ms')
 sh('shell','input','keyevent','MEDIA_NEXT'); time.sleep(3); ok('Song 0701' in title(),f'the next one: {title()}')
 # search by words in any order
-tap('^Search$',d); time.sleep(3); sh('shell','input','text','0042%sSong'); time.sleep(2); ok(bool(find('^Song 0042$')),'two words in the other order find it'); shot('8-search')
+tap('^Search$'); time.sleep(3); sh('shell','input','text','0042%sSong'); time.sleep(2); ok(bool(find('^Song 0042$')),'two words in the other order find it'); shot('8-search')
 say('crashes:',sh('logcat','-d','-b','crash','-v','raw')[:2500] or 'none')
 say('ALL RIGHT' if not bad else f'{bad} WRONG')

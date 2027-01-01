@@ -114,6 +114,8 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(pendingIntent)
+            // whoever shows the time reckons it from when the song began; told every three seconds, the phone never really sleeps
+            .setPeriodicPositionUpdateEnabled(false)
             .build()
 
         setMediaNotificationProvider(Card(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_shell) }))
