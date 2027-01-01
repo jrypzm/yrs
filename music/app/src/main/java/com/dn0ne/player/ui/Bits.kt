@@ -84,7 +84,7 @@ fun Cover(track: Track?, size: Dp, radius: Dp, modifier: Modifier = Modifier, le
     val art = track?.art
     val d = LocalDensity.current
     // the letter costs as much as a line of text, so it is only there when there is no picture
-    var bare by remember(art) { mutableStateOf(art == null) }
+    var bare by remember(art) { mutableStateOf(art == null || Bare.has(art)) }
     Box(modifier.size(size).clip(remember(radius) { RoundedCornerShape(radius) }).background(Ink.Tile), contentAlignment = Alignment.Center) {
         if (bare) {
             val letter = (letterOf ?: track?.record)?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "♪"
@@ -97,9 +97,16 @@ fun Cover(track: Track?, size: Dp, radius: Dp, modifier: Modifier = Modifier, le
             val ctx = LocalContext.current
             val px = with(d) { size.roundToPx() }
             val request = remember(art, px) { artRequest(ctx, art, px).build() }
-            AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onError = { bare = true })
+            AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onError = { bare = true; Bare.add(art) })
         }
     }
+}
+
+/** Songs that turned out to have no picture at all: their files are not opened again for every scroll past them. */
+internal object Bare {
+    private val known = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<SongArt, Boolean>())
+    fun has(art: SongArt) = art in known
+    fun add(art: SongArt) { known.add(art) }
 }
 
 /** Four covers in a square, for playlists. */

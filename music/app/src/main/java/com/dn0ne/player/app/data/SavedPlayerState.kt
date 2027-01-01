@@ -16,12 +16,26 @@ data class SavedQueue(
 
 class SavedPlayerState(context: Context) {
     private val prefs = context.getSharedPreferences("saved-player-state", Context.MODE_PRIVATE)
+    /** Written every little while. By itself, because Android writes such a file whole each time, and the list can be thousands of songs. */
+    private val moment = context.getSharedPreferences("saved-moment", Context.MODE_PRIVATE)
+    private var written: Queue? = null
 
-    fun saveQueue(queue: Queue) {
+    /** Up to 1.0.32 everything lay in one file. */
+    private fun move() {
+        if (moment.contains(CURRENT) || !prefs.contains(CURRENT)) return
+        moment.edit().putString(CURRENT, prefs.getString(CURRENT, null)).putLong(POSITION, prefs.getLong(POSITION, 0L)).putInt(AT, prefs.getInt(AT, -1)).apply()
+    }
+
+    @Synchronized fun saveQueue(queue: Queue) {
+        move()
+        moment.edit().putInt(AT, queue.at).apply()
+        // the next song of the same list: nothing else has changed
+        written?.let { if (it.items === queue.items && it.rest === queue.rest) return }
+        written = queue
         prefs.edit().apply {
             if (queue.items.isEmpty()) remove(QUEUE)
             else putString(QUEUE, queue.items.joinToString("\n") { it.track.uri.toString() })
-            putInt(AT, queue.at)
+            remove(AT); remove(CURRENT); remove(POSITION)
             putString(PICKED, queue.items.indices.filter { queue.items[it].picked }.joinToString(","))
             val rest = queue.rest
             if (rest == null) { remove(REST); remove(ANCHOR) }
@@ -32,14 +46,17 @@ class SavedPlayerState(context: Context) {
 
     /** The song and the moment in it. */
     fun saveMoment(uri: String?, position: Long) {
-        prefs.edit().putString(CURRENT, uri).putLong(POSITION, position.coerceAtLeast(0L)).apply()
+        val at = position.coerceAtLeast(0L)
+        if (moment.getString(CURRENT, null) == uri && moment.getLong(POSITION, -1L) == at) return
+        moment.edit().putString(CURRENT, uri).putLong(POSITION, at).apply()
     }
 
     /** Reads what was saved. Slow the first time after an update (the old form held every detail of every song). */
     fun read(): SavedQueue? {
+        move()
         prefs.getString(QUEUE, null)?.let { q ->
             return SavedQueue(
-                q.split('\n').filter { it.isNotEmpty() }, prefs.getString(CURRENT, null), prefs.getLong(POSITION, 0L), prefs.getInt(AT, -1),
+                q.split('\n').filter { it.isNotEmpty() }, moment.getString(CURRENT, null), moment.getLong(POSITION, 0L), moment.getInt(AT, -1),
                 prefs.getString(PICKED, null).orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet(),
                 prefs.getString(REST, null)?.split('\n')?.filter { it.isNotEmpty() }, prefs.getInt(ANCHOR, -1),
             )

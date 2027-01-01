@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -35,6 +34,7 @@ import androidx.media3.session.SessionToken
 import com.dn0ne.player.app.data.repository.TrackRepository
 import com.dn0ne.player.app.presentation.PlayerViewModel
 import com.dn0ne.player.core.data.MusicScanner
+import com.dn0ne.player.out.Front
 import com.dn0ne.player.setup.data.SetupState
 import com.dn0ne.player.ui.FoldersList
 import com.dn0ne.player.ui.MusicApp
@@ -46,14 +46,13 @@ import com.dn0ne.player.ui.Pace
 import com.dn0ne.player.ui.Pins
 import com.dn0ne.player.ui.Welcome
 import com.dn0ne.player.ui.WelcomeUi
-import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.androidx.viewmodel.ext.android.getViewModel
 
 class MainActivity : ComponentActivity() {
-    private var controller: ListenableFuture<MediaController>? = null
     private var granted by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private val opener = Opener()
@@ -73,7 +72,6 @@ class MainActivity : ComponentActivity() {
         if (vm.player == null) {
             val token = SessionToken(application, ComponentName(application, PlaybackService::class.java))
             val future = MediaController.Builder(application, token).buildAsync()
-            controller = future
             future.addListener({ runCatching { vm.player = future.get() } }, MoreExecutors.directExecutor())
         }
         val setup = get<SetupState>()
@@ -119,7 +117,8 @@ class MainActivity : ComponentActivity() {
         }
         val find: suspend () -> Map<String, Int> = { get<TrackRepository>().getFoldersWithAudio() }
 
-        if (ready && vm.settings.scanOnAppLaunch.value) lifecycleScope.launch { scanner.refreshMedia(showMessages = false) }
+        // a moment later, so that the opening and the first scroll have the phone to themselves
+        if (savedInstanceState == null && ready && vm.settings.scanOnAppLaunch.value) lifecycleScope.launch { delay(4_000); scanner.refreshMedia(showMessages = false) }
 
         setContent {
             Box {
@@ -142,11 +141,13 @@ class MainActivity : ComponentActivity() {
                 Opening(opener)
             }
         }
-        handle(intent)
+        // made anew after a change of language or text size, or opened again from the recent apps: that song was played already
+        if (savedInstanceState == null && intent?.let { it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 } != true) handle(intent)
     }
 
     override fun onStart() {
         super.onStart()
+        front(true)
         opener.shown()
         if (!granted && hasMusicAccess()) { granted = true; getViewModel<PlayerViewModel>().rereadLibrary() }
         getViewModel<PlayerViewModel>().setVisible(true)
@@ -161,6 +162,7 @@ class MainActivity : ComponentActivity() {
         turning = isChangingConfigurations
         opener.hidden(turning, screenOn = getSystemService(PowerManager::class.java).isInteractive)
         getViewModel<PlayerViewModel>().setVisible(false)
+        front(false)
         super.onStop()
     }
 
@@ -172,12 +174,6 @@ class MainActivity : ComponentActivity() {
         super.startActivityForResult(intent, requestCode, options)
     }
 
-    override fun onDestroy() {
-        // keep the connection across rotation; let it go only when the app is really closing
-        if (isFinishing) controller?.let { MediaController.releaseFuture(it) }
-        super.onDestroy()
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
@@ -186,9 +182,11 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
-        val vm = getViewModel<PlayerViewModel>()
-        MediaScannerConnection.scanFile(this, arrayOf(uri.path), arrayOf("audio/*")) { _, _ -> vm.playTrackFromUri(uri) }
+        getViewModel<PlayerViewModel>().playTrackFromUri(uri)
     }
+
+    /** The widgets lie under this screen: while it is there they need not be kept moving. */
+    private fun front(on: Boolean) { Front.inFront = on; PlaybackService.running?.front?.covered(on) }
 
     private fun hasMusicAccess(): Boolean = checkSelfPermission(
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE

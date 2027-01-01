@@ -14,7 +14,6 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.dn0ne.player.app.data.repository.TrackRepository
-import com.dn0ne.player.app.domain.track.Track
 import com.dn0ne.player.core.data.Settings
 import com.dn0ne.player.Ear
 import com.dn0ne.player.ui.Saver
@@ -44,7 +43,6 @@ class Front(
     @Volatile var now: Now? = Now.kept(ctx)
         private set
 
-    private var tracks: Map<String, Track> = emptyMap()
     private var known = ""                                          // the song whose colour has been found
     private var shown = ""                                          // what the widgets' pictures were made for
     private var job: Job? = null
@@ -54,7 +52,7 @@ class Front(
     private fun locked() = !power.isInteractive || keys.isKeyguardLocked
 
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { swap(); if (locked()) hand.removeCallbacks(walk) else if (now?.playing == true) { hand.removeCallbacks(walk); walk.run() } }
+        override fun onReceive(c: Context, i: Intent) { swap(); if (locked()) hand.removeCallbacks(walk) else catchUp() }
     }
 
     /** Locked, with only Pearl's own widget wanted there: the phone's player has to go for that long. */
@@ -68,7 +66,6 @@ class Front(
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch { combine(settings.cleanNames, settings.useAlbumArtColor) { clean, _ -> Names.clean = clean }.collect { known = ""; shown = ""; accents.clear(); Widgets.forget(); follow() } }
         scope.launch { settings.batterySaver.collect { Saver.on = it; Ear.deaf = it } }
-        scope.launch { library.changes().collect { tracks = emptyMap() } }
         // if Pearl was stopped in the middle of a song, the widgets may still say it plays
         // (not at once: it may be that very widget that has just woken it)
         hand.postDelayed({ if (player.mediaItemCount == 0) truth.run() }, 700)
@@ -110,8 +107,7 @@ class Front(
     }
 
     private suspend fun read(id: String): Now? = withContext(Dispatchers.IO) {
-        if (id !in tracks) tracks = library.getTracks().associateBy { it.uri.toString() }
-        val plain = Now.of(tracks[id] ?: return@withContext null, PLAIN, false, 0L)
+        val plain = Now.of(library.find(id) ?: return@withContext null, PLAIN, false, 0L)
         val accent = if (!settings.useAlbumArtColor.value) PLAIN else accents.getOrPut(id) { face(ctx, plain, 128).cover?.let { pick(square(it, 64)).toArgb() } ?: PLAIN }
         plain.copy(accent = accent)
     }
@@ -142,7 +138,7 @@ class Front(
             if (shown != key(n)) { shown = key(n); scope.launch(Dispatchers.IO) { Widgets.busy().let { if (it > 0) delay(it + 60) }; Widgets.draw(ctx, now, ids) } }
         }
         hand.removeCallbacks(walk)
-        if (n.playing && !locked()) hand.postDelayed(walk, pace())
+        if (n.playing && !locked() && !covered) hand.postDelayed(walk, pace())
     }
 
     /** A widget's switch was turned: it is left alone for a moment, and then told how things really are. */
@@ -156,10 +152,17 @@ class Front(
 
     private val truth = Runnable { now?.let { n -> Widgets.touch(ctx, if (player.currentMediaItem?.mediaId == n.song) n.live() else n.copy(playing = playing()), Widgets.ids(ctx)) } }
 
-    /** A widget was just put on the screen: from now on there is a line to move. */
-    fun appeared() { hand.post { hand.removeCallbacks(walk); if (now?.playing == true && !locked()) hand.postDelayed(walk, pace()) } }
+    /** Somebody may be looking at the widgets again. */
+    private fun catchUp() { hand.removeCallbacks(walk); if (now?.playing == true && !locked()) walk.run() }
 
-    private val walk = object : Runnable { override fun run() { step(); if (now?.playing == true && !locked() && Widgets.ids(ctx).isNotEmpty()) hand.postDelayed(this, pace()) } }
+    /** Pearl itself is on the screen: whatever lies under it need not move. */
+    fun covered(on: Boolean) { hand.post { if (covered != on) { covered = on; if (on) hand.removeCallbacks(walk) else catchUp() } } }
+    private var covered = inFront
+
+    /** A widget was just put on the screen: from now on there is a line to move. */
+    fun appeared() { hand.post { hand.removeCallbacks(walk); if (now?.playing == true && !locked() && !covered) hand.postDelayed(walk, pace()) } }
+
+    private val walk = object : Runnable { override fun run() { step(); if (now?.playing == true && !locked() && !covered && Widgets.ids(ctx).isNotEmpty()) hand.postDelayed(this, pace()) } }
 
     /** The line moves on, but only while someone could be looking. */
     private fun step() {
@@ -169,5 +172,9 @@ class Front(
         if (ids.isNotEmpty()) Widgets.move(ctx, n, ids)
     }
 
-    private companion object { const val PLAIN = 0xFFF2A27A.toInt() }
+    companion object {
+        private const val PLAIN = 0xFFF2A27A.toInt()
+        /** Is Pearl's own screen in front? Also known before there is a player. */
+        @Volatile var inFront = false
+    }
 }

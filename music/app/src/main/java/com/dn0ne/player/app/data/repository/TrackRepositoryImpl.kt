@@ -3,12 +3,15 @@ package com.dn0ne.player.app.data.repository
 import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
+import android.database.Cursor
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.database.getIntOrNull
 import androidx.core.database.getLongOrNull
 import androidx.core.database.getStringOrNull
@@ -25,6 +28,21 @@ class TrackRepositoryImpl(
     private val context: Context,
     private val settings: Settings,
 ) : TrackRepository {
+    private val projection = arrayOf(
+        MediaStore.Audio.Media._ID,
+        MediaStore.Audio.Media.DATA,
+        MediaStore.Audio.Media.DURATION,
+        MediaStore.Audio.Media.ALBUM_ID,
+        MediaStore.Audio.Media.SIZE,
+        MediaStore.Audio.Media.DATE_MODIFIED,
+        MediaStore.Audio.Media.TITLE,
+        MediaStore.Audio.Media.ALBUM,
+        MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ALBUM_ARTIST,
+        MediaStore.Audio.Media.YEAR,
+        MediaStore.Audio.Media.TRACK,
+    )
+
     override fun getTracks(): List<Track> {
         val collection =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -34,22 +52,6 @@ class TrackRepositoryImpl(
             } else {
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             }
-
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.DATA,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.SIZE,
-            MediaStore.Audio.Media.DATE_MODIFIED,
-
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM_ARTIST,
-            MediaStore.Audio.Media.YEAR,
-            MediaStore.Audio.Media.TRACK,
-        )
 
         val isScanModeInclusive = settings.isScanModeInclusive.value
         val scanMusicFolder = settings.scanMusicFolder.value
@@ -67,11 +69,11 @@ class TrackRepositoryImpl(
             scanFilter = if (isScanModeInclusive) {
                 (listOf(scanMusicFolder).filter { it } + extraScanFolders)
                     .joinToString(" OR ") {
-                        "${MediaStore.Audio.Media.DATA} LIKE ?"
+                        "${MediaStore.Audio.Media.DATA} LIKE ? ESCAPE '\\'"
                     }
             } else {
                 excludedScanFolders.joinToString(" AND ") {
-                    "${MediaStore.Audio.Media.DATA} NOT LIKE ?"
+                    "${MediaStore.Audio.Media.DATA} NOT LIKE ? ESCAPE '\\'"
                 }
             }
             append(scanFilter.ifBlank { if (isScanModeInclusive) 0 else 1 })
@@ -86,12 +88,12 @@ class TrackRepositoryImpl(
             if (isScanModeInclusive) {
                 if (scanMusicFolder) {
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)?.path?.let {
-                        add("$it/%")
+                        add(inside(it))
                     }
                 }
-                addAll(extraScanFolders.map { "$it/%" })
+                addAll(extraScanFolders.map(::inside))
             } else {
-                addAll(excludedScanFolders.map { "$it/%" })
+                addAll(excludedScanFolders.map(::inside))
             }
         }.toTypedArray()
 
@@ -103,6 +105,46 @@ class TrackRepositoryImpl(
             null
         )
 
+        return read(query)
+    }
+
+    override fun find(uri: String): Track? =
+        runCatching { read(context.contentResolver.query(Uri.parse(uri), projection, null, null, null)).firstOrNull() }.getOrNull()
+
+    /** File managers each have addresses of their own for the same file, so it is known by its path, its number, or its name and size. */
+    override fun opened(uri: Uri, library: List<Track>): Track? {
+        val words = Uri.decode(uri.toString())
+        library.firstOrNull { it.uri == uri }?.let { return it }
+        if (uri.scheme == "file") uri.path?.let { p -> library.firstOrNull { it.data == p }?.let { return it } }
+        val number = when (uri.authority) {
+            MediaStore.AUTHORITY -> uri.lastPathSegment?.toLongOrNull()
+            "com.android.providers.media.documents" -> words.substringAfterLast("audio:", "").toLongOrNull()
+            else -> null
+        }
+        if (number != null) library.firstOrNull { ContentUris.parseId(it.uri) == number }?.let { return it }
+        var name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty(); var size = -1L
+        if (uri.scheme == "content") runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) { c.getStringOrNull(0)?.let { name = it }; size = c.getLongOrNull(1) ?: -1L }
+            }
+        }
+        library.filter { it.data.endsWith("/$name") && (size < 0 || it.size == size) }.let { if (it.size == 1 || size >= 0) it.firstOrNull() else null }?.let { return it }
+
+        // outside the chosen folders: it says itself who it is
+        val file = MediaMetadataRetriever()
+        try {
+            file.setDataSource(context, uri)
+            fun say(key: Int) = file.extractMetadata(key)?.takeIf { it.isNotBlank() }
+            val long = say(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: return null
+            return Track(
+                uri = uri, mediaItem = mediaItemOf(uri), coverArtUri = Uri.EMPTY, duration = long, size = size.coerceAtLeast(0L), dateModified = 0L, data = "/$name",
+                title = say(MediaMetadataRetriever.METADATA_KEY_TITLE), album = say(MediaMetadataRetriever.METADATA_KEY_ALBUM), artist = say(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                albumArtist = say(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST), year = say(MediaMetadataRetriever.METADATA_KEY_YEAR), bitrate = say(MediaMetadataRetriever.METADATA_KEY_BITRATE),
+            )
+        } finally { file.release() }
+    }
+
+    private fun read(query: Cursor?): List<Track> {
         val tracks = mutableListOf<Track>()
         query?.use { cursor ->
             val idColumn = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
@@ -226,6 +268,9 @@ class TrackRepositoryImpl(
         context.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, watcher)
         awaitClose { context.contentResolver.unregisterContentObserver(watcher) }
     }.conflate()
+
+    /** Everything in a folder. A name may itself hold the signs that stand for anything. */
+    private fun inside(folder: String) = folder.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
 
     fun calcBitrate(size: Long, duration: Int): Int? {
         if (duration <= 0) return null

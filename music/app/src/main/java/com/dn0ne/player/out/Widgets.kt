@@ -150,7 +150,7 @@ object Widgets {
     private fun pace(ctx: Context) = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
 
     /** How often the line has to be told where it is. */
-    fun step(ctx: Context) = if (Build.VERSION.SDK_INT >= 31 && pace(ctx) > 0f) 5_000L else 1_000L
+    fun step(ctx: Context) = if (Build.VERSION.SDK_INT >= 31 && pace(ctx) > 0f) 12_000L else 1_000L
 
     private fun state(ctx: Context, v: RemoteViews, now: Now, plan: Plan, id: Int) {
         button(ctx, v, now.playing, id)

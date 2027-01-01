@@ -59,7 +59,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** With the screen off nobody jumps about, and a pause is remembered at once anyway. */
-    private fun keepFor() = if (getSystemService(PowerManager::class.java).isInteractive) KEEP_MS else 60_000L
+    private fun keepFor() = if (getSystemService(PowerManager::class.java).isInteractive) KEEP_MS else 120_000L
 
     private fun saveMoment() {
         val player = mediaSession?.player ?: return
@@ -227,7 +227,7 @@ class PlaybackService : MediaSessionService() {
         /** The player, while there is one. */
         @Volatile var running: PlaybackService? = null
             private set
-        private const val KEEP_MS = 10_000L
+        private const val KEEP_MS = 30_000L
         private const val MAX_BROKEN = 5
     }
 }

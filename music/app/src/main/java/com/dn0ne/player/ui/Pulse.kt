@@ -31,6 +31,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -82,7 +83,7 @@ private fun saving(ctx: Context) = callbackFlow {
 }.distinctUntilChanged()
 
 /** How long after the last touch the light slows its steps, and what the steps are. */
-private const val ALONE = 30_000L
+private const val ALONE = 12_000L
 private const val SIXTY = 16_666_667L
 private const val THIRTY = 33_333_333L
 
@@ -119,6 +120,7 @@ internal fun rememberPulse(ui: Ui, pacer: Pacer): Pulse {
                             pulse.step(now, playing, moves, if (moves) Ear.level(now) else 0f)
                         }
                         if (!more) break
+                        if (SystemClock.uptimeMillis() - ui.touched > ALONE) delay(20)
                     }
                 }
             } finally { ui.lit = false }

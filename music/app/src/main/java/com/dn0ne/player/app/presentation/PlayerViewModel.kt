@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.session.MediaController
 import com.dn0ne.player.R
 import com.dn0ne.player.app.data.SavedPlayerState
 import com.dn0ne.player.app.data.SavedQueue
@@ -27,6 +28,8 @@ import com.dn0ne.player.app.presentation.components.snackbar.SnackbarEvent
 import com.dn0ne.player.core.data.MusicScanner
 import com.dn0ne.player.core.data.Settings
 import com.dn0ne.player.app.data.repository.toggleLoved
+import com.dn0ne.player.app.domain.track.missing
+import com.dn0ne.player.app.domain.track.present
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -36,6 +39,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -45,6 +51,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 const val LOVED = "Loved"
 
@@ -55,10 +62,19 @@ class PlayerViewModel(
     val settings: Settings,
     private val musicScanner: MusicScanner,
 ) : ViewModel() {
-    var player: Player? = null
+    private val _player = MutableStateFlow<Player?>(null)
+    private var over = false
+    var player: Player?
+        get() = _player.value
+        // it may come so late that nobody waits for it any more
+        set(value) { if (over) (value as? MediaController)?.release() else _player.value = value }
+
+    /** The screen is gone for good, and with it the wire to the player. Left behind, it would keep the player in memory for ever. */
+    override fun onCleared() { over = true; (player as? MediaController)?.release(); _player.value = null }
 
     // declared first: the library loop started in init waits on it
     private val _reread = Channel<Unit>(Channel.CONFLATED)
+    private val _visible = MutableStateFlow(true)
 
     private val _trackSort = MutableStateFlow(settings.trackSort)
     val trackSort = _trackSort.stateIn(
@@ -88,12 +104,15 @@ class PlayerViewModel(
                 trackList = it.value
             )
         }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = emptyList()
     )
-    val playlists = playlistRepository.getPlaylists().stateIn(
+    /** The lists as they were written down, also with songs that are not on the phone at the moment, such as those on a card that is out. */
+    private val kept = playlistRepository.getPlaylists().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val playlists = combine(playlistRepository.getPlaylists(), _trackList) { lists, library -> lists.present(library) }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = emptyList()
@@ -116,36 +135,31 @@ class PlayerViewModel(
             readTracks()
             // yrs. music: read again only when the phone says something changed, or when asked
             // (after setup, a folder change or a scan). The pause gathers a burst into one read.
-            merge(_reread.receiveAsFlow(), trackRepository.changes()).conflate().collect {
-                delay(400)
+            merge(_reread.receiveAsFlow().map { 400L }, trackRepository.changes().map { 1_200L }).conflate().collect { pause ->
+                delay(pause)
+                // other apps save sounds all day: that is soon enough when somebody looks again
+                _visible.first { it }
                 readTracks()
             }
         }
 
         viewModelScope.launch {
-            while (player == null) delay(100)
-            val player = player ?: return@launch
+            val player = _player.filterNotNull().first()
             setPlaybackMode(savedPlayerState.playbackMode)
             player.addListener(listener)
             wakeUp(player)
         }
 
         viewModelScope.launch {
-            while (_trackList.value.isEmpty() || player == null) delay(500)
-
             _pendingTrackUris.receiveAsFlow().collectLatest { uri ->
-                val path = "/storage" + Uri.decode(uri.toString().substringAfter("storage"))
-                val track = _trackList.value.fastFirstOrNull { it.data == path || it.uri == uri }
+                _player.filterNotNull().first()
+                withTimeoutOrNull(3_000) { _trackList.first { it.isNotEmpty() } }
+                val library = _trackList.value
+                val track = withContext(Dispatchers.IO) { runCatching { trackRepository.opened(uri, library) }.getOrNull() }
                 track?.let {
-                    onEvent(
-                        OnTrackClick(
-                            track = it,
-                            playlist = Playlist(
-                                name = null,
-                                trackList = _trackList.value
-                            )
-                        )
-                    )
+                    // a song from outside the chosen folders plays by itself
+                    val among = library.fastFirstOrNull { t -> t.uri == it.uri } != null
+                    onEvent(OnTrackClick(track = it, playlist = Playlist(name = null, trackList = if (among) library else listOf(it))))
                 } ?: run {
                     SnackbarController.sendEvent(
                         SnackbarEvent(
@@ -165,6 +179,11 @@ class PlayerViewModel(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (!changing) follow()
+        }
+
+        // also moved from outside, on the phone's own player or a headset, while it is paused
+        override fun onPositionDiscontinuity(from: Player.PositionInfo, to: Player.PositionInfo, reason: Int) {
+            if (!changing && (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)) _playbackState.update { it.copy(position = to.positionMs) }
         }
 
         // the service steps over the file; this only says why the song changed
@@ -347,8 +366,6 @@ class PlayerViewModel(
         }
     }
 
-    private val _visible = MutableStateFlow(true)
-
     /** Nobody is looking: stop following the song's position. */
     fun setVisible(value: Boolean) { _visible.value = value }
 
@@ -498,7 +515,8 @@ class PlayerViewModel(
 
             is OnAddToPlaylist -> {
                 viewModelScope.launch {
-                    if (event.playlist.trackList.any { it in event.tracks }) {
+                    val there = event.playlist.trackList.mapTo(HashSet()) { it.uri }
+                    if (event.tracks.any { it.uri in there }) {
                         SnackbarController.sendEvent(
                             SnackbarEvent(
                                 message = R.string.track_is_already_on_playlist
@@ -507,7 +525,7 @@ class PlayerViewModel(
                     }
 
                     val newTrackList =
-                        (event.playlist.trackList.toMutableSet() + event.tracks).toList()
+                        (event.playlist.trackList + event.tracks).distinctBy { it.uri } + away(event.playlist)
                     playlistRepository.updatePlaylistTrackList(
                         playlist = event.playlist,
                         trackList = newTrackList
@@ -517,9 +535,8 @@ class PlayerViewModel(
 
             is OnRemoveFromPlaylist -> {
                 viewModelScope.launch {
-                    val newTrackList = event.playlist.trackList.toMutableList().apply {
-                        removeAll(event.tracks)
-                    }
+                    val out = event.tracks.mapTo(HashSet()) { it.uri }
+                    val newTrackList = event.playlist.trackList.filter { it.uri !in out } + away(event.playlist)
 
                     playlistRepository.updatePlaylistTrackList(
                         playlist = event.playlist,
@@ -533,7 +550,7 @@ class PlayerViewModel(
                     viewModelScope.launch {
                         playlistRepository.updatePlaylistTrackList(
                             playlist = event.playlist,
-                            trackList = event.trackList
+                            trackList = event.trackList + away(event.playlist)
                         )
                     }
                 }
@@ -565,7 +582,8 @@ class PlayerViewModel(
             while (player.isPlaying) {
                 _visible.first { it }
                 _playbackState.update { it.copy(position = player.currentPosition) }
-                delay(250)
+                // the screen has a clock of its own that runs on between two of these
+                delay(1_000)
             }
         }
     }
@@ -580,7 +598,13 @@ class PlayerViewModel(
     }
 
     fun toggleLoved(track: Track, all: List<Playlist>) {
-        viewModelScope.launch { playlistRepository.toggleLoved(track, all) }
+        viewModelScope.launch { playlistRepository.toggleLoved(track, all.map { if (it.name == LOVED) it.copy(trackList = it.trackList + away(it)) else it }) }
+    }
+
+    /** What a list holds that cannot be seen now. It stays in the list. */
+    private fun away(list: Playlist): List<Track> {
+        val all = kept.value.fastFirstOrNull { it.name == list.name }?.trackList ?: return emptyList()
+        return all.missing(_trackList.value)
     }
 
     /** Play a list from the top. */

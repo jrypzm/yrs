@@ -627,7 +627,7 @@ internal fun Heart(loved: Boolean, modifier: Modifier, onClick: () -> Unit) {
 internal fun BoxScope.Timeline(position: State<Long>, duration: Long, left: Float, right: Float, line: Float, times: Float, type: TextStyle = Type.time, rail: Color = Ink.Faint, onSeek: (Long) -> Unit) {
     val accent = LocalAccent.current
     val h = rememberHaptics()
-    var held by remember { mutableStateOf<Float?>(null) }
+    var held by remember(duration) { mutableStateOf<Float?>(null) }
     val thick by animateDpAsState(if (held != null) 6.dp else 2.dp, spring(0.9f, 700f), label = "thick")
     val dur = duration.coerceAtLeast(1L)
     val sec by remember(dur) { derivedStateOf { ((held?.let { (it * dur).toLong() }) ?: position.value).coerceIn(0L, dur) / 1000 } }
