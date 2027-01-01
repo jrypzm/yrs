@@ -59,7 +59,7 @@ import java.io.File
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi", application = Application::class)
 abstract class Screens {
     // the drawing tools must first be fetched by this very thread; a helper thread that is quicker brings the whole test down
-    init { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).eraseColor(0) }
+    init { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(0); copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4)) } }
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 

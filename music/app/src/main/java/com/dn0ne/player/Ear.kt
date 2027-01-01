@@ -12,11 +12,13 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
@@ -67,6 +69,9 @@ object Ear {
     @Synchronized fun runs(on: Boolean, now: Long) { stopped = if (on) 0L else now; if (on) momentAt = maxOf(momentAt, now) }
     /** Milliseconds the sound has gone on since the player last looked: while it rests, that is up to a second. */
     @Synchronized fun since(now: Long): Long = (((if (stopped != 0L) stopped else now) - momentAt) / 1_000_000L).coerceIn(0L, 1_500L)
+
+    /** The phone's own sound chip has the song, packed as it is: nothing is heard here, and the player itself knows the moment. */
+    @Volatile var away = false
 
     /** With the battery saver there is no light to move. */
     @Volatile var deaf = false
@@ -138,7 +143,7 @@ internal class Listened(out: AudioSink) : ForwardingAudioSink(out) {
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
-        pcm = inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW
+        pcm = inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW; Ear.away = !pcm
         if (pcm) {
             rate = inputFormat.sampleRate; frame = Util.getPcmFrameSize(inputFormat.pcmEncoding, inputFormat.channelCount)
             Ear.format(rate, inputFormat.channelCount, inputFormat.pcmEncoding)
@@ -189,6 +194,13 @@ internal class Listened(out: AudioSink) : ForwardingAudioSink(out) {
 
 @OptIn(UnstableApi::class)
 internal class Heard(context: Context) : DefaultRenderersFactory(context) {
+    init {
+        // From Android 17 on a song can be unpacked right here instead of in another program, which saves handing every crumb to and fro.
+        // Android does not do so by itself yet. Should one of them fail, the usual one takes over.
+        setMediaCodecSelector { type, secure, tunnel -> MediaCodecSelector.DEFAULT.getDecoderInfos(type, secure, tunnel).sortedByDescending { it.name.startsWith("c2.android.inproc.") } }
+        setEnableDecoderFallback(true)
+    }
+
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
         Listened(
             DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
@@ -200,7 +212,7 @@ internal class Heard(context: Context) : DefaultRenderersFactory(context) {
                 .setAudioTrackProvider { config, attributes, session, ctx ->
                     DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(config, attributes, session, ctx).also {
                         // Android would wait until all of it is full; a quarter of a second is plenty to begin with
-                        if (Build.VERSION.SDK_INT >= 31 && it.state == AudioTrack.STATE_INITIALIZED) runCatching { it.setStartThresholdInFrames((it.sampleRate / 4).coerceIn(1, it.bufferCapacityInFrames)) }
+                        if (Build.VERSION.SDK_INT >= 31 && !config.offload && it.state == AudioTrack.STATE_INITIALIZED) runCatching { it.setStartThresholdInFrames((it.sampleRate / 4).coerceIn(1, it.bufferCapacityInFrames)) }
                     }
                 }
                 .build()
@@ -224,7 +236,7 @@ internal class Punctual(private val engine: ExoPlayer) : ForwardingPlayer(engine
     }
     override fun getCurrentPosition(): Long {
         val at = engine.currentPosition
-        if (engine.playbackState != Player.STATE_READY) return at
+        if (engine.playbackState != Player.STATE_READY || Ear.away) { said = -1L; return at }
         val end = engine.duration
         val now = (at + Ear.since(System.nanoTime())).let { if (end != C.TIME_UNSET) minOf(it, maxOf(at, end)) else it }
         // for a blink around a pause the two halves of the player disagree; a song that only plays never goes back
@@ -232,6 +244,19 @@ internal class Punctual(private val engine: ExoPlayer) : ForwardingPlayer(engine
         return said
     }
     override fun getContentPosition(): Long = currentPosition
+}
+
+/**
+ * With the battery saver the phone's sound chip may unpack the song by itself, if it can and without gaps between songs, and the processor
+ * sleeps on. Nothing of Pearl's needs to hear the song then. A phone that can't plays as before.
+ */
+@OptIn(UnstableApi::class)
+internal fun rests(player: Player, on: Boolean) {
+    val want = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+        .setAudioOffloadMode(if (on && Build.VERSION.SDK_INT >= 31) TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED else TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+        .setIsGaplessSupportRequired(true).build()
+    val now = player.trackSelectionParameters
+    if (now.audioOffloadPreferences != want) player.trackSelectionParameters = now.buildUpon().setAudioOffloadPreferences(want).build()
 }
 
 /** The player, as Pearl always makes it: it wakes the phone only when there is something to do. */

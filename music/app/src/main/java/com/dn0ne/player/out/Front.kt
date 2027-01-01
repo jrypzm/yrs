@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import com.dn0ne.player.app.data.repository.TrackRepository
 import com.dn0ne.player.core.data.Settings
 import com.dn0ne.player.Ear
+import com.dn0ne.player.rests
 import com.dn0ne.player.ui.Saver
 import com.dn0ne.player.ui.Names
 import com.dn0ne.player.ui.pick
@@ -65,7 +66,7 @@ class Front(
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch { combine(settings.cleanNames, settings.useAlbumArtColor) { clean, _ -> Names.clean = clean }.collect { known = ""; shown = ""; accents.clear(); Widgets.forget(); follow() } }
-        scope.launch { settings.batterySaver.collect { Saver.on = it; Ear.deaf = it } }
+        scope.launch { settings.batterySaver.collect { Saver.on = it; Ear.deaf = it; rests(player, it) } }
         // if Pearl was stopped in the middle of a song, the widgets may still say it plays
         // (not at once: it may be that very widget that has just woken it)
         hand.postDelayed({ if (player.mediaItemCount == 0) truth.run() }, 700)
