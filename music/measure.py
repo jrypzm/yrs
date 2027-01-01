@@ -86,6 +86,12 @@ sh('shell','input','keyevent','MEDIA_PAUSE'); time.sleep(2); ok(not plays(),'pau
 sh('shell','input','keyevent','HOME'); time.sleep(1); sh('shell','input','keyevent','APP_SWITCH'); time.sleep(3); sh('shell','input','swipe','360','800','360','100','120'); time.sleep(6)
 ok('PlaybackService' not in sh('shell','dumpsys','activity','services',P),'swept away while paused, nothing of it stays behind'); shot('6-swept')
 sh('shell','am','start','-n',f'{P}/com.dn0ne.player.MainActivity'); time.sleep(7); d=dump(); ok('Song 0700' in d,'and the song is back when it is opened again'); shot('7-back')
+# the battery saver, turned on and off while a song plays: it goes on, and the moment is right
+view('file:///sdcard/Music/song-0700.ogg'); time.sleep(5)
+def saver(): tap('^More$'); time.sleep(1.5); tap('^Battery saver'); time.sleep(4)
+a=state(); t=time.time(); saver(); b=state(); d=(time.time()-t)*1000; ok(plays() and abs(b[1]-a[1]-d)<2500,f'battery saver on: {a} {b} after {d:.0f} ms'); say('       ',measure(30)); shot('9-saver')
+a=state(); t=time.time(); saver(); b=state(); d=(time.time()-t)*1000; ok(plays() and abs(b[1]-a[1]-d)<2500,f'and off: {a} {b} after {d:.0f} ms')
+sh('shell','input','keyevent','MEDIA_NEXT'); time.sleep(3); ok('Song 0701' in title(),f'the next one: {title()}')
 # search by words in any order
 tap('^Search$',d); time.sleep(3); sh('shell','input','text','0042%sSong'); time.sleep(2); ok(bool(find('^Song 0042$')),'two words in the other order find it'); shot('8-search')
 say('crashes:',sh('logcat','-d','-b','crash','-v','raw')[:2500] or 'none')
