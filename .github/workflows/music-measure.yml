@@ -26,7 +26,7 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy: { fail-fast: false, matrix: { api: [34, 36] } }
+    strategy: { fail-fast: false, matrix: { api: [34, 35] } }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 60 }
@@ -59,4 +59,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "measure-${{ matrix.api }}", path: measure/ }
-# run 2
+# run 3
